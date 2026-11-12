@@ -6,6 +6,10 @@ The drawings below show the controls used by each configuration. `X` means the c
 ## Voice parameters
 
 These parameters control the synthesizer oscillators.
+Select **VOICES 1..8** in the main menu to show these values on the OLED. Encoders
+0 through 3 adjust waveform, glide-time, noise, and gain, respectively. Turn glide-time
+to zero to disable glide. The selected waveform is drawn on the OLED. Press the menu
+button to reopen the main menu.
 
 ### Voice 0..7 | 0, 2, 4, 6
 
@@ -19,7 +23,7 @@ These parameters control the synthesizer oscillators.
 │            ╭─0─╮ ╭───╮ ╭───╮ ╭─1─╮ ╭───╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭─3─╮          │
 │            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│          │
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯          │
-               │ GLIDE ON/OFF.   │ X                     │ X               │ X
+               │ E0: WAVEFORM    │ E1: GLIDE-TIME        │ E2: NOISE      │ E3: GAIN
 ```
 
 ### Voice not_active | 1, 3, 5, 7
@@ -34,7 +38,7 @@ These parameters control the synthesizer oscillators.
 │            ╭─0─╮ ╭───╮ ╭───╮ ╭─1─╮ ╭───╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭─3─╮          │
 │            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│          │
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯          │
-               │ K0: GLIDE ON/OFF│ K1: X                 │ K2: X           │ K3: X
+               │ E0: WAVEFORM    │ E1: GLIDE-TIME        │ E2: NOISE      │ E3: GAIN
 ```
 
 ## Mixing sounds
@@ -73,6 +77,10 @@ These parameters control the synthesizer oscillators.
 
 ### Effect delay
 
+Select **FX DELAY** in the main menu. Encoders 0, 1, and 2 adjust time, mix,
+and feedback; encoder 3 is unused. Press keypad key 0 (the FM-mode key) to
+toggle the effect on or off.
+
 ```text
                │ TIME            │ MIX                   │ FEEDBACK        │ X
                │                 │     ╭────────────╮    │                 │
@@ -83,7 +91,7 @@ These parameters control the synthesizer oscillators.
 │            ╭─0─╮ ╭───╮ ╭───╮ ╭─1─╮ ╭───╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭─3─╮        │
 │            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│        │
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯        │
-               │ ON/OFF
+               │ K0: ON/OFF
 ```
 
 ### Effect flanger

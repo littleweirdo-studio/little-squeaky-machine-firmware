@@ -25,6 +25,14 @@ pub const PATCH_SELECTION_EVENT_IDENTIFIER: u8 = 241;
 pub const GUI_MENU_BUTTON_EVENT_IDENTIFIER: u8 = 240;
 pub const GUI_MENU_ROTATION_EVENT_IDENTIFIER: u8 = 239;
 pub const GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER: u8 = 238;
+pub const VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER: u8 = 235;
+pub const VOICE_WAVEFORM_CONTROL: u8 = 104;
+pub const VOICE_GLIDE_CONTROL: u8 = 105;
+pub const VOICE_NOISE_CONTROL: u8 = 106;
+pub const VOICE_GAIN_CONTROL: u8 = 107;
+pub const VOICE_STATUS_CONTROL: u8 = 108;
+pub const PATCHES_MENU_OPTION_INDEX: usize = 13;
+pub const DELAY_MENU_OPTION_INDEX: usize = 3;
 pub const CHORD_NAMES: [&str; 8] = [
     "Major",
     "Minor",
@@ -209,6 +217,16 @@ fn handle_delay_submenu(event: &Event) -> Option<(u8, u8)> {
     }
 }
 
+fn handle_delay_menu_submenu(event: &Event) -> Option<(u8, u8)> {
+    let value = (event.value == encoder::ENCODER_CLOCKWISE) as u8;
+    match event.id {
+        0 => Some((DELAY_TIME_CONTROL, value)),
+        1 => Some((DELAY_MIX_CONTROL, value)),
+        2 => Some((DELAY_FEEDBACK_CONTROL, value)),
+        _ => None,
+    }
+}
+
 fn handle_fm_submenu(event: &Event) -> Option<(u8, u8)> {
     let value = (event.value == encoder::ENCODER_CLOCKWISE) as u8;
     match event.id {
@@ -242,6 +260,8 @@ pub async fn mapping_task() {
         .unwrap_or(0)
         .min(u8::MAX as usize + 1);
     let mut patch_selection_mode = false;
+    let mut voice_parameters_active = false;
+    let mut delay_menu_active = false;
     let mut gui_menu_open = false;
     let mut selected_patch = 0u8;
     if patch_count == 0 {
@@ -275,6 +295,18 @@ pub async fn mapping_task() {
                         .await;
                 } else {
                     gui_menu_open = !gui_menu_open;
+                    if gui_menu_open {
+                        if delay_menu_active {
+                            NAVIGATION_SIGNAL
+                                .send(Event {
+                                    event_identifier: DELAY_CHANGED_EVENT_IDENTIFIER,
+                                    id: DELAY_MODE_EVENT_ID,
+                                    value: 0,
+                                })
+                                .await;
+                        }
+                        delay_menu_active = false;
+                    }
                     LED_MESSAGE_CHANNEL
                         .send(LedMessage {
                             color: if gui_menu_open {
@@ -324,7 +356,9 @@ pub async fn mapping_task() {
                             .await;
                     }
                 } else {
-                    if event.id == 0 && patch_count > 0 {
+                    voice_parameters_active = event.id == 0;
+                    delay_menu_active = event.id as usize == DELAY_MENU_OPTION_INDEX;
+                    if event.id as usize == PATCHES_MENU_OPTION_INDEX && patch_count > 0 {
                         patch_selection_mode = true;
                         LED_MESSAGE_CHANNEL
                             .send(LedMessage {
@@ -337,7 +371,7 @@ pub async fn mapping_task() {
                         .send(Event {
                             event_identifier: GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER,
                             id: event.id,
-                            value: if event.id == 0 {
+                            value: if event.id as usize == PATCHES_MENU_OPTION_INDEX {
                                 if patch_count == 0 {
                                     u16::MAX
                                 } else {
@@ -348,6 +382,39 @@ pub async fn mapping_task() {
                             },
                         })
                         .await;
+                    if voice_parameters_active {
+                        sender
+                            .publish(midi_msg::MidiMsg::ChannelVoice {
+                                channel: Channel::Ch1,
+                                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                    control: midi_msg::ControlChange::CC {
+                                        control: VOICE_STATUS_CONTROL,
+                                        value: 0,
+                                    },
+                                },
+                            })
+                            .await;
+                    }
+                    if delay_menu_active {
+                        NAVIGATION_SIGNAL
+                            .send(Event {
+                                event_identifier: DELAY_CHANGED_EVENT_IDENTIFIER,
+                                id: DELAY_MODE_EVENT_ID,
+                                value: 1,
+                            })
+                            .await;
+                        sender
+                            .publish(midi_msg::MidiMsg::ChannelVoice {
+                                channel: Channel::Ch1,
+                                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                    control: midi_msg::ControlChange::CC {
+                                        control: DELAY_STATUS_CONTROL,
+                                        value: 0,
+                                    },
+                                },
+                            })
+                            .await;
+                    }
                 }
             }
             TOUCH_BUTTON_EVENT_DOWN
@@ -536,17 +603,49 @@ pub async fn mapping_task() {
                 } else if patch_selection_mode {
                     if event.id == 3 && patch_count > 0 {
                         selected_patch = if event.value == encoder::ENCODER_CLOCKWISE {
-                            ((selected_patch as usize + 1) % patch_count) as u8
-                        } else if selected_patch == 0 {
-                            (patch_count - 1) as u8
+                            if selected_patch == 0 {
+                                (patch_count - 1) as u8
+                            } else {
+                                selected_patch - 1
+                            }
                         } else {
-                            selected_patch - 1
+                            ((selected_patch as usize + 1) % patch_count) as u8
                         };
                         NAVIGATION_SIGNAL
                             .send(Event {
                                 event_identifier: GUI_MENU_ROTATION_EVENT_IDENTIFIER,
                                 id: event.id,
                                 value: event.value,
+                            })
+                            .await;
+                    }
+                } else if voice_parameters_active {
+                    let control = match event.id {
+                        0 => VOICE_WAVEFORM_CONTROL,
+                        1 => VOICE_GLIDE_CONTROL,
+                        2 => VOICE_NOISE_CONTROL,
+                        3 => VOICE_GAIN_CONTROL,
+                        _ => continue,
+                    };
+                    sender
+                        .publish(midi_msg::MidiMsg::ChannelVoice {
+                            channel: Channel::Ch1,
+                            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                control: midi_msg::ControlChange::CC {
+                                    control,
+                                    value: event.value as u8,
+                                },
+                            },
+                        })
+                        .await;
+                } else if delay_menu_active {
+                    if let Some((control, value)) = handle_delay_menu_submenu(&event) {
+                        sender
+                            .publish(midi_msg::MidiMsg::ChannelVoice {
+                                channel: Channel::Ch1,
+                                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                    control: midi_msg::ControlChange::CC { control, value },
+                                },
                             })
                             .await;
                     }
@@ -928,7 +1027,19 @@ pub async fn mapping_task() {
                     }
                 }
 
-                if event.id == FM_KEY_ID && !seq_active && synth_active {
+                if event.id == FM_KEY_ID && delay_menu_active && !seq_active && synth_active {
+                    sender
+                        .publish(midi_msg::MidiMsg::ChannelVoice {
+                            channel: Channel::Ch1,
+                            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                control: midi_msg::ControlChange::CC {
+                                    control: DELAY_ENABLE_CONTROL,
+                                    value: 0,
+                                },
+                            },
+                        })
+                        .await;
+                } else if event.id == FM_KEY_ID && !seq_active && synth_active {
                     fm_edit_mode = !fm_edit_mode;
                     if fm_edit_mode && envelope_edit_mode {
                         envelope_edit_mode = false;

@@ -31,7 +31,10 @@ use little_weirdo::{
 
 use little_weirdo_filesystem::WeirdoFileSystem;
 use little_weirdo_gui::{Event, NAVIGATION_SIGNAL};
+use little_weirdo::synth::noise::NoiseKind;
 use midi_msg::Channel;
+use serde::Deserialize;
+use serde::Serialize;
 
 use crate::{
     MIDI_MESSAGE_CHANNEL, MIX_INPUT,
@@ -41,12 +44,12 @@ use crate::{
         FM_CHANGED_EVENT_IDENTIFIER, FM_DEPTH_CONTROL, FM_RATIO_CONTROL, FM_STATUS_CONTROL,
         FM_WAVEFORM_CONTROL, OVERDRIVE_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_ENABLE_CONTROL,
         OVERDRIVE_KIND_CONTROL, OVERDRIVE_STATUS_CONTROL, OVERDRIVE_THRESHOLD_CONTROL,
+        VOICE_GAIN_CONTROL, VOICE_GLIDE_CONTROL, VOICE_NOISE_CONTROL,
+        VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER, VOICE_STATUS_CONTROL, VOICE_WAVEFORM_CONTROL,
         envelope_time_ms,
     },
 };
 
-use serde::Deserialize;
-use serde::Serialize;
 #[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
 pub struct SoundBank {
     pub name: String,
@@ -176,6 +179,37 @@ fn notify_fm_setting(synth: &mut Synth, id: u8) {
         .is_err()
     {
         println!("FM display event dropped: navigation queue full");
+    }
+}
+
+fn notify_voice_parameters(synth: &mut Synth) {
+    let patch = synth.control().get_current_patch();
+    let voice = patch.voices[0];
+    let glide_time = if voice.glide { voice.glide_rate } else { 0 };
+    let noise = match voice.noise {
+        NoiseKind::None => 0,
+        NoiseKind::White => 1,
+        NoiseKind::Pink => 2,
+        NoiseKind::Brown => 3,
+    };
+    let values = [
+        (0, voice.soundbank_index),
+        (1, glide_time),
+        (2, noise),
+        (3, patch.mixer_config.gain_voices[0]),
+    ];
+
+    for (id, value) in values {
+        if NAVIGATION_SIGNAL
+            .try_send(Event {
+                event_identifier: VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
+                id,
+                value: value as u16,
+            })
+            .is_err()
+        {
+            println!("voice parameter display event dropped: queue full");
+        }
     }
 }
 
@@ -470,6 +504,85 @@ pub fn synth_loop() {
                                     if control == FM_STATUS_CONTROL =>
                                 {
                                     notify_fm_settings(&mut synth);
+                                }
+                                midi_msg::ControlChange::CC { control, value }
+                                    if control == VOICE_WAVEFORM_CONTROL =>
+                                {
+                                    let waveform_count = (sound_bank.amount_of_waveforms as usize)
+                                        .min(u8::MAX as usize + 1);
+                                    if waveform_count > 0 {
+                                        let current = synth.control().get_current_patch().voices[0]
+                                            .soundbank_index
+                                            as usize
+                                            % waveform_count;
+                                        let next = if value != 0 {
+                                            (current + 1) % waveform_count
+                                        } else {
+                                            (current + waveform_count - 1) % waveform_count
+                                        };
+                                        synth.control().change_all_voices(next as u8);
+                                    }
+                                    notify_voice_parameters(&mut synth);
+                                }
+                                midi_msg::ControlChange::CC { control, value }
+                                    if control == VOICE_GLIDE_CONTROL =>
+                                {
+                                    let voice = synth.control().get_current_patch().voices[0];
+                                    let current = if voice.glide { voice.glide_rate } else { 0 };
+                                    let next = if value != 0 {
+                                        current.saturating_add(1).min(127)
+                                    } else {
+                                        current.saturating_sub(1)
+                                    };
+                                    synth.control().set_glide_enabled(next != 0);
+                                    if next != 0 {
+                                        synth.control().set_glide_time(next);
+                                    }
+                                    notify_voice_parameters(&mut synth);
+                                }
+                                midi_msg::ControlChange::CC { control, value }
+                                    if control == VOICE_NOISE_CONTROL =>
+                                {
+                                    let current = synth.control().get_current_patch().voices[0].noise;
+                                    let current = match current {
+                                        NoiseKind::None => 0,
+                                        NoiseKind::White => 1,
+                                        NoiseKind::Pink => 2,
+                                        NoiseKind::Brown => 3,
+                                    };
+                                    let next = match if value != 0 {
+                                        (current + 1) % 4
+                                    } else {
+                                        (current + 3) % 4
+                                    } {
+                                        0 => NoiseKind::None,
+                                        1 => NoiseKind::White,
+                                        2 => NoiseKind::Pink,
+                                        _ => NoiseKind::Brown,
+                                    };
+                                    synth.control().change_all_voices_noise(next);
+                                    notify_voice_parameters(&mut synth);
+                                }
+                                midi_msg::ControlChange::CC { control, value }
+                                    if control == VOICE_GAIN_CONTROL =>
+                                {
+                                    let current = synth
+                                        .control()
+                                        .get_current_patch()
+                                        .mixer_config
+                                        .gain_voices[0];
+                                    let next = if value != 0 {
+                                        current.saturating_add(1).min(100)
+                                    } else {
+                                        current.saturating_sub(1)
+                                    };
+                                    synth.control().change_all_voices_volume(next);
+                                    notify_voice_parameters(&mut synth);
+                                }
+                                midi_msg::ControlChange::CC { control, .. }
+                                    if control == VOICE_STATUS_CONTROL =>
+                                {
+                                    notify_voice_parameters(&mut synth);
                                 }
                                 _ => {}
                             },

@@ -14,6 +14,7 @@ use embedded_graphics::primitives::{
     Circle, Line, PrimitiveStyle, Rectangle, RoundedRectangle, StyledDrawable,
 };
 use embedded_graphics::text::Text;
+use embedded_graphics_unicodefonts::MONO_6X10;
 use esp_alloc as _;
 use esp_backtrace as _;
 use esp_hal::peripherals::Peripherals;
@@ -41,7 +42,9 @@ use crate::mapping::{
     FM_MODE_EVENT_ID, GUI_MENU_BUTTON_EVENT_IDENTIFIER, GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER,
     GUI_MENU_ROTATION_EVENT_IDENTIFIER, INITIAL_ENVELOPE_VALUES, INITIAL_KEYPAD_OCTAVE_SHIFT,
     INITIAL_VOLUME, KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
-    OVERDRIVE_MODE_EVENT_ID, PATCH_SELECTION_EVENT_IDENTIFIER, VOLUME_CHANGED_EVENT_IDENTIFIER,
+    OVERDRIVE_MODE_EVENT_ID, PATCH_SELECTION_EVENT_IDENTIFIER,
+    PATCHES_MENU_OPTION_INDEX, VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
+    VOLUME_CHANGED_EVENT_IDENTIFIER,
     WAVEFORM_CHANGED_EVENT_IDENTIFIER, envelope_time_ms,
 };
 use crate::synth::SoundBank;
@@ -50,18 +53,28 @@ const WAVEFORM_SAMPLE_COUNT: usize = 600;
 const WAVEFORM_BYTE_COUNT: usize = WAVEFORM_SAMPLE_COUNT * 2;
 const WAVEFORM_NAMES_KEY: u32 = 600;
 const WELCOME_SCREEN_DURATION: Duration = Duration::from_secs(3);
-const ABOUT_MENU_OPTION_INDEX: usize = 4;
+const ABOUT_MENU_OPTION_INDEX: usize = 14;
 const ABOUT_TEXT: &str =
     "LttL Hi SQυεΛκY Things Machine v1.0 ♫ §QυεΛΛΛΛκκ Cαη ħαρρεη α⊥ αηψ тıмε! ©'26 HST∞LAB ♥♪♥";
 const SCREEN_TRANSITION_OFFSETS: [i32; 8] = [-64, -48, -32, -16, -6, 1, -2, 0];
 const SCREEN_TRANSITION_FRAME_DURATION: Duration = Duration::from_millis(18);
-const GUI_MENU_OPTIONS: [(&str, MenuIcon); 6] = [
-    ("Synth", MenuIcon::Sine),
-    ("Sampler", MenuIcon::Patch),
-    ("Drums", MenuIcon::Drum),
-    ("Settings", MenuIcon::Tune),
-    ("About", MenuIcon::Information),
-    ("Status", MenuIcon::Status),
+const GUI_MENU_OPTIONS: [(&str, MenuIcon); 16] = [
+    ("VOICES 1..8", MenuIcon::Voices),
+    ("SOUND MIX", MenuIcon::Mix),
+    ("FX DISTORTION", MenuIcon::Distortion),
+    ("FX DELAY", MenuIcon::Delay),
+    ("FX FLANGER", MenuIcon::Flanger),
+    ("FX BITCRUNCH", MenuIcon::Bitbrunch),
+    ("EQ & SURROUND", MenuIcon::Bitbrunch),
+    ("ENVELOPES 1..8", MenuIcon::Envelope),
+    ("ROUTING", MenuIcon::Routing),
+    ("LFO 1&2", MenuIcon::LFO),
+    ("LFO 3&4", MenuIcon::LFO),
+    ("MIDI", MenuIcon::Midi),
+    ("LED SHOW", MenuIcon::Led),
+    ("PATCHES", MenuIcon::Patch),
+    ("MACHINE INFO", MenuIcon::Information),
+    ("MACHINE MODE", MenuIcon::Piano),
 ];
 const LOGO: &[u8; 512] = include_bytes!("data/logo.img");
 
@@ -118,6 +131,8 @@ fn draw_screen<D>(
     volume: u8,
     keypad_octave_shift: i8,
     cutoff: u8,
+    voice_parameters: VoiceParameters,
+    waveform_names: Option<&[String]>,
     envelope_values: &[u8; 4],
     overdrive_enabled: Option<bool>,
     overdrive_kind: Option<u8>,
@@ -130,6 +145,7 @@ fn draw_screen<D>(
     fm_modulator_waveform: Option<u8>,
     fm_ratio: Option<u8>,
     fm_depth_hz: Option<u16>,
+    voice_waveform_samples: Option<&[i16; WAVEFORM_SAMPLE_COUNT]>,
 ) where
     D: DrawTarget<Color = BinaryColor>,
 {
@@ -153,6 +169,14 @@ fn draw_screen<D>(
         }
         Some(DisplaySetting::Controls) => {
             let _ = draw_controls(display, volume, keypad_octave_shift, cutoff);
+        }
+        Some(DisplaySetting::Voices) => {
+            let _ = draw_voice_parameters(
+                display,
+                voice_parameters,
+                waveform_names,
+                voice_waveform_samples,
+            );
         }
         Some(DisplaySetting::About(about)) => {
             let _ = about.draw(display);
@@ -277,6 +301,34 @@ fn read_patch_name(filesystem: &mut WeirdoFileSystem<FlashStorage>, index: u8) -
     }
 }
 
+fn read_waveform_samples(
+    filesystem: &mut WeirdoFileSystem<FlashStorage>,
+    index: u8,
+    waveform_bytes: &mut [u8; WAVEFORM_BYTE_COUNT],
+) -> Option<[i16; WAVEFORM_SAMPLE_COUNT]> {
+    match filesystem.read_key_value(700 + index as u32, waveform_bytes) {
+        Ok(bytes_read) if bytes_read as usize >= WAVEFORM_BYTE_COUNT => {
+            let mut samples = [0i16; WAVEFORM_SAMPLE_COUNT];
+            for (sample, bytes) in samples.iter_mut().zip(waveform_bytes.chunks_exact(2)) {
+                *sample = i16::from_le_bytes([bytes[0], bytes[1]]);
+            }
+            Some(samples)
+        }
+        Ok(bytes_read) => {
+            esp_println::println!(
+                "waveform {} has only {} sample bytes",
+                index,
+                bytes_read
+            );
+            None
+        }
+        Err(error) => {
+            esp_println::println!("failed to read waveform {}: {:?}", index, error);
+            None
+        }
+    }
+}
+
 fn draw_screen_border<D>(display: &mut D) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
@@ -295,6 +347,7 @@ enum DisplaySetting {
         samples: [i16; WAVEFORM_SAMPLE_COUNT],
     },
     Controls,
+    Voices,
     About(About),
     Chord(&'static str),
     Patch {
@@ -312,6 +365,7 @@ enum DisplaySetting {
 enum DisplayScreenKind {
     Waveform,
     Controls,
+    Voices,
     About,
     Chord,
     PatchBrowser,
@@ -321,10 +375,19 @@ enum DisplayScreenKind {
     Fm,
 }
 
+#[derive(Clone, Copy, Default)]
+struct VoiceParameters {
+    waveform: Option<u8>,
+    glide_time: Option<u8>,
+    noise: Option<u8>,
+    gain: Option<u8>,
+}
+
 fn display_screen_kind(setting: Option<&DisplaySetting>) -> DisplayScreenKind {
     match setting {
         Some(DisplaySetting::Waveform { .. }) => DisplayScreenKind::Waveform,
         Some(DisplaySetting::Controls) | None => DisplayScreenKind::Controls,
+        Some(DisplaySetting::Voices) => DisplayScreenKind::Voices,
         Some(DisplaySetting::About(_)) => DisplayScreenKind::About,
         Some(DisplaySetting::Chord(_)) => DisplayScreenKind::Chord,
         Some(DisplaySetting::Patch { .. }) => DisplayScreenKind::PatchBrowser,
@@ -375,6 +438,58 @@ where
         Point::new(7, 53),
     )
     .draw(display)?;
+    draw_screen_border(display)
+}
+
+fn draw_voice_parameters<D>(
+    display: &mut D,
+    parameters: VoiceParameters,
+    waveform_names: Option<&[String]>,
+    waveform_samples: Option<&[i16; WAVEFORM_SAMPLE_COUNT]>,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let waveform_fallback = parameters.waveform.map(|index| format!("Wave {index}"));
+    let waveform = parameters
+        .waveform
+        .and_then(|index| waveform_names?.get(index as usize))
+        .map(|name| name.chars().take(11).collect::<String>())
+        .unwrap_or_else(|| waveform_fallback.unwrap_or_else(|| "--".to_string()));
+    let glide_time = parameters
+        .glide_time
+        .map(|value| {
+            if value == 0 {
+                "Off".to_string()
+            } else {
+                format!("{value}")
+            }
+        })
+        .unwrap_or_else(|| "--".to_string());
+    let noise = match parameters.noise {
+        Some(0) => "Off",
+        Some(1) => "White",
+        Some(2) => "Pink",
+        Some(3) => "Brown",
+        _ => "--",
+    };
+    let gain = parameters
+        .gain
+        .map(|value| format!("{value}%"))
+        .unwrap_or_else(|| "--".to_string());
+
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    let waveform_label = format!(" 1•#{}", parameters.waveform.unwrap());
+    Text::new("VOICES 1..8", Point::new(7, 12), text_style).draw(display)?;
+    Text::new(&waveform_label, Point::new(73, 12), text_style).draw(display)?;
+    if let Some(samples) = waveform_samples {
+        draw_waveform_in_area(display, samples, 7, 114, 28, 10)?;
+    } else {
+        Text::new("Waveform unavailable", Point::new(25, 30), text_style).draw(display)?;
+    }
+    EncoderDisplay::new(2, "GL", Some(&glide_time), Point::new(7, 49)).draw(display)?;
+    EncoderDisplay::new(3, "NS", Some(noise), Point::new(60, 49)).draw(display)?;
+    EncoderDisplay::new(4, "GAin", Some(&gain), Point::new(7, 59)).draw(display)?;
     draw_screen_border(display)
 }
 
@@ -544,15 +659,34 @@ where
         .unwrap_or_else(|| "--".to_string());
 
     let text_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
-    Text::new("DELAY", Point::new(7, 16), text_style).draw(display)?;
-    EncoderDisplay::new(0, "Enable", Some(enabled_text), Point::new(7, 27)).draw(display)?;
-    EncoderDisplay::new(1, "Time", Some(&time_text), Point::new(7, 37)).draw(display)?;
-    EncoderDisplay::new(2, "Mix", Some(&mix_text), Point::new(7, 47)).draw(display)?;
-    EncoderDisplay::new(3, "Feedback", Some(&feedback_text), Point::new(7, 57)).draw(display)?;
+    Text::new(
+        &format!("DELAY = {}", enabled_text),
+        Point::new(7, 16),
+        text_style,
+    )
+    .draw(display)?;
+    EncoderDisplay::new(1, "TImE", Some(&time_text), Point::new(7, 27)).draw(display)?;
+    EncoderDisplay::new(2, "MiX", Some(&mix_text), Point::new(7, 37)).draw(display)?;
+    EncoderDisplay::new(3, "FeedBacK", Some(&feedback_text), Point::new(7, 47)).draw(display)?;
+    EncoderDisplay::new(4, "Not used", None, Point::new(7, 57)).draw(display)?;
     draw_screen_border(display)
 }
 
 fn draw_waveform<D>(display: &mut D, samples: &[i16; WAVEFORM_SAMPLE_COUNT]) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    draw_waveform_in_area(display, samples, 7, 114, 39, 19)
+}
+
+fn draw_waveform_in_area<D>(
+    display: &mut D,
+    samples: &[i16; WAVEFORM_SAMPLE_COUNT],
+    plot_left: i32,
+    plot_width: i32,
+    center_y: i32,
+    amplitude_height: i32,
+) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
 {
@@ -562,10 +696,6 @@ where
         .max()
         .unwrap_or(1)
         .max(1);
-    let plot_left = 7;
-    let plot_width = 114;
-    let center_y = 39;
-    let amplitude_height = 19;
     let line_style = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
 
     Line::new(
@@ -671,162 +801,6 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
     let patch_menu_count = (sound_bank.amount_of_patches as usize).min(u8::MAX as usize + 1);
     let mut patch_menu = create_patch_menu(&mut filesystem, patch_menu_count);
 
-    /*     main_menu.add(
-        "SYNTH".to_string(),
-        MenuIcon::Sine,
-        EventType::SynthMenu,
-        EventType::NoActive,
-    );
-    main_menu.add(
-        "DRUMS".to_string(),
-        MenuIcon::Music,
-        EventType::DrumMenu,
-        EventType::NoActive,
-    );
-    main_menu.add(
-        "SEQUENCER".to_string(),
-        MenuIcon::Piano,
-        EventType::SeqMenu,
-        EventType::SequencerModeActive,
-    );
-
-    main_menu.add(
-        "MIDI".to_string(),
-        MenuIcon::Midi,
-        EventType::NoMenu,
-        EventType::NoActive,
-    );
-
-    let mut control_settings = Settings::new(EventType::SynthMenu);
-    control_settings.add("Vol".to_string());
-    control_settings.add("Attack".to_string());
-    control_settings.add("Decay".to_string());
-    control_settings.add("Release".to_string());
-
-    main_menu.add(
-        "STATUS".to_string(),
-        MenuIcon::Status,
-        EventType::LttlStatus,
-        EventType::NoActive,
-    );
-    */
-    /*
-    let mut synth_menu = menu::Menu::new(
-        EventType::MainMenu,
-        EventType::SynthModeActive,
-        MenuIcon::Sine,
-    );
-    synth_menu.add(
-        "PATCHES".to_string(),
-        MenuIcon::Patch,
-        EventType::SynthPatchMenu,
-        EventType::NoActive,
-    );
-
-    synth_menu.add(
-        "CONTROLS".to_string(),
-        MenuIcon::Tune,
-        EventType::ControlSettings,
-        EventType::NoActive,
-    );
-
-    synth_menu.add(
-        "ABOUT".to_string(),
-        MenuIcon::Information,
-        EventType::NoMenu,
-        EventType::NoActive,
-    );
-
-    let mut synth_patch_menu =
-        menu::Menu::new(EventType::SynthMenu, EventType::NoActive, MenuIcon::Patch);
-
-    let mut patch_read_buffer = vec![0u8; 300];
-    for i in 0..sound_bank.amount_of_patches as u32 {
-        let length_of_patch = filesystem
-            .read_key_value(100 + i, &mut patch_read_buffer)
-            .unwrap();
-        let patch: Patch =
-            postcard::from_bytes(&patch_read_buffer[..length_of_patch as usize]).unwrap();
-        synth_patch_menu.add(
-            format!("{} [{}]", patch.name, i),
-            MenuIcon::Sine,
-            EventType::NoMenu,
-            EventType::PatchSelect,
-        );
-    }
-
-    let mut drum_menu = menu::Menu::new(
-        EventType::MainMenu,
-        EventType::DrumModeActive,
-        MenuIcon::Music,
-    );
-    drum_menu.add(
-        "PATCHES".to_string(),
-        MenuIcon::Patch,
-        EventType::DrumPatchMenu,
-        EventType::NoActive,
-    );
-    drum_menu.add(
-        "SETTINGS".to_string(),
-        MenuIcon::Tune,
-        EventType::NoMenu,
-        EventType::NoActive,
-    );
-    drum_menu.add(
-        "ABOUT".to_string(),
-        MenuIcon::Information,
-        EventType::DrumAbout,
-        EventType::NoActive,
-    );
-
-    let mut seq_menu = menu::Menu::new(EventType::MainMenu, EventType::NoActive, MenuIcon::Piano);
-    seq_menu.add(
-        "ABOUT".to_string(),
-        MenuIcon::Information,
-        EventType::NoMenu,
-        EventType::NoActive,
-    );
-
-    let mut drum_patch_menu =
-        menu::Menu::new(EventType::DrumMenu, EventType::NoActive, MenuIcon::Patch);
-    for i in 0..sound_bank.amound_of_sampler_patches as u32 {
-        let length_of_patch = filesystem
-            .read_key_value(200 + i, &mut patch_read_buffer)
-            .unwrap();
-        let patch: little_weirdo::wavetable::patch::Patch =
-            postcard::from_bytes(&patch_read_buffer[..length_of_patch as usize]).unwrap();
-        drum_patch_menu.add(
-            format!("{}", patch.name),
-            MenuIcon::Drum,
-            EventType::NoMenu,
-            EventType::PatchSelect,
-        );
-    }
-
-    let mut about_drums_menu = About::new(
-        "LTTL Weirdo Drums is a collection of drum sounds for the LTTL Weirdo synthesizer."
-            .to_string(),
-        EventType::DrumMenu,
-    );
-
-    let mut about_lttl_menu = About::new(
-        "LttL Hi SQυεΛκY Things Machine v1.0 ♫ §QυεΛΛΛΛκκ Cαη ħαρρεη α⊥ αηψ тıмε! ©'26 HST∞LAB ♥♪♥"
-            .to_string(),
-        EventType::MainMenu,
-    );
-
-    let mut main_status_menu = About::new(
-        format!(
-            "§TΛTU§ \n♫ SynthPatches {}x\n♫ SamplerPatches {}x",
-            sound_bank.amount_of_patches, sound_bank.amound_of_sampler_patches
-        )
-        .to_string(),
-        EventType::MainMenu,
-    );
-
-    let mut control_menu_active = false;
-
-    */
     let mut welcome_visible = true;
     let welcome_deadline = Instant::now() + WELCOME_SCREEN_DURATION;
     let mut gui_menu = create_gui_menu();
@@ -838,6 +812,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
     let mut volume = INITIAL_VOLUME;
     let mut keypad_octave_shift = INITIAL_KEYPAD_OCTAVE_SHIFT;
     let mut cutoff = 64;
+    let mut voice_parameters = VoiceParameters::default();
     let mut envelope_values = INITIAL_ENVELOPE_VALUES;
     let mut envelope_edit_mode = false;
     let mut overdrive_edit_mode = false;
@@ -855,6 +830,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
     let mut fm_ratio = None;
     let mut fm_depth_hz = None;
     let mut waveform_bytes = [0u8; WAVEFORM_BYTE_COUNT];
+    let mut voice_waveform_samples = None;
     let mut screen_transition = false;
     loop {
         if core::mem::take(&mut screen_transition) {
@@ -873,6 +849,8 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                     volume,
                     keypad_octave_shift,
                     cutoff,
+                    voice_parameters,
+                    waveform_names.as_deref(),
                     &envelope_values,
                     overdrive_enabled,
                     overdrive_kind,
@@ -885,6 +863,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                     fm_modulator_waveform,
                     fm_ratio,
                     fm_depth_hz,
+                    voice_waveform_samples.as_ref(),
                 );
                 let _ = display.flush().await;
                 Timer::after(SCREEN_TRANSITION_FRAME_DURATION).await;
@@ -903,6 +882,8 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                 volume,
                 keypad_octave_shift,
                 cutoff,
+                voice_parameters,
+                waveform_names.as_deref(),
                 &envelope_values,
                 overdrive_enabled,
                 overdrive_kind,
@@ -915,6 +896,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                 fm_modulator_waveform,
                 fm_ratio,
                 fm_depth_hz,
+                voice_waveform_samples.as_ref(),
             );
             let _ = display.flush().await;
         }
@@ -970,26 +952,28 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                     if patch_menu_active {
                         if patch_menu_count > 0 {
                             patch_menu_selected_index = if event.value == 1 {
-                                (patch_menu_selected_index + 1) % patch_menu_count
-                            } else if patch_menu_selected_index == 0 {
-                                patch_menu_count - 1
+                                if patch_menu_selected_index == 0 {
+                                    patch_menu_count - 1
+                                } else {
+                                    patch_menu_selected_index - 1
+                                }
                             } else {
-                                patch_menu_selected_index - 1
+                                (patch_menu_selected_index + 1) % patch_menu_count
                             };
                             let _ = patch_menu.set_selected_index(patch_menu_selected_index);
                         }
                     } else if gui_menu_open {
                         if event.value == 1 {
-                            gui_menu.next();
-                            gui_menu_selected_index =
-                                (gui_menu_selected_index + 1) % GUI_MENU_OPTIONS.len();
-                        } else {
                             gui_menu.prev();
                             gui_menu_selected_index = if gui_menu_selected_index == 0 {
                                 GUI_MENU_OPTIONS.len() - 1
                             } else {
                                 gui_menu_selected_index - 1
                             };
+                        } else {
+                            gui_menu.next();
+                            gui_menu_selected_index =
+                                (gui_menu_selected_index + 1) % GUI_MENU_OPTIONS.len();
                         }
                     }
                 }
@@ -1007,60 +991,61 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         } else {
                             gui_menu_selected_index = event.id as usize;
                             about_selected |= gui_menu_selected_index == ABOUT_MENU_OPTION_INDEX;
-                            if gui_menu_selected_index == 0 {
-                                if event.value == u16::MAX || patch_menu_count == 0 {
-                                    esp_println::println!(
-                                        "synth patch selection unavailable: no patches found"
-                                    );
-                                } else {
-                                    patch_menu_selected_index =
-                                        (event.value as usize).min(patch_menu_count - 1);
-                                    let _ =
-                                        patch_menu.set_selected_index(patch_menu_selected_index);
-                                    patch_menu_active = true;
+                            match gui_menu_selected_index {
+                                0 => display_setting = Some(DisplaySetting::Voices),
+                                PATCHES_MENU_OPTION_INDEX => {
+                                    if event.value == u16::MAX || patch_menu_count == 0 {
+                                        esp_println::println!(
+                                            "synth patch selection unavailable: no patches found"
+                                        );
+                                        display_setting = Some(DisplaySetting::Controls);
+                                    } else {
+                                        patch_menu_selected_index =
+                                            (event.value as usize).min(patch_menu_count - 1);
+                                        let _ = patch_menu
+                                            .set_selected_index(patch_menu_selected_index);
+                                        patch_menu_active = true;
+                                    }
                                 }
+                                ABOUT_MENU_OPTION_INDEX => {}
+                                _ => display_setting = Some(DisplaySetting::Controls),
                             }
                         }
                     }
                 }
-                WAVEFORM_CHANGED_EVENT_IDENTIFIER => {
-                    if let Some(name) = waveform_names
-                        .as_ref()
-                        .and_then(|names| names.get(event.id as usize))
-                    {
-                        match filesystem.read_key_value(700 + event.id as u32, &mut waveform_bytes)
-                        {
-                            Ok(bytes_read) if bytes_read >= WAVEFORM_BYTE_COUNT as u32 => {
-                                let mut samples = [0i16; WAVEFORM_SAMPLE_COUNT];
-                                for (index, sample) in samples.iter_mut().enumerate() {
-                                    let offset = index * 2;
-                                    *sample = i16::from_le_bytes([
-                                        waveform_bytes[offset],
-                                        waveform_bytes[offset + 1],
-                                    ]);
-                                }
-                                display_setting = Some(DisplaySetting::Waveform {
-                                    name: name.clone(),
-                                    samples,
-                                });
-                            }
-                            Ok(bytes_read) => {
-                                esp_println::println!(
-                                    "waveform {} has only {} sample bytes",
-                                    event.id,
-                                    bytes_read
-                                );
-                            }
-                            Err(error) => {
-                                esp_println::println!(
-                                    "failed to read waveform {}: {:?}",
-                                    event.id,
-                                    error
-                                );
-                            }
+                VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER => {
+                    let value = event.value.min(u8::MAX as u16) as u8;
+                    match event.id {
+                        0 => {
+                            voice_parameters.waveform = Some(value);
+                            voice_waveform_samples = read_waveform_samples(
+                                &mut filesystem,
+                                value,
+                                &mut waveform_bytes,
+                            );
                         }
-                    } else {
-                        esp_println::println!("waveform name missing for index {}", event.id);
+                        1 => voice_parameters.glide_time = Some(value),
+                        2 => voice_parameters.noise = Some(value),
+                        3 => voice_parameters.gain = Some(value),
+                        _ => esp_println::println!("unknown voice parameter index {}", event.id),
+                    }
+                }
+                WAVEFORM_CHANGED_EVENT_IDENTIFIER => {
+                    if let Some(samples) = read_waveform_samples(
+                        &mut filesystem,
+                        event.id,
+                        &mut waveform_bytes,
+                    ) {
+                        if matches!(display_setting, Some(DisplaySetting::Voices)) {
+                            voice_waveform_samples = Some(samples);
+                        } else {
+                            let name = waveform_names
+                                .as_ref()
+                                .and_then(|names| names.get(event.id as usize))
+                                .cloned()
+                                .unwrap_or_else(|| format!("Wave {}", event.id));
+                            display_setting = Some(DisplaySetting::Waveform { name, samples });
+                        }
                     }
                 }
                 PATCH_SELECTION_EVENT_IDENTIFIER => {
@@ -1240,42 +1225,5 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
             || previous_screen != display_screen_kind(display_setting.as_ref())
             || previous_gui_menu_open != gui_menu_open
             || previous_patch_menu_active != patch_menu_active;
-        /*
-        match event.event {
-            EventType::ControlSettings => {
-                active_item = ActiveItem::Settings(&mut control_settings);
-                control_menu_active = true;
-            }
-            EventType::DrumMenu => {
-                active_item = ActiveItem::Menu(&mut drum_menu);
-                active_item.activate();
-            }
-            EventType::NoMenu => {}
-            EventType::MainMenu => {
-                active_item = ActiveItem::Menu(&mut main_menu);
-                control_menu_active = false;
-            }
-            EventType::DrumPatchMenu => active_item = ActiveItem::Menu(&mut drum_patch_menu),
-            EventType::SynthPatchMenu => active_item = ActiveItem::Menu(&mut synth_patch_menu),
-            EventType::SynthMenu => {
-                active_item = ActiveItem::Menu(&mut synth_menu);
-                active_item.activate();
-            }
-            EventType::DrumAbout => active_item = ActiveItem::About(&mut about_drums_menu),
-            EventType::SeqMenu => active_item = ActiveItem::Menu(&mut seq_menu),
-            EventType::LttLMenuAbout => active_item = ActiveItem::About(&mut about_lttl_menu),
-            EventType::LttlStatus => active_item = ActiveItem::About(&mut main_status_menu),
-            EventType::MenuUp => active_item.prev(),
-            EventType::MenuDown => active_item.next(),
-            EventType::MenuLeft => active_item.back(),
-            EventType::MenuRight => active_item.select(),
-            EventType::PotMeterChange => {
-                if control_menu_active {
-                    active_item.update_bar(event.id, (event.value * 100 / 255) as u8);
-                }
-            }
-            _ => {}
-        }
-        */
     }
 }
