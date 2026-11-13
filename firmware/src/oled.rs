@@ -23,7 +23,7 @@ use esp_storage::FlashStorage;
 use little_weirdo_filesystem::WeirdoFileSystem;
 use little_weirdo_gui::about::About;
 use little_weirdo_gui::{
-    DrawItem, Event, NAVIGATION_SIGNAL, NO_ACTIVITY_EVENT, NO_MENU_EVENT, Navigatable,
+    DrawItem, Event, MAPPING_SIGNAL, NAVIGATION_SIGNAL, NO_ACTIVITY_EVENT, NO_MENU_EVENT, Navigatable,
     display::VerticalOffsetTarget,
     encoder_display::EncoderDisplay,
     menu::{Menu, MenuIcon},
@@ -35,16 +35,19 @@ use ssd1306::{I2CDisplayInterface, Ssd1306Async};
 
 use crate::I2c1Bus;
 use crate::VERSION;
+use crate::led::INITIAL_BRIGHTNESS;
 use crate::mapping::{
     CHORD_CHANGED_EVENT_IDENTIFIER, CHORD_NAMES, CUTOFF_CHANGED_EVENT_IDENTIFIER,
     DELAY_CHANGED_EVENT_IDENTIFIER, DELAY_MODE_EVENT_ID, ENCODER_USED_EVENT_IDENTIFIER,
-    ENVELOPE_CHANGED_EVENT_IDENTIFIER, ENVELOPE_MODE_EVENT_ID, FM_CHANGED_EVENT_IDENTIFIER,
-    FM_MODE_EVENT_ID, GUI_MENU_BUTTON_EVENT_IDENTIFIER, GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER,
+    ENVELOPE_CHANGED_EVENT_IDENTIFIER, ENVELOPE_MENU_OPTION_INDEX, ENVELOPE_MODE_EVENT_ID,
+    FILTER_CHANGED_EVENT_IDENTIFIER, FILTER_MENU_OPTION_INDEX, FILTER_MODE_EVENT_ID,
+    FM_CHANGED_EVENT_IDENTIFIER, FM_MODE_EVENT_ID,
+    GUI_MENU_BUTTON_EVENT_IDENTIFIER, GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER,
     GUI_MENU_ROTATION_EVENT_IDENTIFIER, INITIAL_ENVELOPE_VALUES, INITIAL_KEYPAD_OCTAVE_SHIFT,
-    INITIAL_VOLUME, KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
-    OVERDRIVE_MODE_EVENT_ID, PATCH_SELECTION_EVENT_IDENTIFIER,
-    PATCHES_MENU_OPTION_INDEX, VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
-    VOLUME_CHANGED_EVENT_IDENTIFIER,
+    INITIAL_VOLUME, KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER, LED_SHOW_CHANGED_EVENT_IDENTIFIER,
+    LED_SHOW_MENU_OPTION_INDEX, OVERDRIVE_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_MODE_EVENT_ID,
+    PATCH_SELECTION_EVENT_IDENTIFIER, PATCHES_MENU_OPTION_INDEX,
+    VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER, VOLUME_CHANGED_EVENT_IDENTIFIER,
     WAVEFORM_CHANGED_EVENT_IDENTIFIER, envelope_time_ms,
 };
 use crate::synth::SoundBank;
@@ -65,7 +68,7 @@ const GUI_MENU_OPTIONS: [(&str, MenuIcon); 16] = [
     ("FX DELAY", MenuIcon::Delay),
     ("FX FLANGER", MenuIcon::Flanger),
     ("FX BITCRUNCH", MenuIcon::Bitbrunch),
-    ("EQ & SURROUND", MenuIcon::Bitbrunch),
+    ("FILTER", MenuIcon::Filter),
     ("ENVELOPES 1..8", MenuIcon::Envelope),
     ("ROUTING", MenuIcon::Routing),
     ("LFO 1&2", MenuIcon::LFO),
@@ -132,6 +135,7 @@ fn draw_screen<D>(
     keypad_octave_shift: i8,
     cutoff: u8,
     voice_parameters: VoiceParameters,
+    filter_parameters: FilterParameters,
     waveform_names: Option<&[String]>,
     envelope_values: &[u8; 4],
     overdrive_enabled: Option<bool>,
@@ -221,6 +225,9 @@ fn draw_screen<D>(
                 overdrive_threshold,
             );
         }
+        Some(DisplaySetting::Filter) => {
+            let _ = draw_filter(display, filter_parameters);
+        }
         Some(DisplaySetting::Delay) => {
             let _ = draw_delay(
                 display,
@@ -229,6 +236,13 @@ fn draw_screen<D>(
                 delay_mix_percentage,
                 delay_feedback_percentage,
             );
+        }
+        Some(DisplaySetting::LedShow {
+            brightness,
+            blue_scheme,
+            enabled,
+        }) => {
+            let _ = draw_led_show(display, *brightness, *blue_scheme, *enabled);
         }
         Some(DisplaySetting::Fm) => {
             let carrier_waveform_text = fm_carrier_waveform
@@ -315,11 +329,7 @@ fn read_waveform_samples(
             Some(samples)
         }
         Ok(bytes_read) => {
-            esp_println::println!(
-                "waveform {} has only {} sample bytes",
-                index,
-                bytes_read
-            );
+            esp_println::println!("waveform {} has only {} sample bytes", index, bytes_read);
             None
         }
         Err(error) => {
@@ -357,7 +367,13 @@ enum DisplaySetting {
     },
     Envelope,
     Overdrive,
+    Filter,
     Delay,
+    LedShow {
+        brightness: u8,
+        blue_scheme: bool,
+        enabled: bool,
+    },
     Fm,
 }
 
@@ -371,7 +387,9 @@ enum DisplayScreenKind {
     PatchBrowser,
     Envelope,
     Overdrive,
+    Filter,
     Delay,
+    LedShow,
     Fm,
 }
 
@@ -381,6 +399,15 @@ struct VoiceParameters {
     glide_time: Option<u8>,
     noise: Option<u8>,
     gain: Option<u8>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct FilterParameters {
+    enabled: Option<bool>,
+    cutoff: Option<u16>,
+    resonance: Option<u16>,
+    kind: Option<u8>,
+    slope: Option<u8>,
 }
 
 fn display_screen_kind(setting: Option<&DisplaySetting>) -> DisplayScreenKind {
@@ -393,7 +420,9 @@ fn display_screen_kind(setting: Option<&DisplaySetting>) -> DisplayScreenKind {
         Some(DisplaySetting::Patch { .. }) => DisplayScreenKind::PatchBrowser,
         Some(DisplaySetting::Envelope) => DisplayScreenKind::Envelope,
         Some(DisplaySetting::Overdrive) => DisplayScreenKind::Overdrive,
+        Some(DisplaySetting::Filter) => DisplayScreenKind::Filter,
         Some(DisplaySetting::Delay) => DisplayScreenKind::Delay,
+        Some(DisplaySetting::LedShow { .. }) => DisplayScreenKind::LedShow,
         Some(DisplaySetting::Fm) => DisplayScreenKind::Fm,
     }
 }
@@ -441,6 +470,40 @@ where
     draw_screen_border(display)
 }
 
+fn draw_led_show<D>(
+    display: &mut D,
+    brightness: u8,
+    blue_scheme: bool,
+    enabled: bool,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let text_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
+    Text::new(
+        &format!("LED SHOW = {}", if enabled { "ON" } else { "OFF" }),
+        Point::new(7, 16),
+        text_style,
+    )
+    .draw(display)?;
+    EncoderDisplay::new(
+        0,
+        "Brightness",
+        Some(&format!("{brightness}/255")),
+        Point::new(7, 31),
+    )
+    .draw(display)?;
+    EncoderDisplay::new(
+        1,
+        "Color",
+        Some(if blue_scheme { "Blue" } else { "Pink" }),
+        Point::new(7, 43),
+    )
+    .draw(display)?;
+    Text::new("K1: LEDs on/off", Point::new(7, 58), text_style).draw(display)?;
+    draw_screen_border(display)
+}
+
 fn draw_voice_parameters<D>(
     display: &mut D,
     parameters: VoiceParameters,
@@ -479,7 +542,10 @@ where
         .unwrap_or_else(|| "--".to_string());
 
     let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
-    let waveform_label = format!(" 1•#{}", parameters.waveform.unwrap());
+    let waveform_label = parameters
+        .waveform
+        .map(|index| format!(" 1•#{index}"))
+        .unwrap_or_else(|| " 1•#--".to_string());
     Text::new("VOICES 1..8", Point::new(7, 12), text_style).draw(display)?;
     Text::new(&waveform_label, Point::new(73, 12), text_style).draw(display)?;
     if let Some(samples) = waveform_samples {
@@ -620,10 +686,61 @@ where
         .unwrap_or_else(|| "--".to_string());
 
     let text_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
-    Text::new("OVERDRIVE", Point::new(7, 16), text_style).draw(display)?;
-    EncoderDisplay::new(0, "Enable", Some(enabled_text), Point::new(7, 29)).draw(display)?;
-    EncoderDisplay::new(1, "Kind", Some(kind_text), Point::new(7, 41)).draw(display)?;
-    EncoderDisplay::new(2, "Threshold", Some(&threshold_text), Point::new(7, 53)).draw(display)?;
+    Text::new(
+        &format!("DISTORTION = {}", enabled_text),
+        Point::new(7, 16),
+        text_style,
+    )
+    .draw(display)?;
+    EncoderDisplay::new(1, "Kind", Some(kind_text), Point::new(7, 27)).draw(display)?;
+    EncoderDisplay::new(2, "Threshold", Some(&threshold_text), Point::new(7, 37)).draw(display)?;
+    EncoderDisplay::new(3, "Not used", None, Point::new(7, 47)).draw(display)?;
+    EncoderDisplay::new(4, "Not used", None, Point::new(7, 57)).draw(display)?;
+
+    draw_screen_border(display)
+}
+
+fn draw_filter<D>(display: &mut D, parameters: FilterParameters) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let enabled_text = match parameters.enabled {
+        Some(true) => "ON",
+        Some(false) => "OFF",
+        None => "--",
+    };
+    let cutoff_text = parameters
+        .cutoff
+        .map(|value| format!("{}", value))
+        .unwrap_or_else(|| "--".to_string());
+    let resonance_text = parameters
+        .resonance
+        .map(|value| format!("{}", value))
+        .unwrap_or_else(|| "--".to_string());
+    let kind_text = match parameters.kind {
+        Some(0) => "Low-pass",
+        Some(1) => "High-pass",
+        Some(2) => "Band-pass",
+        Some(3) => "Notch",
+        _ => "--",
+    };
+    let slope_text = match parameters.slope {
+        Some(0) => "12dB",
+        Some(1) => "24dB",
+        _ => "--",
+    };
+
+    let text_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
+    Text::new(
+        &format!("FILTER {} {}", enabled_text, slope_text),
+        Point::new(7, 16),
+        text_style,
+    )
+    .draw(display)?;
+    EncoderDisplay::new(0, "Cutoff", Some(&cutoff_text), Point::new(7, 29)).draw(display)?;
+    EncoderDisplay::new(1, "Resonance", Some(&resonance_text), Point::new(7, 41))
+        .draw(display)?;
+    EncoderDisplay::new(2, "Kind", Some(kind_text), Point::new(7, 53)).draw(display)?;
     draw_screen_border(display)
 }
 
@@ -808,14 +925,16 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
     let mut gui_menu_selected_index = 0;
     let mut patch_menu_active = false;
     let mut patch_menu_selected_index = 0;
-    let mut display_setting = Some(DisplaySetting::Controls);
+    let mut display_setting = Some(DisplaySetting::Voices);
     let mut volume = INITIAL_VOLUME;
     let mut keypad_octave_shift = INITIAL_KEYPAD_OCTAVE_SHIFT;
     let mut cutoff = 64;
     let mut voice_parameters = VoiceParameters::default();
+    let mut filter_parameters = FilterParameters::default();
     let mut envelope_values = INITIAL_ENVELOPE_VALUES;
     let mut envelope_edit_mode = false;
-    let mut overdrive_edit_mode = false;
+    let mut filter_active = false;
+    let mut overdrive_active = false;
     let mut overdrive_enabled = None;
     let mut overdrive_kind = None;
     let mut overdrive_threshold = None;
@@ -832,6 +951,13 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
     let mut waveform_bytes = [0u8; WAVEFORM_BYTE_COUNT];
     let mut voice_waveform_samples = None;
     let mut screen_transition = false;
+    MAPPING_SIGNAL
+        .send(Event {
+            event_identifier: GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER,
+            id: 0,
+            value: 0,
+        })
+        .await;
     loop {
         if core::mem::take(&mut screen_transition) {
             for offset in SCREEN_TRANSITION_OFFSETS {
@@ -850,6 +976,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                     keypad_octave_shift,
                     cutoff,
                     voice_parameters,
+                    filter_parameters,
                     waveform_names.as_deref(),
                     &envelope_values,
                     overdrive_enabled,
@@ -883,6 +1010,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                 keypad_octave_shift,
                 cutoff,
                 voice_parameters,
+                filter_parameters,
                 waveform_names.as_deref(),
                 &envelope_values,
                 overdrive_enabled,
@@ -993,6 +1121,19 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                             about_selected |= gui_menu_selected_index == ABOUT_MENU_OPTION_INDEX;
                             match gui_menu_selected_index {
                                 0 => display_setting = Some(DisplaySetting::Voices),
+                                FILTER_MENU_OPTION_INDEX => {
+                                    display_setting = Some(DisplaySetting::Filter)
+                                }
+                                ENVELOPE_MENU_OPTION_INDEX => {
+                                    display_setting = Some(DisplaySetting::Envelope)
+                                }
+                                LED_SHOW_MENU_OPTION_INDEX => {
+                                    display_setting = Some(DisplaySetting::LedShow {
+                                        brightness: INITIAL_BRIGHTNESS,
+                                        blue_scheme: false,
+                                        enabled: true,
+                                    })
+                                }
                                 PATCHES_MENU_OPTION_INDEX => {
                                     if event.value == u16::MAX || patch_menu_count == 0 {
                                         esp_println::println!(
@@ -1013,16 +1154,31 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         }
                     }
                 }
+                LED_SHOW_CHANGED_EVENT_IDENTIFIER => {
+                    if let Some(DisplaySetting::LedShow {
+                        brightness,
+                        blue_scheme,
+                        enabled,
+                    }) = display_setting.as_mut()
+                    {
+                        match event.id {
+                            0 => *brightness = event.value.min(u8::MAX as u16) as u8,
+                            1 => *blue_scheme = event.value != 0,
+                            2 => *enabled = event.value != 0,
+                            _ => esp_println::println!(
+                                "unknown LED show parameter index {}",
+                                event.id
+                            ),
+                        }
+                    }
+                }
                 VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER => {
                     let value = event.value.min(u8::MAX as u16) as u8;
                     match event.id {
                         0 => {
                             voice_parameters.waveform = Some(value);
-                            voice_waveform_samples = read_waveform_samples(
-                                &mut filesystem,
-                                value,
-                                &mut waveform_bytes,
-                            );
+                            voice_waveform_samples =
+                                read_waveform_samples(&mut filesystem, value, &mut waveform_bytes);
                         }
                         1 => voice_parameters.glide_time = Some(value),
                         2 => voice_parameters.noise = Some(value),
@@ -1031,11 +1187,9 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                     }
                 }
                 WAVEFORM_CHANGED_EVENT_IDENTIFIER => {
-                    if let Some(samples) = read_waveform_samples(
-                        &mut filesystem,
-                        event.id,
-                        &mut waveform_bytes,
-                    ) {
+                    if let Some(samples) =
+                        read_waveform_samples(&mut filesystem, event.id, &mut waveform_bytes)
+                    {
                         if matches!(display_setting, Some(DisplaySetting::Voices)) {
                             voice_waveform_samples = Some(samples);
                         } else {
@@ -1113,10 +1267,51 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         }
                     }
                 }
+                FILTER_CHANGED_EVENT_IDENTIFIER => match event.id {
+                    FILTER_MODE_EVENT_ID => {
+                        filter_active = event.value != 0;
+                        display_setting = if filter_active {
+                            Some(DisplaySetting::Filter)
+                        } else {
+                            None
+                        };
+                    }
+                    0 => {
+                        filter_parameters.enabled = Some(event.value != 0);
+                        if filter_active {
+                            display_setting = Some(DisplaySetting::Filter);
+                        }
+                    }
+                    1 => {
+                        filter_parameters.cutoff = Some(event.value);
+                        if filter_active {
+                            display_setting = Some(DisplaySetting::Filter);
+                        }
+                    }
+                    2 => {
+                        filter_parameters.resonance = Some(event.value);
+                        if filter_active {
+                            display_setting = Some(DisplaySetting::Filter);
+                        }
+                    }
+                    3 => {
+                        filter_parameters.kind = Some(event.value.min(3) as u8);
+                        if filter_active {
+                            display_setting = Some(DisplaySetting::Filter);
+                        }
+                    }
+                    4 => {
+                        filter_parameters.slope = Some(event.value.min(1) as u8);
+                        if filter_active {
+                            display_setting = Some(DisplaySetting::Filter);
+                        }
+                    }
+                    _ => {}
+                },
                 OVERDRIVE_CHANGED_EVENT_IDENTIFIER => match event.id {
                     OVERDRIVE_MODE_EVENT_ID => {
-                        overdrive_edit_mode = event.value != 0;
-                        display_setting = if overdrive_edit_mode {
+                        overdrive_active = event.value != 0;
+                        display_setting = if overdrive_active {
                             Some(DisplaySetting::Overdrive)
                         } else {
                             None
@@ -1124,19 +1319,19 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                     }
                     0 => {
                         overdrive_enabled = Some(event.value != 0);
-                        if overdrive_edit_mode {
+                        if overdrive_active {
                             display_setting = Some(DisplaySetting::Overdrive);
                         }
                     }
                     1 => {
                         overdrive_kind = Some(event.value.min(2) as u8);
-                        if overdrive_edit_mode {
+                        if overdrive_active {
                             display_setting = Some(DisplaySetting::Overdrive);
                         }
                     }
                     2 => {
                         overdrive_threshold = Some(event.value);
-                        if overdrive_edit_mode {
+                        if overdrive_active {
                             display_setting = Some(DisplaySetting::Overdrive);
                         }
                     }

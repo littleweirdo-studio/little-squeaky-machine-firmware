@@ -14,6 +14,7 @@ use esp_hal::{
 use esp_println::println;
 use esp_storage::FlashStorage;
 use little_weirdo::{
+    effects::filter::FilterSlope,
     math,
     synth::{
         self, Synth,
@@ -35,18 +36,22 @@ use little_weirdo::synth::noise::NoiseKind;
 use midi_msg::Channel;
 use serde::Deserialize;
 use serde::Serialize;
+use smart_leds::colors;
 
 use crate::{
     MIDI_MESSAGE_CHANNEL, MIX_INPUT,
+    led::{LED_MESSAGE_CHANNEL, LedMessage},
     mapping::{
         DELAY_CHANGED_EVENT_IDENTIFIER, DELAY_ENABLE_CONTROL, DELAY_FEEDBACK_CONTROL,
         DELAY_MIX_CONTROL, DELAY_STATUS_CONTROL, DELAY_TIME_CONTROL, FM_CARRIER_WAVEFORM_CONTROL,
-        FM_CHANGED_EVENT_IDENTIFIER, FM_DEPTH_CONTROL, FM_RATIO_CONTROL, FM_STATUS_CONTROL,
-        FM_WAVEFORM_CONTROL, OVERDRIVE_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_ENABLE_CONTROL,
-        OVERDRIVE_KIND_CONTROL, OVERDRIVE_STATUS_CONTROL, OVERDRIVE_THRESHOLD_CONTROL,
-        VOICE_GAIN_CONTROL, VOICE_GLIDE_CONTROL, VOICE_NOISE_CONTROL,
-        VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER, VOICE_STATUS_CONTROL, VOICE_WAVEFORM_CONTROL,
-        envelope_time_ms,
+        FM_CHANGED_EVENT_IDENTIFIER, FM_DEPTH_CONTROL, FM_KEY_LED_ID, FM_RATIO_CONTROL,
+        FM_STATUS_CONTROL, FM_WAVEFORM_CONTROL, FILTER_CHANGED_EVENT_IDENTIFIER, FILTER_CUTOFF_CONTROL,
+        FILTER_ENABLE_CONTROL, FILTER_KIND_CONTROL, FILTER_RESONANCE_CONTROL,
+        FILTER_SLOPE_CONTROL, FILTER_STATUS_CONTROL, OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
+        OVERDRIVE_ENABLE_CONTROL, OVERDRIVE_KIND_CONTROL, OVERDRIVE_STATUS_CONTROL,
+        OVERDRIVE_THRESHOLD_CONTROL, VOICE_GAIN_CONTROL, VOICE_GLIDE_CONTROL,
+        VOICE_NOISE_CONTROL, VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER, VOICE_STATUS_CONTROL,
+        VOICE_WAVEFORM_CONTROL, envelope_time_ms,
     },
 };
 
@@ -59,8 +64,77 @@ pub struct SoundBank {
     pub amound_of_sampler_patches: u16,
 }
 
+fn notify_key1_led(enabled: bool) {
+    if LED_MESSAGE_CHANNEL
+        .try_send(LedMessage {
+            color: if enabled { colors::GREEN } else { colors::RED },
+            id: FM_KEY_LED_ID,
+        })
+        .is_err()
+    {
+        println!("key 1 LED update dropped: LED queue full");
+    }
+}
+
+fn notify_filter_settings(synth: &mut Synth) {
+    let (enabled, cutoff, resonance, kind) = synth.control().filter_settings();
+    notify_key1_led(enabled);
+    let slope = match synth.control().filter_slope() {
+        FilterSlope::Db12 => 0,
+        FilterSlope::Db24 => 1,
+    };
+    for (id, value) in [
+        (0, enabled as u16),
+        (1, cutoff),
+        (2, resonance),
+        (3, kind as u16),
+        (4, slope),
+    ] {
+        if NAVIGATION_SIGNAL
+            .try_send(Event {
+                event_identifier: FILTER_CHANGED_EVENT_IDENTIFIER,
+                id,
+                value,
+            })
+            .is_err()
+        {
+            println!("filter display event dropped: navigation queue full");
+        }
+    }
+}
+
+fn notify_filter_setting(synth: &mut Synth, id: u8) {
+    let (enabled, cutoff, resonance, kind) = synth.control().filter_settings();
+    if id == 0 {
+        notify_key1_led(enabled);
+    }
+    let value = match id {
+        0 => enabled as u16,
+        1 => cutoff,
+        2 => resonance,
+        3 => kind as u16,
+        4 => match synth.control().filter_slope() {
+            FilterSlope::Db12 => 0,
+            FilterSlope::Db24 => 1,
+        },
+        _ => return,
+    };
+
+    if NAVIGATION_SIGNAL
+        .try_send(Event {
+            event_identifier: FILTER_CHANGED_EVENT_IDENTIFIER,
+            id,
+            value,
+        })
+        .is_err()
+    {
+        println!("filter display event dropped: navigation queue full");
+    }
+}
+
 fn notify_overdrive_settings(synth: &mut Synth) {
     let (enabled, kind, threshold) = synth.control().overdrive_settings();
+    notify_key1_led(enabled);
     for (id, value) in [(0, enabled as u16), (1, kind as u16), (2, threshold)] {
         if NAVIGATION_SIGNAL
             .try_send(Event {
@@ -77,6 +151,9 @@ fn notify_overdrive_settings(synth: &mut Synth) {
 
 fn notify_overdrive_setting(synth: &mut Synth, id: u8) {
     let (enabled, kind, threshold) = synth.control().overdrive_settings();
+    if id == 0 {
+        notify_key1_led(enabled);
+    }
     let value = match id {
         0 => enabled as u16,
         1 => kind as u16,
@@ -98,6 +175,7 @@ fn notify_overdrive_setting(synth: &mut Synth, id: u8) {
 
 fn notify_delay_settings(synth: &mut Synth) {
     let (enabled, time, mix, feedback) = synth.control().delay_settings();
+    notify_key1_led(enabled);
     for (id, value) in [
         (0, enabled as u16),
         (1, time),
@@ -119,6 +197,9 @@ fn notify_delay_settings(synth: &mut Synth) {
 
 fn notify_delay_setting(synth: &mut Synth, id: u8) {
     let (enabled, time, mix, feedback) = synth.control().delay_settings();
+    if id == 0 {
+        notify_key1_led(enabled);
+    }
     let value = match id {
         0 => enabled as u16,
         1 => time,
@@ -423,6 +504,41 @@ pub fn synth_loop() {
                                         None,
                                         Some(envelope_time_ms(value)),
                                     );
+                                }
+                                midi_msg::ControlChange::CC { control, .. }
+                                    if control == FILTER_ENABLE_CONTROL =>
+                                {
+                                    synth.control().toggle_filter();
+                                    notify_filter_setting(&mut synth, 0);
+                                }
+                                midi_msg::ControlChange::CC { control, value }
+                                    if control == FILTER_CUTOFF_CONTROL =>
+                                {
+                                    synth.control().adjust_filter_cutoff(value != 0);
+                                    notify_filter_setting(&mut synth, 1);
+                                }
+                                midi_msg::ControlChange::CC { control, value }
+                                    if control == FILTER_RESONANCE_CONTROL =>
+                                {
+                                    synth.control().adjust_filter_resonance(value != 0);
+                                    notify_filter_setting(&mut synth, 2);
+                                }
+                                midi_msg::ControlChange::CC { control, value }
+                                    if control == FILTER_KIND_CONTROL =>
+                                {
+                                    synth.control().cycle_filter_kind(value != 0);
+                                    notify_filter_setting(&mut synth, 3);
+                                }
+                                midi_msg::ControlChange::CC { control, .. }
+                                    if control == FILTER_SLOPE_CONTROL =>
+                                {
+                                    synth.control().cycle_filter_slope();
+                                    notify_filter_setting(&mut synth, 4);
+                                }
+                                midi_msg::ControlChange::CC { control, .. }
+                                    if control == FILTER_STATUS_CONTROL =>
+                                {
+                                    notify_filter_settings(&mut synth);
                                 }
                                 midi_msg::ControlChange::CC { control, .. }
                                     if control == OVERDRIVE_ENABLE_CONTROL =>

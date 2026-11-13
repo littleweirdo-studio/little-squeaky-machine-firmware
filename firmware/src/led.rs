@@ -17,6 +17,7 @@ pub struct LedMessage {
 
 pub static LED_MESSAGE_CHANNEL: Channel<CriticalSectionRawMutex, LedMessage, 10> = Channel::new();
 pub static LED_BRIGHTNESS_CHANNEL: Channel<CriticalSectionRawMutex, u8, 1> = Channel::new();
+pub static LED_POWER_CHANNEL: Channel<CriticalSectionRawMutex, bool, 1> = Channel::new();
 
 // total leds in the led chains
 pub const AMOUNT_OF_LEDS: usize = 35;
@@ -51,32 +52,43 @@ pub async fn led_task() {
     data[LED_ID_GENERAL_0] = colors::GREEN;
     data[LED_ID_GENERAL_1] = colors::YELLOW;
 
-    // the four encoders have a led underneath, from left to right (enc0, enn1, enc2, enc3)
-    //enc3
-    data[LED_ID_ENCODER_0] = colors::RED;
-    //enc2
+    data[LED_ID_ENCODER_0] = colors::PINK;
     data[LED_ID_ENCODER_1] = colors::PINK;
-    //enc1
-    data[LED_ID_ENCODER_2] = colors::BLUE;
-    //enc0
-    data[LED_ID_ENCODER_3] = colors::YELLOW;
+    data[LED_ID_ENCODER_2] = colors::PINK;
+    data[LED_ID_ENCODER_3] = colors::PINK;
 
     let mut brightness_level = INITIAL_BRIGHTNESS;
-    led.write(brightness(gamma(data.iter().cloned()), brightness_level))
+    let mut leds_enabled = true;
+    led.write(
+        brightness(
+            gamma(data.iter().cloned().map(|color| {
+                if leds_enabled { color } else { colors::BLACK }
+            })),
+            brightness_level,
+        ),
+    )
         .unwrap();
 
     loop {
         match select(
             LED_MESSAGE_CHANNEL.receive(),
-            LED_BRIGHTNESS_CHANNEL.receive(),
+            select(LED_BRIGHTNESS_CHANNEL.receive(), LED_POWER_CHANNEL.receive()),
         )
         .await
         {
             Either::First(message) => data[message.id as usize] = message.color,
-            Either::Second(new_brightness) => brightness_level = new_brightness,
+            Either::Second(Either::First(new_brightness)) => brightness_level = new_brightness,
+            Either::Second(Either::Second(enabled)) => leds_enabled = enabled,
         }
 
-        led.write(brightness(gamma(data.iter().cloned()), brightness_level))
+        led.write(
+            brightness(
+                gamma(data.iter().cloned().map(|color| {
+                    if leds_enabled { color } else { colors::BLACK }
+                })),
+                brightness_level,
+            ),
+        )
             .unwrap();
     }
 }

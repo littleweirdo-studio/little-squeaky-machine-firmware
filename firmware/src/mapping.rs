@@ -5,18 +5,19 @@ use little_weirdo::{sequencer::MAX_AMOUNT_OF_PATTERNS, synth::data::timing::MIDI
 use little_weirdo_filesystem::WeirdoFileSystem;
 use little_weirdo_gui::{Event, MAPPING_SIGNAL, NAVIGATION_SIGNAL};
 use midi_msg::Channel;
-use smart_leds::{RGB8, colors};
+use smart_leds::colors;
 
 use crate::{
     MIDI_MESSAGE_CHANNEL,
     codec::{CODEC_SIGNAL, CodecEvent, CodecEventType},
     encoder, keyboard_input,
-    led::{LED_MESSAGE_CHANNEL, LedMessage},
+    led::{
+        INITIAL_BRIGHTNESS, LED_BRIGHTNESS_CHANNEL, LED_MESSAGE_CHANNEL, LED_POWER_CHANNEL,
+        LedMessage,
+    },
     synth::SoundBank,
     touch_input::{TOUCH_BUTTON_EVENT_DOWN, TOUCH_BUTTON_EVENT_UP},
 };
-
-const COLOR: RGB8 = colors::YELLOW_GREEN;
 
 pub const CHORD_CHANGED_EVENT_IDENTIFIER: u8 = 248;
 pub const KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER: u8 = 243;
@@ -32,7 +33,12 @@ pub const VOICE_NOISE_CONTROL: u8 = 106;
 pub const VOICE_GAIN_CONTROL: u8 = 107;
 pub const VOICE_STATUS_CONTROL: u8 = 108;
 pub const PATCHES_MENU_OPTION_INDEX: usize = 13;
+pub const LED_SHOW_MENU_OPTION_INDEX: usize = 12;
+pub const LED_SHOW_CHANGED_EVENT_IDENTIFIER: u8 = 234;
+pub const ENVELOPE_MENU_OPTION_INDEX: usize = 7;
+pub const OVERDRIVE_MENU_OPTION_INDEX: usize = 2;
 pub const DELAY_MENU_OPTION_INDEX: usize = 3;
+pub const FILTER_MENU_OPTION_INDEX: usize = 6;
 pub const CHORD_NAMES: [&str; 8] = [
     "Major",
     "Minor",
@@ -165,6 +171,17 @@ pub const FM_CARRIER_WAVEFORM_CONTROL: u8 = 123;
 pub const FM_MODE_EVENT_ID: u8 = 6;
 pub const FM_KEY_ID: u8 = 0;
 pub const FM_KEY_LED_ID: u8 = 2;
+//
+pub const FILTER_CHANGED_EVENT_IDENTIFIER: u8 = 237;
+pub const FILTER_MODE_EVENT_ID: u8 = 7;
+pub const FILTER_STATUS_CONTROL: u8 = 103;
+pub const FILTER_ENABLE_CONTROL: u8 = 109;
+pub const FILTER_CUTOFF_CONTROL: u8 = 124;
+pub const FILTER_RESONANCE_CONTROL: u8 = 125;
+pub const FILTER_KIND_CONTROL: u8 = 126;
+pub const FILTER_SLOPE_CONTROL: u8 = 127;
+pub const FILTER_ENABLE_KEY_ID: u8 = FM_KEY_ID;
+pub const FILTER_SLOPE_KEY_ID: u8 = 15;
 
 // led assignment
 pub const PATCH_KEY_LED_ID: u8 = 2;
@@ -199,9 +216,8 @@ fn handle_envelope_submenu(
 fn handle_overdrive_submenu(event: &Event) -> Option<(u8, u8)> {
     let value = (event.value == encoder::ENCODER_CLOCKWISE) as u8;
     match event.id {
-        0 => Some((OVERDRIVE_ENABLE_CONTROL, 0)),
-        1 => Some((OVERDRIVE_KIND_CONTROL, value)),
-        2 => Some((OVERDRIVE_THRESHOLD_CONTROL, value)),
+        0 => Some((OVERDRIVE_KIND_CONTROL, value)),
+        1 => Some((OVERDRIVE_THRESHOLD_CONTROL, value)),
         _ => None,
     }
 }
@@ -213,6 +229,16 @@ fn handle_delay_submenu(event: &Event) -> Option<(u8, u8)> {
         1 => Some((DELAY_TIME_CONTROL, value)),
         2 => Some((DELAY_MIX_CONTROL, value)),
         3 => Some((DELAY_FEEDBACK_CONTROL, value)),
+        _ => None,
+    }
+}
+
+fn handle_filter_submenu(event: &Event) -> Option<(u8, u8)> {
+    let value = (event.value == encoder::ENCODER_CLOCKWISE) as u8;
+    match event.id {
+        0 => Some((FILTER_CUTOFF_CONTROL, value)),
+        1 => Some((FILTER_RESONANCE_CONTROL, value)),
+        2 => Some((FILTER_KIND_CONTROL, value)),
         _ => None,
     }
 }
@@ -260,8 +286,16 @@ pub async fn mapping_task() {
         .unwrap_or(0)
         .min(u8::MAX as usize + 1);
     let mut patch_selection_mode = false;
-    let mut voice_parameters_active = false;
+    let mut voice_parameters_active = true;
+    let mut overdrive_menu_active = false;
     let mut delay_menu_active = false;
+    let mut filter_menu_active = false;
+    let mut led_show_menu_active = false;
+    let mut envelope_menu_active = false;
+    let mut led_brightness = INITIAL_BRIGHTNESS;
+    let mut led_scheme_blue = false;
+    let mut leds_enabled = true;
+    let mut note_led_color = colors::PINK;
     let mut gui_menu_open = false;
     let mut selected_patch = 0u8;
     if patch_count == 0 {
@@ -296,6 +330,36 @@ pub async fn mapping_task() {
                 } else {
                     gui_menu_open = !gui_menu_open;
                     if gui_menu_open {
+                        led_show_menu_active = false;
+                        envelope_menu_active = false;
+                        if envelope_edit_mode {
+                            envelope_edit_mode = false;
+                            NAVIGATION_SIGNAL
+                                .send(Event {
+                                    event_identifier: ENVELOPE_CHANGED_EVENT_IDENTIFIER,
+                                    id: ENVELOPE_MODE_EVENT_ID,
+                                    value: 0,
+                                })
+                                .await;
+                        }
+                        if filter_menu_active {
+                            NAVIGATION_SIGNAL
+                                .send(Event {
+                                    event_identifier: FILTER_CHANGED_EVENT_IDENTIFIER,
+                                    id: FILTER_MODE_EVENT_ID,
+                                    value: 0,
+                                })
+                                .await;
+                        }
+                        if overdrive_menu_active {
+                            NAVIGATION_SIGNAL
+                                .send(Event {
+                                    event_identifier: OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
+                                    id: OVERDRIVE_MODE_EVENT_ID,
+                                    value: overdrive_edit_mode as u16,
+                                })
+                                .await;
+                        }
                         if delay_menu_active {
                             NAVIGATION_SIGNAL
                                 .send(Event {
@@ -305,7 +369,9 @@ pub async fn mapping_task() {
                                 })
                                 .await;
                         }
+                        overdrive_menu_active = false;
                         delay_menu_active = false;
+                        filter_menu_active = false;
                     }
                     LED_MESSAGE_CHANNEL
                         .send(LedMessage {
@@ -357,7 +423,50 @@ pub async fn mapping_task() {
                     }
                 } else {
                     voice_parameters_active = event.id == 0;
+                    let selecting_envelope =
+                        event.id as usize == ENVELOPE_MENU_OPTION_INDEX;
+                    if envelope_edit_mode && !selecting_envelope {
+                        envelope_edit_mode = false;
+                        NAVIGATION_SIGNAL
+                            .send(Event {
+                                event_identifier: ENVELOPE_CHANGED_EVENT_IDENTIFIER,
+                                id: ENVELOPE_MODE_EVENT_ID,
+                                value: 0,
+                            })
+                            .await;
+                    }
+                    envelope_menu_active = selecting_envelope;
+                    if filter_menu_active && event.id as usize != FILTER_MENU_OPTION_INDEX {
+                        NAVIGATION_SIGNAL
+                            .send(Event {
+                                event_identifier: FILTER_CHANGED_EVENT_IDENTIFIER,
+                                id: FILTER_MODE_EVENT_ID,
+                                value: 0,
+                            })
+                            .await;
+                    }
+                    if overdrive_menu_active && event.id as usize != OVERDRIVE_MENU_OPTION_INDEX {
+                        NAVIGATION_SIGNAL
+                            .send(Event {
+                                event_identifier: OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
+                                id: OVERDRIVE_MODE_EVENT_ID,
+                                value: overdrive_edit_mode as u16,
+                            })
+                            .await;
+                    }
+                    if delay_menu_active && event.id as usize != DELAY_MENU_OPTION_INDEX {
+                        NAVIGATION_SIGNAL
+                            .send(Event {
+                                event_identifier: DELAY_CHANGED_EVENT_IDENTIFIER,
+                                id: DELAY_MODE_EVENT_ID,
+                                value: 0,
+                            })
+                            .await;
+                    }
+                    overdrive_menu_active = event.id as usize == OVERDRIVE_MENU_OPTION_INDEX;
                     delay_menu_active = event.id as usize == DELAY_MENU_OPTION_INDEX;
+                    filter_menu_active = event.id as usize == FILTER_MENU_OPTION_INDEX;
+                    led_show_menu_active = event.id as usize == LED_SHOW_MENU_OPTION_INDEX;
                     if event.id as usize == PATCHES_MENU_OPTION_INDEX && patch_count > 0 {
                         patch_selection_mode = true;
                         LED_MESSAGE_CHANNEL
@@ -382,6 +491,16 @@ pub async fn mapping_task() {
                             },
                         })
                         .await;
+                    if envelope_menu_active {
+                        envelope_edit_mode = true;
+                        NAVIGATION_SIGNAL
+                            .send(Event {
+                                event_identifier: ENVELOPE_CHANGED_EVENT_IDENTIFIER,
+                                id: ENVELOPE_MODE_EVENT_ID,
+                                value: 1,
+                            })
+                            .await;
+                    }
                     if voice_parameters_active {
                         sender
                             .publish(midi_msg::MidiMsg::ChannelVoice {
@@ -389,6 +508,26 @@ pub async fn mapping_task() {
                                 msg: midi_msg::ChannelVoiceMsg::ControlChange {
                                     control: midi_msg::ControlChange::CC {
                                         control: VOICE_STATUS_CONTROL,
+                                        value: 0,
+                                    },
+                                },
+                            })
+                            .await;
+                    }
+                    if overdrive_menu_active {
+                        NAVIGATION_SIGNAL
+                            .send(Event {
+                                event_identifier: OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
+                                id: OVERDRIVE_MODE_EVENT_ID,
+                                value: 1,
+                            })
+                            .await;
+                        sender
+                            .publish(midi_msg::MidiMsg::ChannelVoice {
+                                channel: Channel::Ch1,
+                                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                    control: midi_msg::ControlChange::CC {
+                                        control: OVERDRIVE_STATUS_CONTROL,
                                         value: 0,
                                     },
                                 },
@@ -409,6 +548,42 @@ pub async fn mapping_task() {
                                 msg: midi_msg::ChannelVoiceMsg::ControlChange {
                                     control: midi_msg::ControlChange::CC {
                                         control: DELAY_STATUS_CONTROL,
+                                        value: 0,
+                                    },
+                                },
+                            })
+                            .await;
+                    }
+                    if led_show_menu_active {
+                        LED_POWER_CHANNEL.send(leds_enabled).await;
+                        for (id, value) in [
+                            (0, led_brightness as u16),
+                            (1, led_scheme_blue as u16),
+                            (2, leds_enabled as u16),
+                        ] {
+                            NAVIGATION_SIGNAL
+                                .send(Event {
+                                    event_identifier: LED_SHOW_CHANGED_EVENT_IDENTIFIER,
+                                    id,
+                                    value,
+                                })
+                                .await;
+                        }
+                    }
+                    if filter_menu_active {
+                        NAVIGATION_SIGNAL
+                            .send(Event {
+                                event_identifier: FILTER_CHANGED_EVENT_IDENTIFIER,
+                                id: FILTER_MODE_EVENT_ID,
+                                value: 1,
+                            })
+                            .await;
+                        sender
+                            .publish(midi_msg::MidiMsg::ChannelVoice {
+                                channel: Channel::Ch1,
+                                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                    control: midi_msg::ControlChange::CC {
+                                        control: FILTER_STATUS_CONTROL,
                                         value: 0,
                                     },
                                 },
@@ -619,6 +794,40 @@ pub async fn mapping_task() {
                             })
                             .await;
                     }
+                } else if led_show_menu_active {
+                    match event.id {
+                        0 => {
+                            led_brightness = if event.value == encoder::ENCODER_CLOCKWISE {
+                                led_brightness.saturating_add(5)
+                            } else {
+                                led_brightness.saturating_sub(5)
+                            };
+                            LED_BRIGHTNESS_CHANNEL.send(led_brightness).await;
+                            NAVIGATION_SIGNAL
+                                .send(Event {
+                                    event_identifier: LED_SHOW_CHANGED_EVENT_IDENTIFIER,
+                                    id: 0,
+                                    value: led_brightness as u16,
+                                })
+                                .await;
+                        }
+                        1 => {
+                            led_scheme_blue = event.value == encoder::ENCODER_CLOCKWISE;
+                            note_led_color = if led_scheme_blue {
+                                colors::BLUE
+                            } else {
+                                colors::PINK
+                            };
+                            NAVIGATION_SIGNAL
+                                .send(Event {
+                                    event_identifier: LED_SHOW_CHANGED_EVENT_IDENTIFIER,
+                                    id: 1,
+                                    value: led_scheme_blue as u16,
+                                })
+                                .await;
+                        }
+                        _ => {}
+                    }
                 } else if voice_parameters_active {
                     let control = match event.id {
                         0 => VOICE_WAVEFORM_CONTROL,
@@ -638,8 +847,30 @@ pub async fn mapping_task() {
                             },
                         })
                         .await;
+                } else if overdrive_menu_active {
+                    if let Some((control, value)) = handle_overdrive_submenu(&event) {
+                        sender
+                            .publish(midi_msg::MidiMsg::ChannelVoice {
+                                channel: Channel::Ch1,
+                                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                    control: midi_msg::ControlChange::CC { control, value },
+                                },
+                            })
+                            .await;
+                    }
                 } else if delay_menu_active {
                     if let Some((control, value)) = handle_delay_menu_submenu(&event) {
+                        sender
+                            .publish(midi_msg::MidiMsg::ChannelVoice {
+                                channel: Channel::Ch1,
+                                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                    control: midi_msg::ControlChange::CC { control, value },
+                                },
+                            })
+                            .await;
+                    }
+                } else if filter_menu_active {
+                    if let Some((control, value)) = handle_filter_submenu(&event) {
                         sender
                             .publish(midi_msg::MidiMsg::ChannelVoice {
                                 channel: Channel::Ch1,
@@ -824,7 +1055,37 @@ pub async fn mapping_task() {
                     remap = REMAP_SEQ[event.id as usize];
                 }
 
-                if event.id == ENVELOPE_KEY_ID && !seq_active && synth_active {
+                if filter_menu_active
+                    && !voice_parameters_active
+                    && !seq_active
+                    && synth_active
+                {
+                    let control = (event.id == FILTER_SLOPE_KEY_ID)
+                        .then_some(FILTER_SLOPE_CONTROL);
+                    if let Some(control) = control {
+                        remap = 99;
+                        led_remap = 99;
+                        sender
+                            .publish(midi_msg::MidiMsg::ChannelVoice {
+                                channel: Channel::Ch1,
+                                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                    control: midi_msg::ControlChange::CC { control, value: 0 },
+                                },
+                            })
+                            .await;
+                    }
+                }
+                if voice_parameters_active && remap == 99 {
+                    led_remap = 99;
+                }
+
+                if event.id == ENVELOPE_KEY_ID
+                    && !envelope_menu_active
+                    && !voice_parameters_active
+                    && !filter_menu_active
+                    && !seq_active
+                    && synth_active
+                {
                     envelope_edit_mode = !envelope_edit_mode;
                     if envelope_edit_mode && overdrive_edit_mode {
                         overdrive_edit_mode = false;
@@ -838,7 +1099,7 @@ pub async fn mapping_task() {
                             .send(Event {
                                 event_identifier: OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
                                 id: OVERDRIVE_MODE_EVENT_ID,
-                                value: 0,
+                                value: overdrive_menu_active as u16,
                             })
                             .await;
                     }
@@ -883,7 +1144,12 @@ pub async fn mapping_task() {
                         .await;
                 }
 
-                if event.id == OVERDRIVE_KEY_ID && !seq_active && synth_active {
+                if event.id == OVERDRIVE_KEY_ID
+                    && !voice_parameters_active
+                    && !filter_menu_active
+                    && !seq_active
+                    && synth_active
+                {
                     overdrive_edit_mode = !overdrive_edit_mode;
                     if overdrive_edit_mode && envelope_edit_mode {
                         envelope_edit_mode = false;
@@ -937,7 +1203,7 @@ pub async fn mapping_task() {
                         .send(Event {
                             event_identifier: OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
                             id: OVERDRIVE_MODE_EVENT_ID,
-                            value: overdrive_edit_mode as u16,
+                            value: (overdrive_edit_mode || overdrive_menu_active) as u16,
                         })
                         .await;
                     if overdrive_edit_mode {
@@ -955,7 +1221,12 @@ pub async fn mapping_task() {
                     }
                 }
 
-                if event.id == DELAY_KEY_ID && !seq_active && synth_active {
+                if event.id == DELAY_KEY_ID
+                    && !voice_parameters_active
+                    && !filter_menu_active
+                    && !seq_active
+                    && synth_active
+                {
                     delay_edit_mode = !delay_edit_mode;
                     if delay_edit_mode && envelope_edit_mode {
                         envelope_edit_mode = false;
@@ -985,7 +1256,7 @@ pub async fn mapping_task() {
                             .send(Event {
                                 event_identifier: OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
                                 id: OVERDRIVE_MODE_EVENT_ID,
-                                value: 0,
+                                value: overdrive_menu_active as u16,
                             })
                             .await;
                     }
@@ -1027,7 +1298,60 @@ pub async fn mapping_task() {
                     }
                 }
 
-                if event.id == FM_KEY_ID && delay_menu_active && !seq_active && synth_active {
+                if event.id == FM_KEY_ID
+                    && led_show_menu_active
+                    && !seq_active
+                    && synth_active
+                {
+                    leds_enabled = !leds_enabled;
+                    LED_POWER_CHANNEL.send(leds_enabled).await;
+                    NAVIGATION_SIGNAL
+                        .send(Event {
+                            event_identifier: LED_SHOW_CHANGED_EVENT_IDENTIFIER,
+                            id: 2,
+                            value: leds_enabled as u16,
+                        })
+                        .await;
+                } else if event.id == FILTER_ENABLE_KEY_ID
+                    && filter_menu_active
+                    && !voice_parameters_active
+                    && !seq_active
+                    && synth_active
+                {
+                    sender
+                        .publish(midi_msg::MidiMsg::ChannelVoice {
+                            channel: Channel::Ch1,
+                            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                control: midi_msg::ControlChange::CC {
+                                    control: FILTER_ENABLE_CONTROL,
+                                    value: 0,
+                                },
+                            },
+                        })
+                        .await;
+                } else if event.id == FM_KEY_ID
+                    && overdrive_menu_active
+                    && !voice_parameters_active
+                    && !seq_active
+                    && synth_active
+                {
+                    sender
+                        .publish(midi_msg::MidiMsg::ChannelVoice {
+                            channel: Channel::Ch1,
+                            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                control: midi_msg::ControlChange::CC {
+                                    control: OVERDRIVE_ENABLE_CONTROL,
+                                    value: 0,
+                                },
+                            },
+                        })
+                        .await;
+                } else if event.id == FM_KEY_ID
+                    && delay_menu_active
+                    && !voice_parameters_active
+                    && !seq_active
+                    && synth_active
+                {
                     sender
                         .publish(midi_msg::MidiMsg::ChannelVoice {
                             channel: Channel::Ch1,
@@ -1039,7 +1363,11 @@ pub async fn mapping_task() {
                             },
                         })
                         .await;
-                } else if event.id == FM_KEY_ID && !seq_active && synth_active {
+                } else if event.id == FM_KEY_ID
+                    && !voice_parameters_active
+                    && !seq_active
+                    && synth_active
+                {
                     fm_edit_mode = !fm_edit_mode;
                     if fm_edit_mode && envelope_edit_mode {
                         envelope_edit_mode = false;
@@ -1069,7 +1397,7 @@ pub async fn mapping_task() {
                             .send(Event {
                                 event_identifier: OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
                                 id: OVERDRIVE_MODE_EVENT_ID,
-                                value: 0,
+                                value: overdrive_menu_active as u16,
                             })
                             .await;
                     }
@@ -1146,7 +1474,7 @@ pub async fn mapping_task() {
                         })
                         .await;*/
                     }
-                } else if event.id != FM_KEY_ID {
+                } else if event.id != FM_KEY_ID && !voice_parameters_active {
                     println!("no node {}", event.id);
                     match event.id {
                         13
@@ -1285,44 +1613,62 @@ pub async fn mapping_task() {
                     }
                 };
                 if !seq_active {
-                    if event.id == ENVELOPE_KEY_ID {
-                        led_remap = ENVELOPE_KEY_LED_ID;
-                    } else if event.id == OVERDRIVE_KEY_ID {
-                        led_remap = OVERDRIVE_KEY_LED_ID;
-                    } else if event.id == DELAY_KEY_ID {
-                        led_remap = DELAY_KEY_LED_ID;
-                    } else if event.id == FM_KEY_ID {
-                        led_remap = FM_KEY_LED_ID;
+                    if !voice_parameters_active && !filter_menu_active && !led_show_menu_active {
+                        if event.id == ENVELOPE_KEY_ID {
+                            led_remap = ENVELOPE_KEY_LED_ID;
+                        } else if event.id == OVERDRIVE_KEY_ID {
+                            led_remap = OVERDRIVE_KEY_LED_ID;
+                        } else if event.id == DELAY_KEY_ID {
+                            led_remap = DELAY_KEY_LED_ID;
+                        } else if event.id == FM_KEY_ID {
+                            led_remap = FM_KEY_LED_ID;
+                        }
                     }
                     if led_remap != 99 {
                         LED_MESSAGE_CHANNEL
                             .send(LedMessage {
-                                color: if event.id == ENVELOPE_KEY_ID {
+                                color: if !voice_parameters_active
+                                    && !filter_menu_active
+                                    && !led_show_menu_active
+                                    && event.id == ENVELOPE_KEY_ID
+                                {
                                     if envelope_edit_mode {
                                         colors::BLUE
                                     } else {
                                         colors::BLACK
                                     }
-                                } else if event.id == OVERDRIVE_KEY_ID {
+                                } else if !voice_parameters_active
+                                    && !filter_menu_active
+                                    && !led_show_menu_active
+                                    && event.id == OVERDRIVE_KEY_ID
+                                {
                                     if overdrive_edit_mode {
                                         colors::BLUE
                                     } else {
                                         colors::BLACK
                                     }
-                                } else if event.id == DELAY_KEY_ID {
+                                } else if !voice_parameters_active
+                                    && !filter_menu_active
+                                    && !led_show_menu_active
+                                    && event.id == DELAY_KEY_ID
+                                {
                                     if delay_edit_mode {
                                         colors::BLUE
                                     } else {
                                         colors::BLACK
                                     }
-                                } else if event.id == FM_KEY_ID {
+                                } else if !voice_parameters_active
+                                    && !filter_menu_active
+                                    && !led_show_menu_active
+                                    && event.id == FM_KEY_ID
+                                {
                                     if fm_edit_mode {
                                         colors::BLUE
                                     } else {
                                         colors::BLACK
                                     }
                                 } else {
-                                    COLOR
+                                    note_led_color
                                 },
                                 id: led_remap,
                             })
@@ -1332,19 +1678,53 @@ pub async fn mapping_task() {
             }
 
             keyboard_input::KEYPAD_EVENT_UP => {
-                let remap = if event.id == FM_KEY_ID {
+                let mut remap = if event.id == FM_KEY_ID {
                     99
                 } else {
                     REMAP_MIDI[event.id as usize]
                 };
                 let mut led_remap = REMAP_MIDI_LED[event.id as usize];
-                if event.id == ENVELOPE_KEY_ID && !seq_active {
+                if filter_menu_active
+                    && !seq_active
+                    && matches!(event.id, FILTER_ENABLE_KEY_ID | FILTER_SLOPE_KEY_ID)
+                {
+                    remap = 99;
+                    led_remap = 99;
+                }
+                if led_show_menu_active && event.id == FM_KEY_ID {
+                    remap = 99;
+                    led_remap = 99;
+                }
+                if voice_parameters_active && remap == 99 {
+                    led_remap = 99;
+                }
+                if event.id == ENVELOPE_KEY_ID
+                    && !seq_active
+                    && !voice_parameters_active
+                    && !filter_menu_active
+                    && !led_show_menu_active
+                {
                     led_remap = ENVELOPE_KEY_LED_ID;
-                } else if event.id == OVERDRIVE_KEY_ID && !seq_active {
+                } else if event.id == OVERDRIVE_KEY_ID
+                    && !seq_active
+                    && !voice_parameters_active
+                    && !filter_menu_active
+                    && !led_show_menu_active
+                {
                     led_remap = OVERDRIVE_KEY_LED_ID;
-                } else if event.id == DELAY_KEY_ID && !seq_active {
+                } else if event.id == DELAY_KEY_ID
+                    && !seq_active
+                    && !voice_parameters_active
+                    && !filter_menu_active
+                    && !led_show_menu_active
+                {
                     led_remap = DELAY_KEY_LED_ID;
-                } else if event.id == FM_KEY_ID && !seq_active {
+                } else if event.id == FM_KEY_ID
+                    && !seq_active
+                    && !voice_parameters_active
+                    && !filter_menu_active
+                    && !led_show_menu_active
+                {
                     led_remap = FM_KEY_LED_ID;
                 }
 
