@@ -5,7 +5,7 @@ use little_weirdo::{sequencer::MAX_AMOUNT_OF_PATTERNS, synth::data::timing::MIDI
 use little_weirdo_filesystem::WeirdoFileSystem;
 use little_weirdo_gui::{Event, MAPPING_SIGNAL, NAVIGATION_SIGNAL};
 use midi_msg::Channel;
-use smart_leds::colors;
+use smart_leds::{RGB8, colors};
 
 use crate::{
     MIDI_MESSAGE_CHANNEL,
@@ -35,6 +35,31 @@ pub const VOICE_STATUS_CONTROL: u8 = 108;
 pub const PATCHES_MENU_OPTION_INDEX: usize = 13;
 pub const LED_SHOW_MENU_OPTION_INDEX: usize = 12;
 pub const LED_SHOW_CHANGED_EVENT_IDENTIFIER: u8 = 234;
+pub const LED_COLOR_NAMES: [&str; 22] = [
+    "Red",
+    "Coral",
+    "Orange",
+    "Gold",
+    "Yellow",
+    "Lime",
+    "Green",
+    "Mint",
+    "Teal",
+    "Turquoise",
+    "Cyan",
+    "Sky blue",
+    "Blue",
+    "Indigo",
+    "Purple",
+    "Lavender",
+    "Magenta",
+    "Pink",
+    "Rose",
+    "Crimson",
+    "White",
+    "Warm white",
+];
+pub const INITIAL_LED_COLOR_INDEX: u8 = 17;
 pub const ENVELOPE_MENU_OPTION_INDEX: usize = 7;
 pub const OVERDRIVE_MENU_OPTION_INDEX: usize = 2;
 pub const DELAY_MENU_OPTION_INDEX: usize = 3;
@@ -49,6 +74,66 @@ pub const CHORD_NAMES: [&str; 8] = [
     "Major 7",
     "Minor 7",
 ];
+
+const LED_COLORS: [RGB8; LED_COLOR_NAMES.len()] = [
+    RGB8::new(255, 0, 0),
+    RGB8::new(255, 127, 80),
+    RGB8::new(255, 96, 0),
+    RGB8::new(255, 190, 0),
+    RGB8::new(255, 220, 0),
+    RGB8::new(128, 255, 0),
+    RGB8::new(0, 200, 0),
+    RGB8::new(152, 255, 152),
+    RGB8::new(0, 128, 128),
+    RGB8::new(0, 200, 170),
+    RGB8::new(0, 255, 220),
+    RGB8::new(80, 190, 255),
+    RGB8::new(0, 0, 255),
+    RGB8::new(75, 0, 130),
+    RGB8::new(128, 0, 255),
+    RGB8::new(181, 126, 220),
+    RGB8::new(255, 0, 255),
+    RGB8::new(255, 20, 147),
+    RGB8::new(255, 105, 180),
+    RGB8::new(220, 20, 60),
+    RGB8::new(255, 255, 255),
+    RGB8::new(255, 244, 214),
+];
+
+fn led_color(index: u8) -> RGB8 {
+    LED_COLORS[index as usize]
+}
+
+fn menu_action_key_is_active(
+    key_id: u8,
+    gui_menu_open: bool,
+    patch_selection_mode: bool,
+    menu_option_selected: bool,
+    led_show_menu_active: bool,
+    filter_menu_active: bool,
+    overdrive_menu_active: bool,
+    delay_menu_active: bool,
+) -> bool {
+    if gui_menu_open || patch_selection_mode || !menu_option_selected {
+        return false;
+    }
+
+    if led_show_menu_active {
+        key_id == FM_KEY_ID
+    } else if filter_menu_active {
+        matches!(key_id, FILTER_ENABLE_KEY_ID | FILTER_SLOPE_KEY_ID)
+    } else if overdrive_menu_active || delay_menu_active {
+        key_id == FM_KEY_ID
+    } else {
+        false
+    }
+}
+
+async fn set_encoder_led_color(color: RGB8) {
+    for id in 27..=30 {
+        LED_MESSAGE_CHANNEL.send(LedMessage { color, id }).await;
+    }
+}
 
 // Touch pads 0..7 select major, minor, diminished, augmented, sus2, sus4, maj7, and min7.
 const CHORD_INTERVALS: [&[u8]; 8] = [
@@ -286,17 +371,18 @@ pub async fn mapping_task() {
         .unwrap_or(0)
         .min(u8::MAX as usize + 1);
     let mut patch_selection_mode = false;
-    let mut voice_parameters_active = true;
+    let mut menu_option_selected = false;
+    let mut voice_parameters_active = false;
     let mut overdrive_menu_active = false;
     let mut delay_menu_active = false;
     let mut filter_menu_active = false;
     let mut led_show_menu_active = false;
     let mut envelope_menu_active = false;
     let mut led_brightness = INITIAL_BRIGHTNESS;
-    let mut led_scheme_blue = false;
+    let mut led_color_index = INITIAL_LED_COLOR_INDEX;
     let mut leds_enabled = true;
-    let mut note_led_color = colors::PINK;
-    let mut gui_menu_open = false;
+    let mut note_led_color = led_color(led_color_index);
+    let mut gui_menu_open = true;
     let mut selected_patch = 0u8;
     if patch_count == 0 {
         println!("patch selection unavailable: no patches found in soundbank");
@@ -422,6 +508,7 @@ pub async fn mapping_task() {
                             .await;
                     }
                 } else {
+                    menu_option_selected = true;
                     voice_parameters_active = event.id == 0;
                     let selecting_envelope =
                         event.id as usize == ENVELOPE_MENU_OPTION_INDEX;
@@ -556,9 +643,10 @@ pub async fn mapping_task() {
                     }
                     if led_show_menu_active {
                         LED_POWER_CHANNEL.send(leds_enabled).await;
+                        set_encoder_led_color(note_led_color).await;
                         for (id, value) in [
                             (0, led_brightness as u16),
-                            (1, led_scheme_blue as u16),
+                            (1, led_color_index as u16),
                             (2, leds_enabled as u16),
                         ] {
                             NAVIGATION_SIGNAL
@@ -812,17 +900,19 @@ pub async fn mapping_task() {
                                 .await;
                         }
                         1 => {
-                            led_scheme_blue = event.value == encoder::ENCODER_CLOCKWISE;
-                            note_led_color = if led_scheme_blue {
-                                colors::BLUE
+                            led_color_index = if event.value == encoder::ENCODER_CLOCKWISE {
+                                (led_color_index + 1) % LED_COLOR_NAMES.len() as u8
                             } else {
-                                colors::PINK
+                                (led_color_index + LED_COLOR_NAMES.len() as u8 - 1)
+                                    % LED_COLOR_NAMES.len() as u8
                             };
+                            note_led_color = led_color(led_color_index);
+                            set_encoder_led_color(note_led_color).await;
                             NAVIGATION_SIGNAL
                                 .send(Event {
                                     event_identifier: LED_SHOW_CHANGED_EVENT_IDENTIFIER,
                                     id: 1,
-                                    value: led_scheme_blue as u16,
+                                    value: led_color_index as u16,
                                 })
                                 .await;
                         }
@@ -1044,6 +1134,21 @@ pub async fn mapping_task() {
                 }
             }
             keyboard_input::KEYPAD_EVENT_DOWN => {
+                if REMAP_MIDI[event.id as usize] == 99
+                    && !menu_action_key_is_active(
+                        event.id,
+                        gui_menu_open,
+                        patch_selection_mode,
+                        menu_option_selected,
+                        led_show_menu_active,
+                        filter_menu_active,
+                        overdrive_menu_active,
+                        delay_menu_active,
+                    )
+                {
+                    continue;
+                }
+
                 let mut remap = if event.id == FM_KEY_ID {
                     99
                 } else {
@@ -1678,6 +1783,21 @@ pub async fn mapping_task() {
             }
 
             keyboard_input::KEYPAD_EVENT_UP => {
+                if REMAP_MIDI[event.id as usize] == 99
+                    && !menu_action_key_is_active(
+                        event.id,
+                        gui_menu_open,
+                        patch_selection_mode,
+                        menu_option_selected,
+                        led_show_menu_active,
+                        filter_menu_active,
+                        overdrive_menu_active,
+                        delay_menu_active,
+                    )
+                {
+                    continue;
+                }
+
                 let mut remap = if event.id == FM_KEY_ID {
                     99
                 } else {

@@ -23,7 +23,7 @@ use esp_storage::FlashStorage;
 use little_weirdo_filesystem::WeirdoFileSystem;
 use little_weirdo_gui::about::About;
 use little_weirdo_gui::{
-    DrawItem, Event, MAPPING_SIGNAL, NAVIGATION_SIGNAL, NO_ACTIVITY_EVENT, NO_MENU_EVENT, Navigatable,
+    DrawItem, Event, NAVIGATION_SIGNAL, NO_ACTIVITY_EVENT, NO_MENU_EVENT, Navigatable,
     display::VerticalOffsetTarget,
     encoder_display::EncoderDisplay,
     menu::{Menu, MenuIcon},
@@ -41,10 +41,11 @@ use crate::mapping::{
     DELAY_CHANGED_EVENT_IDENTIFIER, DELAY_MODE_EVENT_ID, ENCODER_USED_EVENT_IDENTIFIER,
     ENVELOPE_CHANGED_EVENT_IDENTIFIER, ENVELOPE_MENU_OPTION_INDEX, ENVELOPE_MODE_EVENT_ID,
     FILTER_CHANGED_EVENT_IDENTIFIER, FILTER_MENU_OPTION_INDEX, FILTER_MODE_EVENT_ID,
-    FM_CHANGED_EVENT_IDENTIFIER, FM_MODE_EVENT_ID,
-    GUI_MENU_BUTTON_EVENT_IDENTIFIER, GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER,
-    GUI_MENU_ROTATION_EVENT_IDENTIFIER, INITIAL_ENVELOPE_VALUES, INITIAL_KEYPAD_OCTAVE_SHIFT,
-    INITIAL_VOLUME, KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER, LED_SHOW_CHANGED_EVENT_IDENTIFIER,
+    FM_CHANGED_EVENT_IDENTIFIER, FM_MODE_EVENT_ID, GUI_MENU_BUTTON_EVENT_IDENTIFIER,
+    GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER, GUI_MENU_ROTATION_EVENT_IDENTIFIER,
+    INITIAL_ENVELOPE_VALUES, INITIAL_KEYPAD_OCTAVE_SHIFT, INITIAL_VOLUME,
+    INITIAL_LED_COLOR_INDEX, KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER, LED_COLOR_NAMES,
+    LED_SHOW_CHANGED_EVENT_IDENTIFIER,
     LED_SHOW_MENU_OPTION_INDEX, OVERDRIVE_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_MODE_EVENT_ID,
     PATCH_SELECTION_EVENT_IDENTIFIER, PATCHES_MENU_OPTION_INDEX,
     VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER, VOLUME_CHANGED_EVENT_IDENTIFIER,
@@ -153,13 +154,13 @@ fn draw_screen<D>(
 ) where
     D: DrawTarget<Color = BinaryColor>,
 {
-    if let Some(menu) = gui_menu {
-        let _ = menu.draw(display);
+    if welcome_visible {
+        let _ = draw_welcome(display);
         return;
     }
 
-    if welcome_visible {
-        let _ = draw_welcome(display);
+    if let Some(menu) = gui_menu {
+        let _ = menu.draw(display);
         return;
     }
 
@@ -187,7 +188,6 @@ fn draw_screen<D>(
         }
         Some(DisplaySetting::Chord(name)) => {
             let text_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
-            let _ = draw_chord_icon(display);
             let _ = Text::new("CHORD", Point::new(48, 22), text_style).draw(display);
             let _ = Text::new(name, Point::new(48, 40), text_style).draw(display);
             let _ = draw_screen_border(display);
@@ -239,10 +239,10 @@ fn draw_screen<D>(
         }
         Some(DisplaySetting::LedShow {
             brightness,
-            blue_scheme,
+            color_index,
             enabled,
         }) => {
-            let _ = draw_led_show(display, *brightness, *blue_scheme, *enabled);
+            let _ = draw_led_show(display, *brightness, *color_index, *enabled);
         }
         Some(DisplaySetting::Fm) => {
             let carrier_waveform_text = fm_carrier_waveform
@@ -371,7 +371,7 @@ enum DisplaySetting {
     Delay,
     LedShow {
         brightness: u8,
-        blue_scheme: bool,
+        color_index: u8,
         enabled: bool,
     },
     Fm,
@@ -473,34 +473,36 @@ where
 fn draw_led_show<D>(
     display: &mut D,
     brightness: u8,
-    blue_scheme: bool,
+    color_index: u8,
     enabled: bool,
 ) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
 {
-    let text_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
     Text::new(
-        &format!("LED SHOW = {}", if enabled { "ON" } else { "OFF" }),
+        &format!("■ LED SHOW ■{}■", if enabled { "●" } else { "○" }),
         Point::new(7, 16),
         text_style,
     )
     .draw(display)?;
     EncoderDisplay::new(
-        0,
-        "Brightness",
-        Some(&format!("{brightness}/255")),
-        Point::new(7, 31),
+        1,
+        "Br",
+        Some(&format!("{brightness}")),
+        Point::new(7, 27),
     )
     .draw(display)?;
     EncoderDisplay::new(
-        1,
-        "Color",
-        Some(if blue_scheme { "Blue" } else { "Pink" }),
-        Point::new(7, 43),
+        2,
+        "Cr",
+        Some(LED_COLOR_NAMES[color_index as usize]),
+        Point::new(7, 37),
     )
     .draw(display)?;
-    Text::new("K1: LEDs on/off", Point::new(7, 58), text_style).draw(display)?;
+    EncoderDisplay::new(3, "■x■", None, Point::new(7, 47)).draw(display)?;
+    EncoderDisplay::new(4, "■x■", None, Point::new(7, 57)).draw(display)?;
+
     draw_screen_border(display)
 }
 
@@ -544,18 +546,18 @@ where
     let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
     let waveform_label = parameters
         .waveform
-        .map(|index| format!(" 1•#{index}"))
-        .unwrap_or_else(|| " 1•#--".to_string());
-    Text::new("VOICES 1..8", Point::new(7, 12), text_style).draw(display)?;
-    Text::new(&waveform_label, Point::new(73, 12), text_style).draw(display)?;
+        .map(|index| format!("#{index}"))
+        .unwrap_or_else(|| "".to_string());
+    Text::new("VOICES", Point::new(7, 12), text_style).draw(display)?;
     if let Some(samples) = waveform_samples {
         draw_waveform_in_area(display, samples, 7, 114, 28, 10)?;
     } else {
         Text::new("Waveform unavailable", Point::new(25, 30), text_style).draw(display)?;
     }
-    EncoderDisplay::new(2, "GL", Some(&glide_time), Point::new(7, 49)).draw(display)?;
-    EncoderDisplay::new(3, "NS", Some(noise), Point::new(60, 49)).draw(display)?;
-    EncoderDisplay::new(4, "GAin", Some(&gain), Point::new(7, 59)).draw(display)?;
+    EncoderDisplay::new(1, "Wv", Some(&waveform_label), Point::new(7, 49)).draw(display)?;
+    EncoderDisplay::new(2, "Gl", Some(&glide_time), Point::new(70, 49)).draw(display)?;
+    EncoderDisplay::new(3, "Ns", Some(noise), Point::new(7, 59)).draw(display)?;
+    EncoderDisplay::new(4, "Gn", Some(&gain), Point::new(70, 59)).draw(display)?;
     draw_screen_border(display)
 }
 
@@ -591,22 +593,24 @@ where
     };
     let plot_left = 8;
     let plot_right = 120;
-    let plot_top = 14;
-    let baseline = 22;
+    let plot_top = 17;
+    let baseline = 43;
     let sustain_y = baseline - (values[2] as i32 * (baseline - plot_top) / 100);
 
     let attack = attack_ms as u32;
     let decay = decay_ms as u32;
     let release = release_ms as u32;
     let total_time = attack + decay + release;
-    let adjustable_width = (plot_right - plot_left - 28 - 24) as u32;
+    let segment_minimum_width = 5;
+    let sustain_width = 20;
+    let adjustable_width =
+        (plot_right - plot_left - segment_minimum_width * 3 - sustain_width) as u32;
     let attack_extra = adjustable_width * attack / total_time;
     let decay_extra = adjustable_width * decay / total_time;
     let release_extra = adjustable_width - attack_extra - decay_extra;
-    let attack_width = 8 + attack_extra as i32;
-    let decay_width = 8 + decay_extra as i32;
-    let sustain_width = 28;
-    let release_width = 8 + release_extra as i32;
+    let attack_width = segment_minimum_width + attack_extra as i32;
+    let decay_width = segment_minimum_width + decay_extra as i32;
+    let release_width = segment_minimum_width + release_extra as i32;
 
     let attack_end = plot_left + attack_width;
     let decay_end = attack_end + decay_width;
@@ -635,27 +639,22 @@ where
     .draw_styled(&line_style, display)?;
 
     Text::new("ADSR", Point::new(7, 12), text_style).draw(display)?;
-    EncoderDisplay::new(
-        0,
-        "Attack",
-        Some(&format_time(attack_ms)),
-        Point::new(7, 31),
-    )
-    .draw(display)?;
-    EncoderDisplay::new(1, "Decay", Some(&format_time(decay_ms)), Point::new(7, 40))
+    EncoderDisplay::new(0, "Attack", Some(&format_time(attack_ms)), Point::new(7, 49))
+        .draw(display)?;
+    EncoderDisplay::new(1, "Decay", Some(&format_time(decay_ms)), Point::new(70, 49))
         .draw(display)?;
     EncoderDisplay::new(
         2,
         "Sustain",
         Some(&format!("{}%", values[2])),
-        Point::new(7, 49),
+        Point::new(7, 59),
     )
     .draw(display)?;
     EncoderDisplay::new(
         3,
         "Release",
         Some(&format_time(release_ms)),
-        Point::new(7, 58),
+        Point::new(70, 59),
     )
     .draw(display)?;
     draw_screen_border(display)
@@ -685,7 +684,7 @@ where
         .map(|value| format!("{}", value))
         .unwrap_or_else(|| "--".to_string());
 
-    let text_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
     Text::new(
         &format!("DISTORTION = {}", enabled_text),
         Point::new(7, 16),
@@ -694,8 +693,8 @@ where
     .draw(display)?;
     EncoderDisplay::new(1, "Kind", Some(kind_text), Point::new(7, 27)).draw(display)?;
     EncoderDisplay::new(2, "Threshold", Some(&threshold_text), Point::new(7, 37)).draw(display)?;
-    EncoderDisplay::new(3, "Not used", None, Point::new(7, 47)).draw(display)?;
-    EncoderDisplay::new(4, "Not used", None, Point::new(7, 57)).draw(display)?;
+    EncoderDisplay::new(3, "■x■", None, Point::new(7, 47)).draw(display)?;
+    EncoderDisplay::new(4, "■x■", None, Point::new(7, 57)).draw(display)?;
 
     draw_screen_border(display)
 }
@@ -705,9 +704,9 @@ where
     D: DrawTarget<Color = BinaryColor>,
 {
     let enabled_text = match parameters.enabled {
-        Some(true) => "ON",
-        Some(false) => "OFF",
-        None => "--",
+        Some(true) => "●",
+        Some(false) => "○",
+        None => "○",
     };
     let cutoff_text = parameters
         .cutoff
@@ -722,25 +721,26 @@ where
         Some(1) => "High-pass",
         Some(2) => "Band-pass",
         Some(3) => "Notch",
-        _ => "--",
+        _ => "○",
     };
     let slope_text = match parameters.slope {
         Some(0) => "12dB",
         Some(1) => "24dB",
-        _ => "--",
+        _ => "○",
     };
 
-    let text_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
     Text::new(
-        &format!("FILTER {} {}", enabled_text, slope_text),
+        &format!("■ FILTER ■{}■{}■", enabled_text, slope_text),
         Point::new(7, 16),
         text_style,
     )
     .draw(display)?;
-    EncoderDisplay::new(0, "Cutoff", Some(&cutoff_text), Point::new(7, 29)).draw(display)?;
-    EncoderDisplay::new(1, "Resonance", Some(&resonance_text), Point::new(7, 41))
-        .draw(display)?;
-    EncoderDisplay::new(2, "Kind", Some(kind_text), Point::new(7, 53)).draw(display)?;
+    EncoderDisplay::new(1, "Cutoff", Some(&cutoff_text), Point::new(7, 27)).draw(display)?;
+    EncoderDisplay::new(2, "Resonance", Some(&resonance_text), Point::new(7, 37)).draw(display)?;
+    EncoderDisplay::new(3, "Kind", Some(kind_text), Point::new(7, 47)).draw(display)?;
+    EncoderDisplay::new(4, "■x■", None, Point::new(7, 57)).draw(display)?;
+
     draw_screen_border(display)
 }
 
@@ -785,7 +785,7 @@ where
     EncoderDisplay::new(1, "TImE", Some(&time_text), Point::new(7, 27)).draw(display)?;
     EncoderDisplay::new(2, "MiX", Some(&mix_text), Point::new(7, 37)).draw(display)?;
     EncoderDisplay::new(3, "FeedBacK", Some(&feedback_text), Point::new(7, 47)).draw(display)?;
-    EncoderDisplay::new(4, "Not used", None, Point::new(7, 57)).draw(display)?;
+    EncoderDisplay::new(4, "■x■", None, Point::new(7, 57)).draw(display)?;
     draw_screen_border(display)
 }
 
@@ -836,24 +836,6 @@ where
     Ok(())
 }
 
-fn draw_chord_icon<D>(display: &mut D) -> Result<(), D::Error>
-where
-    D: DrawTarget<Color = BinaryColor>,
-{
-    let note_style = PrimitiveStyle::with_fill(BinaryColor::On);
-    let stem_style = PrimitiveStyle::with_stroke(BinaryColor::On, 2);
-
-    Circle::new(Point::new(8, 38), 8).draw_styled(&note_style, display)?;
-    Circle::new(Point::new(19, 30), 8).draw_styled(&note_style, display)?;
-    Circle::new(Point::new(30, 22), 8).draw_styled(&note_style, display)?;
-
-    Line::new(Point::new(15, 41), Point::new(15, 17)).draw_styled(&stem_style, display)?;
-    Line::new(Point::new(26, 33), Point::new(26, 12)).draw_styled(&stem_style, display)?;
-    Line::new(Point::new(37, 25), Point::new(37, 7)).draw_styled(&stem_style, display)?;
-    Line::new(Point::new(15, 17), Point::new(37, 7)).draw_styled(&stem_style, display)?;
-
-    Ok(())
-}
 
 #[embassy_executor::task]
 pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
@@ -921,11 +903,11 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
     let mut welcome_visible = true;
     let welcome_deadline = Instant::now() + WELCOME_SCREEN_DURATION;
     let mut gui_menu = create_gui_menu();
-    let mut gui_menu_open = false;
+    let mut gui_menu_open = true;
     let mut gui_menu_selected_index = 0;
     let mut patch_menu_active = false;
     let mut patch_menu_selected_index = 0;
-    let mut display_setting = Some(DisplaySetting::Voices);
+    let mut display_setting = None;
     let mut volume = INITIAL_VOLUME;
     let mut keypad_octave_shift = INITIAL_KEYPAD_OCTAVE_SHIFT;
     let mut cutoff = 64;
@@ -951,13 +933,6 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
     let mut waveform_bytes = [0u8; WAVEFORM_BYTE_COUNT];
     let mut voice_waveform_samples = None;
     let mut screen_transition = false;
-    MAPPING_SIGNAL
-        .send(Event {
-            event_identifier: GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER,
-            id: 0,
-            value: 0,
-        })
-        .await;
     loop {
         if core::mem::take(&mut screen_transition) {
             for offset in SCREEN_TRANSITION_OFFSETS {
@@ -1130,7 +1105,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                                 LED_SHOW_MENU_OPTION_INDEX => {
                                     display_setting = Some(DisplaySetting::LedShow {
                                         brightness: INITIAL_BRIGHTNESS,
-                                        blue_scheme: false,
+                                        color_index: INITIAL_LED_COLOR_INDEX,
                                         enabled: true,
                                     })
                                 }
@@ -1157,13 +1132,16 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                 LED_SHOW_CHANGED_EVENT_IDENTIFIER => {
                     if let Some(DisplaySetting::LedShow {
                         brightness,
-                        blue_scheme,
+                        color_index,
                         enabled,
                     }) = display_setting.as_mut()
                     {
                         match event.id {
                             0 => *brightness = event.value.min(u8::MAX as u16) as u8,
-                            1 => *blue_scheme = event.value != 0,
+                            1 => {
+                                *color_index = (event.value as u8)
+                                    .min(LED_COLOR_NAMES.len() as u8 - 1)
+                            }
                             2 => *enabled = event.value != 0,
                             _ => esp_println::println!(
                                 "unknown LED show parameter index {}",
