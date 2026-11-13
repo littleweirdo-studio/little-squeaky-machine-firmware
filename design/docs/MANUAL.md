@@ -1,44 +1,39 @@
 # Menu structure
 
+The drawings below illustrate the controls used in each configuration. An X indicates that a control is unused in that configuration. To navigate the menu items, press the main menu (`M`), select the desired item, and press the (`M`) key again to activate it. Encoder 4 is used to scroll through all items, which are explained in this manual.
 
-The drawings below show the controls used by each configuration. `X` means the control is unused in that configuration.
+```ruby
+               │ X               │ X                     │ X               │ SCROLL ITEMS
+               │                 │     ╭────────────╮    │                 │           
+│              │                 │     │ MENU       │    │                 │           ↓     │
+│             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
+│             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
+│             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
+│            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
+│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
+│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
+               │ X               │ X                     │ X               │ X
+```
 
 ## Voice parameters
 
-These parameters control the synthesizer oscillators.
-Select **VOICES 1..8** in the main menu to show these values on the OLED. Encoders
-0 through 3 adjust waveform, glide-time, noise, and gain, respectively. Turn glide-time
-to zero to disable glide. The selected waveform is drawn on the OLED. Press the menu
-button to reopen the main menu.
 
-### Voice 0..7 | 0, 2, 4, 6
+### Voice 1..8
 
-```text
-               │ WAVEFORM        │ GLIDE-TIME              │ NOISE           │ GAIN
-               │                 │     ╭────────────╮      │                 │
-│              │                 │     │ VOICE 0..7 │      │                 │          │
-│             ╭┻╮               ╭┻╮    │            │     ╭┻╮               ╭┻╮         │
-│             │◉│               │◉│    │            │     │◉│               │◉│         │
-│             ╰─╯               ╰─╯    ╰────────────╯     ╰─╯               ╰─╯         │
-│            ╭─0─╮ ╭───╮ ╭───╮ ╭─1─╮ ╭───╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭─3─╮          │
-│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│          │
-│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯          │
-               │ E0: WAVEFORM    │ E1: GLIDE-TIME        │ E2: NOISE      │ E3: GAIN
-```
+Select VOICES 1 through 8 in the main menu (`M`) to display these values on the screen. These parameters control the synthesizer’s oscillators. All oscillators receive the same parameters, with the synth mode set to 8-voice polyphonic. Encoders 1 through 4 adjust waveform, glide time (Off means glide is disabled), noise (Off, White, Pink, or Brown), and gain (0 to 100%), respectively. Turn glide time to Off to disable the glide function. The selected waveform is displayed on the screen. When a noise generator is selected, the waveform and glide has no effect on the resulting sound.
 
-### Voice not_active | 1, 3, 5, 7
 
-```text
-               │ WAVEFORM        │ GLIDE-TIME              │ NOISE           │ GAIN
-               │                 │     ╭────────────╮      │                 │
-│              │                 │     │ VOICE IDLE │      │                 │          │
-│             ╭┻╮               ╭┻╮    │            │     ╭┻╮               ╭┻╮         │
-│             │◉│               │◉│    │            │     │◉│               │◉│         │
-│             ╰─╯               ╰─╯    ╰────────────╯     ╰─╯               ╰─╯         │
-│            ╭─0─╮ ╭───╮ ╭───╮ ╭─1─╮ ╭───╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭─3─╮          │
-│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│          │
-│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯          │
-               │ E0: WAVEFORM    │ E1: GLIDE-TIME        │ E2: NOISE      │ E3: GAIN
+```ruby
+               │ WAVEFORM        │ GLIDE-TIME            │ NOISE           │ GAIN
+               │                 │     ╭────────────╮    │                 │
+│              │                 │     │ VOICE 1..7 │    │                 │           ↓     │
+│             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
+│             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
+│             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
+│            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
+│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
+│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
+               │ X               │ X                     │ X               │ X
 ```
 
 ## Mixing sounds
@@ -77,21 +72,19 @@ button to reopen the main menu.
 
 ### Effect delay
 
-Select **FX DELAY** in the main menu. Encoders 0, 1, and 2 adjust time, mix,
-and feedback; encoder 3 is unused. Press keypad key 0 (the FM-mode key) to
-toggle the effect on or off.
+Select **FX DELAY** in the main menu (`M`) to display these values on the screen. Encoders 1, 2, and 3 adjust time, mix, and feedback; encoder 4 is unused. Press keypad key 1 to toggle the effect on or off.
 
-```text
-               │ TIME            │ MIX                   │ FEEDBACK        │ X
+```ruby
+               │ DELAY TIME      │ MIX                   │ FEEDBACK        │ X
                │                 │     ╭────────────╮    │                 │
-│              │                 │     │   DELAY    │    │                 │          │
-│             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮         │
-│             │◉│               │◉│    │            │   │◉│               │◉│         │
-│             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯         │
-│            ╭─0─╮ ╭───╮ ╭───╮ ╭─1─╮ ╭───╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭─3─╮        │
-│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│        │
-│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯        │
-               │ K0: ON/OFF
+│              │                 │     │ DELAY      │    │                 │                 │
+│             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
+│             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
+│             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
+│            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
+│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
+│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
+               │ DELAY ON/OFF    │ X                     │ X               │ X
 ```
 
 ### Effect flanger
