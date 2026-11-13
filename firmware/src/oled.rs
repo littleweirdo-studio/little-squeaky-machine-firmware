@@ -448,7 +448,7 @@ where
     EncoderDisplay::new(
         0,
         "Volume",
-        Some(&format!("{}%", volume_percent)),
+        Some(&percentage_bar(volume_percent as u8)),
         Point::new(7, 23),
     )
     .draw(display)?;
@@ -463,11 +463,27 @@ where
     EncoderDisplay::new(
         3,
         "Cutoff",
-        Some(&format!("{}%", cutoff_percent)),
+        Some(&percentage_bar(cutoff_percent as u8)),
         Point::new(7, 53),
     )
     .draw(display)?;
     draw_screen_border(display)
+}
+
+fn percentage_bar(value: u8) -> String {
+    let fill_steps = (value.min(100) as usize * 40 + 50) / 100;
+    let fill_levels = [' ', '⢀', '⣀', '⣄', '⣤', '⣴', '⣶', '⣾', '⣿'];
+    let mut bar = String::new();
+    for character_index in 0..5 {
+        let character_fill = fill_steps.saturating_sub(character_index * 8).min(8);
+        bar.push(fill_levels[character_fill]);
+    }
+    bar
+}
+
+fn u16_progress_bar(value: u16) -> String {
+    let percentage = (value as u32 * 100 + u16::MAX as u32 / 2) / u16::MAX as u32;
+    percentage_bar(percentage as u8)
 }
 
 fn draw_led_show<D>(
@@ -480,6 +496,7 @@ where
     D: DrawTarget<Color = BinaryColor>,
 {
     let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    let brightness_percent = (brightness as u16 * 100 + 127) / 255;
     Text::new(
         &format!("■ LED SHOW ■{}■", if enabled { "●" } else { "○" }),
         Point::new(7, 16),
@@ -489,7 +506,7 @@ where
     EncoderDisplay::new(
         1,
         "Br",
-        Some(&format!("{brightness}")),
+        Some(&percentage_bar(brightness_percent as u8)),
         Point::new(7, 27),
     )
     .draw(display)?;
@@ -540,7 +557,7 @@ where
     };
     let gain = parameters
         .gain
-        .map(|value| format!("{value}%"))
+        .map(percentage_bar)
         .unwrap_or_else(|| "--".to_string());
 
     let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
@@ -548,16 +565,16 @@ where
         .waveform
         .map(|index| format!("#{index}"))
         .unwrap_or_else(|| "".to_string());
-    Text::new("VOICES", Point::new(7, 12), text_style).draw(display)?;
+    Text::new("■ VOICES ■", Point::new(7, 12), text_style).draw(display)?;
     if let Some(samples) = waveform_samples {
         draw_waveform_in_area(display, samples, 7, 114, 28, 10)?;
     } else {
         Text::new("Waveform unavailable", Point::new(25, 30), text_style).draw(display)?;
     }
     EncoderDisplay::new(1, "Wv", Some(&waveform_label), Point::new(7, 49)).draw(display)?;
-    EncoderDisplay::new(2, "Gl", Some(&glide_time), Point::new(70, 49)).draw(display)?;
+    EncoderDisplay::new(2, "Gl", Some(&glide_time), Point::new(64, 49)).draw(display)?;
     EncoderDisplay::new(3, "Ns", Some(noise), Point::new(7, 59)).draw(display)?;
-    EncoderDisplay::new(4, "Gn", Some(&gain), Point::new(70, 59)).draw(display)?;
+    EncoderDisplay::new(4, "Gn", Some(&gain), Point::new(64, 59)).draw(display)?;
     draw_screen_border(display)
 }
 
@@ -580,7 +597,7 @@ fn draw_envelope<D>(display: &mut D, values: &[u8; 4]) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
 {
-    let text_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
     let attack_ms = envelope_time_ms(values[0]);
     let decay_ms = envelope_time_ms(values[1]);
     let release_ms = envelope_time_ms(values[3]);
@@ -591,10 +608,10 @@ where
             format!("{}.{:01}s", time_ms / 1000, time_ms % 1000 / 100)
         }
     };
-    let plot_left = 8;
-    let plot_right = 120;
+    let plot_left = 10;
+    let plot_right = 118;
     let plot_top = 17;
-    let baseline = 43;
+    let baseline = 39;
     let sustain_y = baseline - (values[2] as i32 * (baseline - plot_top) / 100);
 
     let attack = attack_ms as u32;
@@ -638,20 +655,20 @@ where
     )
     .draw_styled(&line_style, display)?;
 
-    Text::new("ADSR", Point::new(7, 12), text_style).draw(display)?;
-    EncoderDisplay::new(0, "Attack", Some(&format_time(attack_ms)), Point::new(7, 49))
+    Text::new("■ ADSR ■ ⠁⠃⠇⡇ ■", Point::new(7, 12), text_style).draw(display)?;
+    EncoderDisplay::new(1, "Attack", Some(&format_time(attack_ms)), Point::new(7, 49))
         .draw(display)?;
-    EncoderDisplay::new(1, "Decay", Some(&format_time(decay_ms)), Point::new(70, 49))
+    EncoderDisplay::new(2, "Decay", Some(&format_time(decay_ms)), Point::new(70, 49))
         .draw(display)?;
     EncoderDisplay::new(
-        2,
+        3,
         "Sustain",
-        Some(&format!("{}%", values[2])),
+        Some(&percentage_bar(values[2])),
         Point::new(7, 59),
     )
     .draw(display)?;
     EncoderDisplay::new(
-        3,
+        4,
         "Release",
         Some(&format_time(release_ms)),
         Point::new(70, 59),
@@ -710,11 +727,11 @@ where
     };
     let cutoff_text = parameters
         .cutoff
-        .map(|value| format!("{}", value))
+        .map(u16_progress_bar)
         .unwrap_or_else(|| "--".to_string());
     let resonance_text = parameters
         .resonance
-        .map(|value| format!("{}", value))
+        .map(u16_progress_bar)
         .unwrap_or_else(|| "--".to_string());
     let kind_text = match parameters.kind {
         Some(0) => "Low-pass",
@@ -755,29 +772,23 @@ where
     D: DrawTarget<Color = BinaryColor>,
 {
     let enabled_text = match enabled {
-        Some(true) => "ON",
-        Some(false) => "OFF",
-        None => "--",
+         Some(true) => "●",
+        Some(false) => "○",
+        None => "○",
     };
     let time_text = time_ms
         .map(|value| format!("{}ms", value))
         .unwrap_or_else(|| "--".to_string());
     let mix_text = mix_percentage
-        .map(|value| format!("{}%", value))
+        .map(percentage_bar)
         .unwrap_or_else(|| "--".to_string());
     let feedback_text = feedback_percentage
-        .map(|value| {
-            if value == 0 {
-                "OFF".to_string()
-            } else {
-                format!("{}%", value)
-            }
-        })
+        .map(percentage_bar)
         .unwrap_or_else(|| "--".to_string());
 
-    let text_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
     Text::new(
-        &format!("DELAY = {}", enabled_text),
+        &format!("■ DELAY ■{}■", enabled_text),
         Point::new(7, 16),
         text_style,
     )
