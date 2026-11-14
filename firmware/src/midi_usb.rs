@@ -23,7 +23,7 @@ use esp_println::println;
 use midi_msg::ReceiverContext;
 
 // Custom module imports
-use crate::{MIDI_MESSAGE_CHANNEL, MIDI_OUT_MESSAGE_CHANNEL};
+use crate::{MIDI_MESSAGE_CHANNEL, MIDI_OUT_MESSAGE_CHANNEL, USB_MIDI_ENABLED};
 use usbd_midi::packet::reader::UsbMidiPacketReader;
 
 /// Main task for handling MIDI communication over USB
@@ -145,7 +145,10 @@ pub async fn midi_read<'d>(class: &mut MidiClass<'d, Driver<'d>>) -> Result<(), 
                             Ok((message, _size_of_processed_bytes)) =>
                             // Send valid MIDI message to main channel
                             {
-                                sender.publish(message.clone()).await;
+                                if USB_MIDI_ENABLED.load(core::sync::atomic::Ordering::Acquire) {
+                                    crate::record_midi_rx_activity();
+                                    sender.publish(message.clone()).await;
+                                }
                             }
                             Err(e) => println!("Error = {:?}", e),
                         }
@@ -154,8 +157,12 @@ pub async fn midi_read<'d>(class: &mut MidiClass<'d, Driver<'d>>) -> Result<(), 
                 Err(_) => todo!(),
             },
             Either::Second(res) => {
-                let _ = class.write_packet(res.to_midi().as_slice()).await;
-            },
+                if USB_MIDI_ENABLED.load(core::sync::atomic::Ordering::Acquire) {
+                    if class.write_packet(res.to_midi().as_slice()).await.is_ok() {
+                        crate::record_midi_tx_activity();
+                    }
+                }
+            }
         }
     }
 }

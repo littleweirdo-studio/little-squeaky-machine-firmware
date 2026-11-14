@@ -12,7 +12,7 @@ The drawings below illustrate the controls used in each configuration. An X indi
 │            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
 │            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
-               │ X               │ X                     │ X               │ X
+               │ X               │ X                     │ - 1 OCTAVE      │ + 1 OCTAVE
 ```
 
 ## Voice parameters
@@ -187,17 +187,19 @@ Select **FILTER** in the main menu (`M`). Encoders 1, 2, and 3 adjust cutoff, re
 
 ### MIDI
 
-```text
+Select **MIDI** in the main menu. Press keypad key 1 to toggle MIDI over USB, or keypad key 2 to toggle MIDI via the UART. The screen shows the current state of each connection. USB remains enumerated while MIDI traffic is off, so the setting can be changed without reconnecting the device.
+
+```ruby
                │ X               │ X                     │ X               │ X
                │                 │     ╭────────────╮    │                 │
-│              │                 │     │    MIDI    │    │                 │           │
+│              │                 │     │    MIDI    │    │                 │                 │
 │             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
 │             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
 │             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
 │            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
 │            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
-               │ USB ON/OFF      │  EXTERNAL ON/OFF
+               │ USB ON/OFF      │  UART ON/OFF
 ```
 
 ### LED

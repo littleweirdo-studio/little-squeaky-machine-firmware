@@ -39,6 +39,7 @@ mod tilt;
 use crate::tilt::tilt_task;
 
 //
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use embassy_executor::Spawner;
 use embassy_sync::{
     blocking_mutex::raw::{CriticalSectionRawMutex, NoopRawMutex},
@@ -46,7 +47,7 @@ use embassy_sync::{
     mutex::Mutex,
     pubsub::PubSubChannel,
 };
-use embassy_time::{Duration, Timer};
+use embassy_time::{Duration, Instant, Timer};
 use esp_alloc::heap_allocator;
 use esp_backtrace as _;
 use esp_hal::{
@@ -74,8 +75,19 @@ static MIDI_OUT_MESSAGE_CHANNEL: Channel<CriticalSectionRawMutex, midi_msg::Midi
 // create stack for second core (running the Synth tasks, 220KB stack reserved)
 static mut APP_CORE_STACK: Stack<250_000> = Stack::new();
 
-const USB_MIDI_ENABLED: bool = false;
-const UART_MIDI_ENABLED: bool = false;
+pub static USB_MIDI_ENABLED: AtomicBool = AtomicBool::new(false);
+pub static UART_MIDI_ENABLED: AtomicBool = AtomicBool::new(false);
+pub static MIDI_RX_ACTIVITY_MS: AtomicU32 = AtomicU32::new(0);
+pub static MIDI_TX_ACTIVITY_MS: AtomicU32 = AtomicU32::new(0);
+
+pub fn record_midi_rx_activity() {
+    MIDI_RX_ACTIVITY_MS.store(Instant::now().as_millis() as u32, Ordering::Release);
+}
+
+pub fn record_midi_tx_activity() {
+    MIDI_TX_ACTIVITY_MS.store(Instant::now().as_millis() as u32, Ordering::Release);
+}
+
 const TILT_ENABLED: bool = false;
 const TOUCH_ENABLED: bool = false;
 const MIX_INPUT: bool = false;
@@ -134,16 +146,11 @@ async fn main(spawner: Spawner) {
         })
         .unwrap();
 
-    // Create MIDI USB device
-    if USB_MIDI_ENABLED {
-        Timer::after(Duration::from_millis(10)).await;
-        spawner.spawn(midi_usb_task().unwrap());
-    }
-
-    if UART_MIDI_ENABLED {
-        Timer::after(Duration::from_millis(10)).await;
-        spawner.spawn(midi_uart_task().unwrap());
-    }
+    // Keep USB alive for enumeration; MIDI traffic is controlled from the MIDI menu.
+    Timer::after(Duration::from_millis(10)).await;
+    spawner.spawn(midi_usb_task().unwrap());
+    Timer::after(Duration::from_millis(10)).await;
+    spawner.spawn(midi_uart_task().unwrap());
 
     Timer::after(Duration::from_millis(10)).await;
     spawner.spawn(oled_task(i2c_bus).unwrap());
@@ -155,7 +162,7 @@ async fn main(spawner: Spawner) {
     spawner.spawn(keyboard_input_task().unwrap());
     spawner.spawn(encoder_task().unwrap());
     spawner.spawn(mapping_task().unwrap());
-    
+
     if TOUCH_ENABLED {
         spawner.spawn(touch_input_task(i2c_bus).unwrap());
     }

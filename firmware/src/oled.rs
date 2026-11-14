@@ -45,10 +45,11 @@ use crate::mapping::{
     GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER, GUI_MENU_ROTATION_EVENT_IDENTIFIER,
     INITIAL_ENVELOPE_VALUES, INITIAL_KEYPAD_OCTAVE_SHIFT, INITIAL_LED_COLOR_INDEX, INITIAL_VOLUME,
     KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER, LED_COLOR_NAMES, LED_SHOW_CHANGED_EVENT_IDENTIFIER,
-    LED_SHOW_MENU_OPTION_INDEX, MIX_CHANGED_EVENT_IDENTIFIER, MIX_MENU_OPTION_INDEX,
-    OVERDRIVE_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_MODE_EVENT_ID, PATCH_SELECTION_EVENT_IDENTIFIER,
-    PATCHES_MENU_OPTION_INDEX, VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
-    VOLUME_CHANGED_EVENT_IDENTIFIER, WAVEFORM_CHANGED_EVENT_IDENTIFIER, envelope_time_ms,
+    LED_SHOW_MENU_OPTION_INDEX, MIDI_CHANGED_EVENT_IDENTIFIER, MIDI_MENU_OPTION_INDEX,
+    MIX_CHANGED_EVENT_IDENTIFIER, MIX_MENU_OPTION_INDEX, OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
+    OVERDRIVE_MODE_EVENT_ID, PATCH_SELECTION_EVENT_IDENTIFIER, PATCHES_MENU_OPTION_INDEX,
+    VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER, VOLUME_CHANGED_EVENT_IDENTIFIER,
+    WAVEFORM_CHANGED_EVENT_IDENTIFIER, envelope_time_ms,
 };
 use crate::synth::SoundBank;
 
@@ -247,6 +248,12 @@ fn draw_screen<D>(
         }) => {
             let _ = draw_led_show(display, *brightness, *color_index, *enabled);
         }
+        Some(DisplaySetting::Midi {
+            usb_enabled,
+            uart_enabled,
+        }) => {
+            let _ = draw_midi(display, *usb_enabled, *uart_enabled);
+        }
         Some(DisplaySetting::Fm) => {
             let carrier_waveform_text = fm_carrier_waveform
                 .map(|value| format!("{}", value))
@@ -378,6 +385,10 @@ enum DisplaySetting {
         color_index: u8,
         enabled: bool,
     },
+    Midi {
+        usb_enabled: bool,
+        uart_enabled: bool,
+    },
     Fm,
 }
 
@@ -395,6 +406,7 @@ enum DisplayScreenKind {
     Filter,
     Delay,
     LedShow,
+    Midi,
     Fm,
 }
 
@@ -435,6 +447,7 @@ fn display_screen_kind(setting: Option<&DisplaySetting>) -> DisplayScreenKind {
         Some(DisplaySetting::Filter) => DisplayScreenKind::Filter,
         Some(DisplaySetting::Delay) => DisplayScreenKind::Delay,
         Some(DisplaySetting::LedShow { .. }) => DisplayScreenKind::LedShow,
+        Some(DisplaySetting::Midi { .. }) => DisplayScreenKind::Midi,
         Some(DisplaySetting::Fm) => DisplayScreenKind::Fm,
     }
 }
@@ -574,6 +587,29 @@ where
     EncoderDisplay::new(3, "■x■", None, Point::new(7, 47)).draw(display)?;
     EncoderDisplay::new(4, "■x■", None, Point::new(7, 57)).draw(display)?;
 
+    draw_screen_border(display)
+}
+
+fn draw_midi<D>(display: &mut D, usb_enabled: bool, uart_enabled: bool) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+
+
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    Text::new("■ MIDI ■", Point::new(7, 16), text_style).draw(display)?;
+    Text::new(
+        &format!("⠁⇒ ■USB╸■{}■", if usb_enabled { "●" } else { "○" }),
+        Point::new(7, 27),
+        text_style,
+    )
+    .draw(display)?;
+    Text::new(
+        &format!("⠃⇒ ■UART╸■{}■", if uart_enabled { "●" } else { "○" }),
+        Point::new(7, 37),
+        text_style,
+    )
+    .draw(display)?;
     draw_screen_border(display)
 }
 
@@ -775,7 +811,7 @@ where
     D: DrawTarget<Color = BinaryColor>,
 {
     let enabled_text = match parameters.enabled {
-        Some(true) => "●",
+         Some(true) => "●",
         Some(false) => "○",
         None => "○",
     };
@@ -826,7 +862,7 @@ where
     D: DrawTarget<Color = BinaryColor>,
 {
     let enabled_text = match enabled {
-         Some(true) => "●",
+        Some(true) => "●",
         Some(false) => "○",
         None => "○",
     };
@@ -900,8 +936,6 @@ where
 
     Ok(())
 }
-
-
 #[embassy_executor::task]
 pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
     let i2c_dev = I2cDevice::new(i2c_bus);
@@ -1180,6 +1214,14 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                                         enabled: true,
                                     })
                                 }
+                                MIDI_MENU_OPTION_INDEX => {
+                                    display_setting = Some(DisplaySetting::Midi {
+                                        usb_enabled: crate::USB_MIDI_ENABLED
+                                            .load(core::sync::atomic::Ordering::Acquire),
+                                        uart_enabled: crate::UART_MIDI_ENABLED
+                                            .load(core::sync::atomic::Ordering::Acquire),
+                                    })
+                                }
                                 PATCHES_MENU_OPTION_INDEX => {
                                     if event.value == u16::MAX || patch_menu_count == 0 {
                                         esp_println::println!(
@@ -1218,6 +1260,19 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                                 "unknown LED show parameter index {}",
                                 event.id
                             ),
+                        }
+                    }
+                }
+                MIDI_CHANGED_EVENT_IDENTIFIER => {
+                    if let Some(DisplaySetting::Midi {
+                        usb_enabled,
+                        uart_enabled,
+                    }) = display_setting.as_mut()
+                    {
+                        match event.id {
+                            0 => *usb_enabled = event.value != 0,
+                            1 => *uart_enabled = event.value != 0,
+                            _ => esp_println::println!("unknown MIDI transport index {}", event.id),
                         }
                     }
                 }

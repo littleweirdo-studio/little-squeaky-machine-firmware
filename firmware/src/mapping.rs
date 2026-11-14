@@ -26,6 +26,10 @@ pub const PATCH_SELECTION_EVENT_IDENTIFIER: u8 = 241;
 pub const GUI_MENU_BUTTON_EVENT_IDENTIFIER: u8 = 240;
 pub const GUI_MENU_ROTATION_EVENT_IDENTIFIER: u8 = 239;
 pub const GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER: u8 = 238;
+pub const MIDI_CHANGED_EVENT_IDENTIFIER: u8 = 232;
+pub const MIDI_MENU_OPTION_INDEX: usize = 11;
+pub const MIDI_USB_KEY_ID: u8 = FM_KEY_ID;
+pub const MIDI_UART_KEY_ID: u8 = FILTER_SLOPE_KEY_ID;
 pub const VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER: u8 = 235;
 pub const VOICE_WAVEFORM_CONTROL: u8 = 104;
 pub const VOICE_GLIDE_CONTROL: u8 = 105;
@@ -118,6 +122,7 @@ fn menu_action_key_is_active(
     filter_menu_active: bool,
     overdrive_menu_active: bool,
     delay_menu_active: bool,
+    midi_menu_active: bool,
 ) -> bool {
     if gui_menu_open || patch_selection_mode || !menu_option_selected {
         return false;
@@ -129,6 +134,8 @@ fn menu_action_key_is_active(
         matches!(key_id, FILTER_ENABLE_KEY_ID | FILTER_SLOPE_KEY_ID)
     } else if overdrive_menu_active || delay_menu_active {
         key_id == FM_KEY_ID
+    } else if midi_menu_active {
+        matches!(key_id, MIDI_USB_KEY_ID | MIDI_UART_KEY_ID)
     } else {
         false
     }
@@ -230,8 +237,6 @@ pub const ENVELOPE_CHANGED_EVENT_IDENTIFIER: u8 = 247;
 pub const ENVELOPE_MODE_EVENT_ID: u8 = 4;
 pub const ENVELOPE_KEY_ID: u8 = 14;
 pub const INITIAL_ENVELOPE_VALUES: [u8; 4] = [20, 20, 80, 20];
-
-
 pub fn envelope_time_ms(value: u8) -> u16 {
     MIDI_TO_TIME_MS[value.min(127) as usize]
 }
@@ -383,6 +388,7 @@ pub async fn mapping_task() {
     let mut filter_menu_active = false;
     let mut mix_menu_active = false;
     let mut led_show_menu_active = false;
+    let mut midi_menu_active = false;
     let mut envelope_menu_active = false;
     let mut led_brightness = INITIAL_BRIGHTNESS;
     let mut led_color_index = INITIAL_LED_COLOR_INDEX;
@@ -425,6 +431,7 @@ pub async fn mapping_task() {
                         led_show_menu_active = false;
                         envelope_menu_active = false;
                         mix_menu_active = false;
+                        midi_menu_active = false;
                         if envelope_edit_mode {
                             envelope_edit_mode = false;
                             NAVIGATION_SIGNAL
@@ -518,8 +525,7 @@ pub async fn mapping_task() {
                     menu_option_selected = true;
                     voice_parameters_active = event.id == 0;
                     mix_menu_active = event.id as usize == MIX_MENU_OPTION_INDEX;
-                    let selecting_envelope =
-                        event.id as usize == ENVELOPE_MENU_OPTION_INDEX;
+                    let selecting_envelope = event.id as usize == ENVELOPE_MENU_OPTION_INDEX;
                     if envelope_edit_mode && !selecting_envelope {
                         envelope_edit_mode = false;
                         NAVIGATION_SIGNAL
@@ -562,6 +568,7 @@ pub async fn mapping_task() {
                     delay_menu_active = event.id as usize == DELAY_MENU_OPTION_INDEX;
                     filter_menu_active = event.id as usize == FILTER_MENU_OPTION_INDEX;
                     led_show_menu_active = event.id as usize == LED_SHOW_MENU_OPTION_INDEX;
+                    midi_menu_active = event.id as usize == MIDI_MENU_OPTION_INDEX;
                     if event.id as usize == PATCHES_MENU_OPTION_INDEX && patch_count > 0 {
                         patch_selection_mode = true;
                         LED_MESSAGE_CHANNEL
@@ -866,6 +873,14 @@ pub async fn mapping_task() {
                         }
             */
             encoder::ENCODER_EVENT_ROTATION => {
+                if !gui_menu_open
+                    && !patch_selection_mode
+                    && (crate::USB_MIDI_ENABLED.load(core::sync::atomic::Ordering::Acquire)
+                        || crate::UART_MIDI_ENABLED
+                            .load(core::sync::atomic::Ordering::Acquire))
+                {
+                    continue;
+                }
                 NAVIGATION_SIGNAL
                     .send(Event {
                         event_identifier: ENCODER_USED_EVENT_IDENTIFIER,
@@ -1209,6 +1224,7 @@ pub async fn mapping_task() {
                         filter_menu_active,
                         overdrive_menu_active,
                         delay_menu_active,
+                        midi_menu_active,
                     )
                 {
                     continue;
@@ -1220,6 +1236,34 @@ pub async fn mapping_task() {
                     REMAP_MIDI[event.id as usize]
                 };
                 let mut led_remap = REMAP_MIDI_LED[event.id as usize];
+
+                if midi_menu_active
+                    && !seq_active
+                    && synth_active
+                    && matches!(event.id, MIDI_USB_KEY_ID | MIDI_UART_KEY_ID)
+                {
+                    let (enabled, option_id) = if event.id == MIDI_USB_KEY_ID {
+                        let enabled =
+                            !crate::USB_MIDI_ENABLED.load(core::sync::atomic::Ordering::Acquire);
+                        crate::USB_MIDI_ENABLED
+                            .store(enabled, core::sync::atomic::Ordering::Release);
+                        (enabled, 0)
+                    } else {
+                        let enabled =
+                            !crate::UART_MIDI_ENABLED.load(core::sync::atomic::Ordering::Acquire);
+                        crate::UART_MIDI_ENABLED
+                            .store(enabled, core::sync::atomic::Ordering::Release);
+                        (enabled, 1)
+                    };
+                    NAVIGATION_SIGNAL
+                        .send(Event {
+                            event_identifier: MIDI_CHANGED_EVENT_IDENTIFIER,
+                            id: option_id,
+                            value: enabled as u16,
+                        })
+                        .await;
+                    continue;
+                }
 
                 if seq_active {
                     remap = REMAP_SEQ[event.id as usize];
@@ -1858,6 +1902,7 @@ pub async fn mapping_task() {
                         filter_menu_active,
                         overdrive_menu_active,
                         delay_menu_active,
+                        midi_menu_active,
                     )
                 {
                     continue;
@@ -1869,6 +1914,10 @@ pub async fn mapping_task() {
                     REMAP_MIDI[event.id as usize]
                 };
                 let mut led_remap = REMAP_MIDI_LED[event.id as usize];
+                if midi_menu_active && matches!(event.id, MIDI_USB_KEY_ID | MIDI_UART_KEY_ID) {
+                    remap = 99;
+                    led_remap = 99;
+                }
                 if filter_menu_active
                     && !seq_active
                     && matches!(event.id, FILTER_ENABLE_KEY_ID | FILTER_SLOPE_KEY_ID)

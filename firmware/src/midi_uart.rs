@@ -13,7 +13,7 @@ use esp_println::println;
 use midi_msg::ReceiverContext;
 
 // Channel for receiving MIDI messages from the UART
-use crate::{MIDI_MESSAGE_CHANNEL, MIDI_OUT_MESSAGE_CHANNEL};
+use crate::{MIDI_MESSAGE_CHANNEL, MIDI_OUT_MESSAGE_CHANNEL, UART_MIDI_ENABLED};
 
 // Constants
 const READ_BUF_SIZE: usize = 0x3FF; // Maximum buffer size for reading MIDI data
@@ -87,7 +87,9 @@ pub async fn midi_uart_task() {
                         )
                     {
                         // Send parsed MIDI message to the main processing channels
-                        sender.publish(message).await;
+                        if UART_MIDI_ENABLED.load(core::sync::atomic::Ordering::Acquire) {
+                            sender.publish(message).await;
+                        }
                         offset += size_of_processed_bytes;
                     }
                     // Remove processed bytes from the buffer
@@ -97,6 +99,9 @@ pub async fn midi_uart_task() {
             },
             // Handle outgoing MIDI message
             Either::Second(message) => {
+                if !UART_MIDI_ENABLED.load(core::sync::atomic::Ordering::Acquire) {
+                    continue;
+                }
                 // Write the MIDI message to UART
                 let buffer_write_success = midi_uart.write_async(&message.to_midi()).await;
                 match buffer_write_success {
