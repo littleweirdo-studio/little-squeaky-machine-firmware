@@ -57,6 +57,7 @@ const WAVEFORM_SAMPLE_COUNT: usize = 600;
 const WAVEFORM_BYTE_COUNT: usize = WAVEFORM_SAMPLE_COUNT * 2;
 const WAVEFORM_NAMES_KEY: u32 = 600;
 const WELCOME_SCREEN_DURATION: Duration = Duration::from_secs(3);
+const OCTAVE_OVERLAY_DURATION: Duration = Duration::from_millis(800);
 const ABOUT_MENU_OPTION_INDEX: usize = 14;
 const ABOUT_TEXT: &str =
     "LttL Hi SQυεΛκY Things Machine v1.0 ♫ §QυεΛΛΛΛκκ Cαη ħαρρεη α⊥ αηψ тıмε! ©'26 HST∞LAB ♥♪♥";
@@ -361,6 +362,31 @@ where
     .draw_styled(&line_style, display)
 }
 
+fn octave_range(octave_shift: i8) -> String {
+    let first_octave = octave_shift + 3;
+    format!("C{}-G{}", first_octave, first_octave + 1)
+}
+
+fn draw_octave_overlay<D>(display: &mut D, octave_shift: i8) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let bounds = Rectangle::new(Point::new(24, 21), Size::new(80, 24));
+    bounds.draw_styled(&PrimitiveStyle::with_fill(BinaryColor::Off), display)?;
+    bounds.draw_styled(
+        &PrimitiveStyle::with_stroke(BinaryColor::On, 1),
+        display,
+    )?;
+    let text_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
+    Text::new(
+        &octave_range(octave_shift),
+        Point::new(34, 37),
+        text_style,
+    )
+    .draw(display)
+    .map(|_| ())
+}
+
 enum DisplaySetting {
     Waveform {
         name: String,
@@ -481,7 +507,7 @@ where
     EncoderDisplay::new(
         2,
         "Octave",
-        Some(&format!("{:+}", octave_shift)),
+        Some(&octave_range(octave_shift)),
         Point::new(7, 43),
     )
     .draw(display)?;
@@ -1032,8 +1058,12 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
     let mut fm_depth_hz = None;
     let mut waveform_bytes = [0u8; WAVEFORM_BYTE_COUNT];
     let mut voice_waveform_samples = None;
+    let mut octave_overlay_deadline = None;
     let mut screen_transition = false;
     loop {
+        if octave_overlay_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            octave_overlay_deadline = None;
+        }
         if core::mem::take(&mut screen_transition) {
             for offset in SCREEN_TRANSITION_OFFSETS {
                 let _ = display.clear(BinaryColor::Off);
@@ -1068,6 +1098,9 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                     fm_depth_hz,
                     voice_waveform_samples.as_ref(),
                 );
+                if octave_overlay_deadline.is_some() {
+                    let _ = draw_octave_overlay(&mut offset_display, keypad_octave_shift);
+                }
                 let _ = display.flush().await;
                 Timer::after(SCREEN_TRANSITION_FRAME_DURATION).await;
             }
@@ -1103,15 +1136,45 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                 fm_depth_hz,
                 voice_waveform_samples.as_ref(),
             );
+            if octave_overlay_deadline.is_some() {
+                let _ = draw_octave_overlay(&mut display, keypad_octave_shift);
+            }
             let _ = display.flush().await;
         }
         let mut events: [Option<Event>; 50] = core::array::from_fn(|_| None);
         if welcome_visible {
-            match select(NAVIGATION_SIGNAL.receive(), Timer::at(welcome_deadline)).await {
+            let wait_deadline = octave_overlay_deadline
+                .map(|overlay_deadline| overlay_deadline.min(welcome_deadline))
+                .unwrap_or(welcome_deadline);
+            match select(
+                NAVIGATION_SIGNAL.receive(),
+                Timer::at(wait_deadline),
+            )
+            .await
+            {
                 Either::First(event) => events[0] = Some(event),
                 Either::Second(()) => {
-                    welcome_visible = false;
-                    screen_transition = true;
+                    let now = Instant::now();
+                    if now >= welcome_deadline {
+                        welcome_visible = false;
+                        screen_transition = true;
+                    }
+                    if octave_overlay_deadline.is_some_and(|deadline| now >= deadline) {
+                        octave_overlay_deadline = None;
+                    }
+                    continue;
+                }
+            }
+        } else if let Some(overlay_deadline) = octave_overlay_deadline {
+            match select(
+                NAVIGATION_SIGNAL.receive(),
+                Timer::at(overlay_deadline),
+            )
+            .await
+            {
+                Either::First(event) => events[0] = Some(event),
+                Either::Second(()) => {
+                    octave_overlay_deadline = None;
                     continue;
                 }
             }
@@ -1359,9 +1422,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                 }
                 KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER => {
                     keypad_octave_shift = event.value as u8 as i8;
-                    if !is_patch_screen(display_setting.as_ref()) {
-                        display_setting = Some(DisplaySetting::Controls);
-                    }
+                    octave_overlay_deadline = Some(Instant::now() + OCTAVE_OVERLAY_DURATION);
                 }
                 ENVELOPE_CHANGED_EVENT_IDENTIFIER => {
                     if event.id == ENVELOPE_MODE_EVENT_ID {

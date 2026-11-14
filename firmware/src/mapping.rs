@@ -193,7 +193,7 @@ const REMAP_SEQ: [u8; 25] = [
 ];
 
 const VEL: u8 = 70;
-const MIN_KEYPAD_OCTAVE_SHIFT: i8 = -4;
+const MIN_KEYPAD_OCTAVE_SHIFT: i8 = -2;
 const MAX_KEYPAD_OCTAVE_SHIFT: i8 = 3;
 pub const INITIAL_VOLUME: u8 = 50;
 pub const INITIAL_KEYPAD_OCTAVE_SHIFT: i8 = 0;
@@ -236,6 +236,7 @@ pub const CUTOFF_CHANGED_EVENT_IDENTIFIER: u8 = 244;
 pub const ENVELOPE_CHANGED_EVENT_IDENTIFIER: u8 = 247;
 pub const ENVELOPE_MODE_EVENT_ID: u8 = 4;
 pub const ENVELOPE_KEY_ID: u8 = 14;
+const KEYPAD_OCTAVE_DOWN_KEY_ID: u8 = DELAY_KEY_ID;
 pub const INITIAL_ENVELOPE_VALUES: [u8; 4] = [20, 20, 80, 20];
 pub fn envelope_time_ms(value: u8) -> u16 {
     MIDI_TO_TIME_MS[value.min(127) as usize]
@@ -256,6 +257,7 @@ pub const DELAY_TIME_CONTROL: u8 = 115;
 pub const DELAY_MIX_CONTROL: u8 = 116;
 pub const DELAY_FEEDBACK_CONTROL: u8 = 117;
 pub const DELAY_STATUS_CONTROL: u8 = 118;
+const KEYPAD_OCTAVE_UP_KEY_ID: u8 = ENVELOPE_KEY_ID;
 //
 pub const FM_CHANGED_EVENT_IDENTIFIER: u8 = 236;
 pub const FM_WAVEFORM_CONTROL: u8 = 119;
@@ -873,14 +875,6 @@ pub async fn mapping_task() {
                         }
             */
             encoder::ENCODER_EVENT_ROTATION => {
-                if !gui_menu_open
-                    && !patch_selection_mode
-                    && (crate::USB_MIDI_ENABLED.load(core::sync::atomic::Ordering::Acquire)
-                        || crate::UART_MIDI_ENABLED
-                            .load(core::sync::atomic::Ordering::Acquire))
-                {
-                    continue;
-                }
                 NAVIGATION_SIGNAL
                     .send(Event {
                         event_identifier: ENCODER_USED_EVENT_IDENTIFIER,
@@ -1214,6 +1208,32 @@ pub async fn mapping_task() {
                 }
             }
             keyboard_input::KEYPAD_EVENT_DOWN => {
+                if matches!(
+                    event.id,
+                    KEYPAD_OCTAVE_DOWN_KEY_ID | KEYPAD_OCTAVE_UP_KEY_ID
+                ) {
+                    let next_shift = if event.id == KEYPAD_OCTAVE_DOWN_KEY_ID {
+                        keypad_octave_shift
+                            .saturating_sub(1)
+                            .max(MIN_KEYPAD_OCTAVE_SHIFT)
+                    } else {
+                        keypad_octave_shift
+                            .saturating_add(1)
+                            .min(MAX_KEYPAD_OCTAVE_SHIFT)
+                    };
+                    if next_shift != keypad_octave_shift {
+                        keypad_octave_shift = next_shift;
+                        NAVIGATION_SIGNAL
+                            .send(Event {
+                                event_identifier: KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER,
+                                id: 0,
+                                value: keypad_octave_shift as u8 as u16,
+                            })
+                            .await;
+                    }
+                    continue;
+                }
+
                 if REMAP_MIDI[event.id as usize] == 99
                     && !menu_action_key_is_active(
                         event.id,
