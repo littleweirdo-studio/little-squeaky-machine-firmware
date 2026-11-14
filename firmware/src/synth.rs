@@ -30,9 +30,9 @@ use little_weirdo::{
     },
 };
 
+use little_weirdo::synth::noise::NoiseKind;
 use little_weirdo_filesystem::WeirdoFileSystem;
 use little_weirdo_gui::{Event, NAVIGATION_SIGNAL};
-use little_weirdo::synth::noise::NoiseKind;
 use midi_msg::Channel;
 use serde::Deserialize;
 use serde::Serialize;
@@ -43,15 +43,16 @@ use crate::{
     led::{LED_MESSAGE_CHANNEL, LedMessage},
     mapping::{
         DELAY_CHANGED_EVENT_IDENTIFIER, DELAY_ENABLE_CONTROL, DELAY_FEEDBACK_CONTROL,
-        DELAY_MIX_CONTROL, DELAY_STATUS_CONTROL, DELAY_TIME_CONTROL, FM_CARRIER_WAVEFORM_CONTROL,
-        FM_CHANGED_EVENT_IDENTIFIER, FM_DEPTH_CONTROL, FM_KEY_LED_ID, FM_RATIO_CONTROL,
-        FM_STATUS_CONTROL, FM_WAVEFORM_CONTROL, FILTER_CHANGED_EVENT_IDENTIFIER, FILTER_CUTOFF_CONTROL,
-        FILTER_ENABLE_CONTROL, FILTER_KIND_CONTROL, FILTER_RESONANCE_CONTROL,
-        FILTER_SLOPE_CONTROL, FILTER_STATUS_CONTROL, OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
+        DELAY_MIX_CONTROL, DELAY_STATUS_CONTROL, DELAY_TIME_CONTROL,
+        FILTER_CHANGED_EVENT_IDENTIFIER, FILTER_CUTOFF_CONTROL, FILTER_ENABLE_CONTROL,
+        FILTER_KIND_CONTROL, FILTER_RESONANCE_CONTROL, FILTER_SLOPE_CONTROL, FILTER_STATUS_CONTROL,
+        FM_CARRIER_WAVEFORM_CONTROL, FM_CHANGED_EVENT_IDENTIFIER, FM_DEPTH_CONTROL, FM_KEY_LED_ID,
+        FM_RATIO_CONTROL, FM_STATUS_CONTROL, FM_WAVEFORM_CONTROL, MIX_CHANGED_EVENT_IDENTIFIER,
+        MIX_GAIN_CONTROL, MIX_PAN_CONTROL, MIX_REFRESH_CONTROL, OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
         OVERDRIVE_ENABLE_CONTROL, OVERDRIVE_KIND_CONTROL, OVERDRIVE_STATUS_CONTROL,
-        OVERDRIVE_THRESHOLD_CONTROL, VOICE_GAIN_CONTROL, VOICE_GLIDE_CONTROL,
-        VOICE_NOISE_CONTROL, VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER, VOICE_STATUS_CONTROL,
-        VOICE_WAVEFORM_CONTROL, envelope_time_ms,
+        OVERDRIVE_THRESHOLD_CONTROL, VOICE_GAIN_CONTROL, VOICE_GLIDE_CONTROL, VOICE_NOISE_CONTROL,
+        VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER, VOICE_STATUS_CONTROL, VOICE_WAVEFORM_CONTROL,
+        envelope_time_ms,
     },
 };
 
@@ -294,6 +295,40 @@ fn notify_voice_parameters(synth: &mut Synth) {
     }
 }
 
+fn notify_mix_settings(synth: &mut Synth, pan: i8) {
+    let patch = synth.control().get_current_patch();
+    for (id, value) in [
+        (1, patch.mixer_config.gain_main.min(100) as u16),
+        (3, pan as i16 as u16),
+    ] {
+        if NAVIGATION_SIGNAL
+            .try_send(Event {
+                event_identifier: MIX_CHANGED_EVENT_IDENTIFIER,
+                id,
+                value,
+            })
+            .is_err()
+        {
+            println!("mix display event dropped: navigation queue full");
+        }
+    }
+}
+
+fn apply_mix_pan(left: i16, right: i16, pan: i8) -> [i16; 2] {
+    // Replace the synth's balance stage using its full-level output channel.
+    let mono = if (left as i32).abs() >= (right as i32).abs() {
+        left
+    } else {
+        right
+    };
+    let left_percentage = (100 - pan.max(0)) as i16;
+    let right_percentage = (100 + pan.min(0)) as i16;
+    [
+        math::percentage(mono, left_percentage),
+        math::percentage(mono, right_percentage),
+    ]
+}
+
 pub fn synth_loop() {
     const SAMPLE_RATE: u32 = 44100;
     const AMOUNT_OF_SAMPLES_BUFFERING: usize = 1100;
@@ -380,6 +415,9 @@ pub fn synth_loop() {
 
     let mut synth: synth::Synth =
         Synth::new(SAMPLE_RATE as u16, 0, Arc::clone(&patches), Arc::clone(&wt));
+    let initial_patch = synth.control().get_current_patch();
+    let mut mix_pan = initial_patch.mixer_config.balance;
+    notify_mix_settings(&mut synth, mix_pan);
 
     // let mut sampler: sampler::Sampler = sampler::Sampler::new(
     //     SAMPLE_RATE as u16,
@@ -456,6 +494,8 @@ pub fn synth_loop() {
                         Channel::Ch2 | Channel::Ch1 => match msg {
                             midi_msg::ChannelVoiceMsg::ProgramChange { program } => {
                                 synth.load_patch(program);
+                                mix_pan = synth.control().get_current_patch().mixer_config.balance;
+                                notify_mix_settings(&mut synth, mix_pan);
                             }
                             midi_msg::ChannelVoiceMsg::NoteOn { note, velocity } => {
                                 synth.note_on(note, velocity);
@@ -466,6 +506,7 @@ pub fn synth_loop() {
                             midi_msg::ChannelVoiceMsg::ControlChange { control } => match control {
                                 midi_msg::ControlChange::Volume(volume) => {
                                     synth.control().change_main_volume(volume as u8);
+                                    notify_mix_settings(&mut synth, mix_pan);
                                 }
                                 midi_msg::ControlChange::SoundControl1(value) => {
                                     synth.control().change_cutoff(value);
@@ -695,6 +736,38 @@ pub fn synth_loop() {
                                     synth.control().change_all_voices_volume(next);
                                     notify_voice_parameters(&mut synth);
                                 }
+                                midi_msg::ControlChange::CC { control, value }
+                                    if control == MIX_GAIN_CONTROL =>
+                                {
+                                    let current = synth
+                                        .control()
+                                        .get_current_patch()
+                                        .mixer_config
+                                        .gain_main
+                                        .min(100);
+                                    let next = if value != 0 {
+                                        current.saturating_add(1).min(100)
+                                    } else {
+                                        current.saturating_sub(1)
+                                    };
+                                    synth.control().change_main_volume(next);
+                                    notify_mix_settings(&mut synth, mix_pan);
+                                }
+                                midi_msg::ControlChange::CC { control, value }
+                                    if control == MIX_PAN_CONTROL =>
+                                {
+                                    mix_pan = if value != 0 {
+                                        mix_pan.saturating_add(1).min(100)
+                                    } else {
+                                        mix_pan.saturating_sub(1).max(-100)
+                                    };
+                                    notify_mix_settings(&mut synth, mix_pan);
+                                }
+                                midi_msg::ControlChange::CC { control, .. }
+                                    if control == MIX_REFRESH_CONTROL =>
+                                {
+                                    notify_mix_settings(&mut synth, mix_pan);
+                                }
                                 midi_msg::ControlChange::CC { control, .. }
                                     if control == VOICE_STATUS_CONTROL =>
                                 {
@@ -744,6 +817,7 @@ pub fn synth_loop() {
             for i in 0..frames_to_push {
                 let base = i * 4;
                 let [s_l, s_r] = synth.clock_and_output();
+                let [s_l, s_r] = apply_mix_pan(s_l, s_r, mix_pan);
 
                 let mut out_l = s_l;
                 let mut out_r = s_r;

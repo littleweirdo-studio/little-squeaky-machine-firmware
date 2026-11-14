@@ -35,6 +35,11 @@ pub const VOICE_STATUS_CONTROL: u8 = 108;
 pub const PATCHES_MENU_OPTION_INDEX: usize = 13;
 pub const LED_SHOW_MENU_OPTION_INDEX: usize = 12;
 pub const LED_SHOW_CHANGED_EVENT_IDENTIFIER: u8 = 234;
+pub const MIX_CHANGED_EVENT_IDENTIFIER: u8 = 233;
+pub const MIX_MENU_OPTION_INDEX: usize = 1;
+pub const MIX_GAIN_CONTROL: u8 = 100;
+pub const MIX_PAN_CONTROL: u8 = 101;
+pub const MIX_REFRESH_CONTROL: u8 = 102;
 pub const LED_COLOR_NAMES: [&str; 22] = [
     "Red",
     "Coral",
@@ -376,6 +381,7 @@ pub async fn mapping_task() {
     let mut overdrive_menu_active = false;
     let mut delay_menu_active = false;
     let mut filter_menu_active = false;
+    let mut mix_menu_active = false;
     let mut led_show_menu_active = false;
     let mut envelope_menu_active = false;
     let mut led_brightness = INITIAL_BRIGHTNESS;
@@ -418,6 +424,7 @@ pub async fn mapping_task() {
                     if gui_menu_open {
                         led_show_menu_active = false;
                         envelope_menu_active = false;
+                        mix_menu_active = false;
                         if envelope_edit_mode {
                             envelope_edit_mode = false;
                             NAVIGATION_SIGNAL
@@ -510,6 +517,7 @@ pub async fn mapping_task() {
                 } else {
                     menu_option_selected = true;
                     voice_parameters_active = event.id == 0;
+                    mix_menu_active = event.id as usize == MIX_MENU_OPTION_INDEX;
                     let selecting_envelope =
                         event.id as usize == ENVELOPE_MENU_OPTION_INDEX;
                     if envelope_edit_mode && !selecting_envelope {
@@ -595,6 +603,19 @@ pub async fn mapping_task() {
                                 msg: midi_msg::ChannelVoiceMsg::ControlChange {
                                     control: midi_msg::ControlChange::CC {
                                         control: VOICE_STATUS_CONTROL,
+                                        value: 0,
+                                    },
+                                },
+                            })
+                            .await;
+                    }
+                    if mix_menu_active {
+                        sender
+                            .publish(midi_msg::MidiMsg::ChannelVoice {
+                                channel: Channel::Ch1,
+                                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                    control: midi_msg::ControlChange::CC {
+                                        control: MIX_REFRESH_CONTROL,
                                         value: 0,
                                     },
                                 },
@@ -913,6 +934,50 @@ pub async fn mapping_task() {
                                     event_identifier: LED_SHOW_CHANGED_EVENT_IDENTIFIER,
                                     id: 1,
                                     value: led_color_index as u16,
+                                })
+                                .await;
+                        }
+                        _ => {}
+                    }
+                } else if mix_menu_active {
+                    match event.id {
+                        0 => {
+                            volume = if event.value == encoder::ENCODER_CLOCKWISE {
+                                volume.saturating_add(5).min(127)
+                            } else {
+                                volume.saturating_sub(5)
+                            };
+
+                            CODEC_SIGNAL
+                                .send(CodecEvent {
+                                    event: CodecEventType::ChangeVolume,
+                                    value: volume as u16,
+                                })
+                                .await;
+                            NAVIGATION_SIGNAL
+                                .send(Event {
+                                    event_identifier: VOLUME_CHANGED_EVENT_IDENTIFIER,
+                                    id: 0,
+                                    value: volume as u16,
+                                })
+                                .await;
+                        }
+                        1 | 3 => {
+                            let control = if event.id == 1 {
+                                MIX_GAIN_CONTROL
+                            } else {
+                                MIX_PAN_CONTROL
+                            };
+                            sender
+                                .publish(midi_msg::MidiMsg::ChannelVoice {
+                                    channel: Channel::Ch1,
+                                    msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                        control: midi_msg::ControlChange::CC {
+                                            control,
+                                            value: (event.value == encoder::ENCODER_CLOCKWISE)
+                                                as u8,
+                                        },
+                                    },
                                 })
                                 .await;
                         }

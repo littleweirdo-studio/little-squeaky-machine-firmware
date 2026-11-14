@@ -68,7 +68,9 @@ pub async fn codec_task(i2c_bus: &'static I2c1Bus) {
         let event = CODEC_SIGNAL.receive().await;
         match event.event {
             CodecEventType::ChangeVolume => {
-                let _ = sgtl500.headphone_volume((event.value) as u8).await;
+                if let Err(error) = sgtl500.headphone_volume(event.value as u8).await {
+                    println!("failed to change headphone volume: {:?}", error);
+                }
             }
         }
     }

@@ -43,13 +43,12 @@ use crate::mapping::{
     FILTER_CHANGED_EVENT_IDENTIFIER, FILTER_MENU_OPTION_INDEX, FILTER_MODE_EVENT_ID,
     FM_CHANGED_EVENT_IDENTIFIER, FM_MODE_EVENT_ID, GUI_MENU_BUTTON_EVENT_IDENTIFIER,
     GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER, GUI_MENU_ROTATION_EVENT_IDENTIFIER,
-    INITIAL_ENVELOPE_VALUES, INITIAL_KEYPAD_OCTAVE_SHIFT, INITIAL_VOLUME,
-    INITIAL_LED_COLOR_INDEX, KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER, LED_COLOR_NAMES,
-    LED_SHOW_CHANGED_EVENT_IDENTIFIER,
-    LED_SHOW_MENU_OPTION_INDEX, OVERDRIVE_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_MODE_EVENT_ID,
-    PATCH_SELECTION_EVENT_IDENTIFIER, PATCHES_MENU_OPTION_INDEX,
-    VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER, VOLUME_CHANGED_EVENT_IDENTIFIER,
-    WAVEFORM_CHANGED_EVENT_IDENTIFIER, envelope_time_ms,
+    INITIAL_ENVELOPE_VALUES, INITIAL_KEYPAD_OCTAVE_SHIFT, INITIAL_LED_COLOR_INDEX, INITIAL_VOLUME,
+    KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER, LED_COLOR_NAMES, LED_SHOW_CHANGED_EVENT_IDENTIFIER,
+    LED_SHOW_MENU_OPTION_INDEX, MIX_CHANGED_EVENT_IDENTIFIER, MIX_MENU_OPTION_INDEX,
+    OVERDRIVE_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_MODE_EVENT_ID, PATCH_SELECTION_EVENT_IDENTIFIER,
+    PATCHES_MENU_OPTION_INDEX, VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
+    VOLUME_CHANGED_EVENT_IDENTIFIER, WAVEFORM_CHANGED_EVENT_IDENTIFIER, envelope_time_ms,
 };
 use crate::synth::SoundBank;
 
@@ -136,6 +135,7 @@ fn draw_screen<D>(
     keypad_octave_shift: i8,
     cutoff: u8,
     voice_parameters: VoiceParameters,
+    mix_parameters: MixParameters,
     filter_parameters: FilterParameters,
     waveform_names: Option<&[String]>,
     envelope_values: &[u8; 4],
@@ -182,6 +182,9 @@ fn draw_screen<D>(
                 waveform_names,
                 voice_waveform_samples,
             );
+        }
+        Some(DisplaySetting::Mix) => {
+            let _ = draw_mix(display, volume, mix_parameters);
         }
         Some(DisplaySetting::About(about)) => {
             let _ = about.draw(display);
@@ -358,6 +361,7 @@ enum DisplaySetting {
     },
     Controls,
     Voices,
+    Mix,
     About(About),
     Chord(&'static str),
     Patch {
@@ -382,6 +386,7 @@ enum DisplayScreenKind {
     Waveform,
     Controls,
     Voices,
+    Mix,
     About,
     Chord,
     PatchBrowser,
@@ -402,6 +407,12 @@ struct VoiceParameters {
 }
 
 #[derive(Clone, Copy, Default)]
+struct MixParameters {
+    main_gain: Option<u8>,
+    pan: Option<i8>,
+}
+
+#[derive(Clone, Copy, Default)]
 struct FilterParameters {
     enabled: Option<bool>,
     cutoff: Option<u16>,
@@ -415,6 +426,7 @@ fn display_screen_kind(setting: Option<&DisplaySetting>) -> DisplayScreenKind {
         Some(DisplaySetting::Waveform { .. }) => DisplayScreenKind::Waveform,
         Some(DisplaySetting::Controls) | None => DisplayScreenKind::Controls,
         Some(DisplaySetting::Voices) => DisplayScreenKind::Voices,
+        Some(DisplaySetting::Mix) => DisplayScreenKind::Mix,
         Some(DisplaySetting::About(_)) => DisplayScreenKind::About,
         Some(DisplaySetting::Chord(_)) => DisplayScreenKind::Chord,
         Some(DisplaySetting::Patch { .. }) => DisplayScreenKind::PatchBrowser,
@@ -470,6 +482,39 @@ where
     draw_screen_border(display)
 }
 
+fn draw_mix<D>(
+    display: &mut D,
+    headphone_volume: u8,
+    parameters: MixParameters,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let headphone_percent = (headphone_volume.min(127) as u16 * 100 / 127) as u8;
+    let main_gain = parameters
+        .main_gain
+        .map(percentage_bar)
+        .unwrap_or_else(|| "--".to_string());
+    let pan = parameters
+        .pan
+        .map(pan_bar)
+        .unwrap_or_else(|| "--".to_string());
+
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    Text::new("■ SOUND MIX ■", Point::new(7, 16), text_style).draw(display)?;
+    EncoderDisplay::new(
+        1,
+        "HP",
+        Some(&percentage_bar(headphone_percent)),
+        Point::new(7, 27),
+    )
+    .draw(display)?;
+    EncoderDisplay::new(2, "Main", Some(&main_gain), Point::new(7, 37)).draw(display)?;
+    EncoderDisplay::new(3, "■x■", None, Point::new(7, 47)).draw(display)?;
+    EncoderDisplay::new(4, "Pan", Some(&pan), Point::new(7, 57)).draw(display)?;
+    draw_screen_border(display)
+}
+
 fn percentage_bar(value: u8) -> String {
     let fill_steps = (value.min(100) as usize * 40 + 50) / 100;
     let fill_levels = [' ', '⢀', '⣀', '⣄', '⣤', '⣴', '⣶', '⣾', '⣿'];
@@ -479,6 +524,15 @@ fn percentage_bar(value: u8) -> String {
         bar.push(fill_levels[character_fill]);
     }
     bar
+}
+
+fn pan_bar(value: i8) -> String {
+    let bar = percentage_bar(value.clamp(-100, 100).unsigned_abs());
+    if value < 0 {
+        format!("{}│     ", bar.chars().rev().collect::<String>())
+    } else {
+        format!("     │{bar}")
+    }
 }
 
 fn u16_progress_bar(value: u16) -> String {
@@ -687,9 +741,9 @@ where
     D: DrawTarget<Color = BinaryColor>,
 {
     let enabled_text = match enabled {
-        Some(true) => "ON",
-        Some(false) => "OFF",
-        None => "--",
+          Some(true) => "●",
+        Some(false) => "○",
+        None => "○",
     };
     let kind_text = match kind {
         Some(0) => "Hard",
@@ -703,7 +757,7 @@ where
 
     let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
     Text::new(
-        &format!("DISTORTION = {}", enabled_text),
+        &format!("■ DISTORTION ■{}■", enabled_text),
         Point::new(7, 16),
         text_style,
     )
@@ -923,6 +977,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
     let mut keypad_octave_shift = INITIAL_KEYPAD_OCTAVE_SHIFT;
     let mut cutoff = 64;
     let mut voice_parameters = VoiceParameters::default();
+    let mut mix_parameters = MixParameters::default();
     let mut filter_parameters = FilterParameters::default();
     let mut envelope_values = INITIAL_ENVELOPE_VALUES;
     let mut envelope_edit_mode = false;
@@ -962,6 +1017,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                     keypad_octave_shift,
                     cutoff,
                     voice_parameters,
+                    mix_parameters,
                     filter_parameters,
                     waveform_names.as_deref(),
                     &envelope_values,
@@ -996,6 +1052,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                 keypad_octave_shift,
                 cutoff,
                 voice_parameters,
+                mix_parameters,
                 filter_parameters,
                 waveform_names.as_deref(),
                 &envelope_values,
@@ -1107,6 +1164,9 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                             about_selected |= gui_menu_selected_index == ABOUT_MENU_OPTION_INDEX;
                             match gui_menu_selected_index {
                                 0 => display_setting = Some(DisplaySetting::Voices),
+                                MIX_MENU_OPTION_INDEX => {
+                                    display_setting = Some(DisplaySetting::Mix)
+                                }
                                 FILTER_MENU_OPTION_INDEX => {
                                     display_setting = Some(DisplaySetting::Filter)
                                 }
@@ -1175,6 +1235,11 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         _ => esp_println::println!("unknown voice parameter index {}", event.id),
                     }
                 }
+                MIX_CHANGED_EVENT_IDENTIFIER => match event.id {
+                    1 => mix_parameters.main_gain = Some(event.value.min(100) as u8),
+                    3 => mix_parameters.pan = Some((event.value as i16 as i8).clamp(-100, 100)),
+                    _ => esp_println::println!("unknown mix parameter index {}", event.id),
+                },
                 WAVEFORM_CHANGED_EVENT_IDENTIFIER => {
                     if let Some(samples) =
                         read_waveform_samples(&mut filesystem, event.id, &mut waveform_bytes)
@@ -1218,7 +1283,9 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                 }
                 VOLUME_CHANGED_EVENT_IDENTIFIER => {
                     volume = event.value.min(127) as u8;
-                    if !is_patch_screen(display_setting.as_ref()) {
+                    if !matches!(display_setting, Some(DisplaySetting::Mix))
+                        && !is_patch_screen(display_setting.as_ref())
+                    {
                         display_setting = Some(DisplaySetting::Controls);
                     }
                 }

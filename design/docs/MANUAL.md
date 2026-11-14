@@ -40,18 +40,22 @@ Select VOICES 1 through 8 in the main menu (`M`) to display these values on the 
 
 ### Mix
 
-```text
-               │ HEADPHONE       │ MAIN MIX            │ E2: INPUT MIX   │ E3: MAIN GAIN
-               │                 │     ╭────────────╮      │                 │
-│              │                 │     │    MIX     │      │                 │           │
-│             ╭┻╮               ╭┻╮    │            │     ╭┻╮               ╭┻╮          │
-│             │◉│               │◉│    │            │     │◉│               │◉│          │
-│             ╰─╯               ╰─╯    ╰────────────╯     ╰─╯               ╰─╯          │
-│            ╭─0─╮ ╭─1─╮ ╭───╮ ╭───╮ ╭───╮ ╭───╮ ╭───╮ ╭───╮ ╭───╮ ╭───╮ ╭───╮          │
-│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│          │
-│            ╰─┳─╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯          │
-               │ K0: INPUT MIX ON/OFF │ K1: MIC/LINE-IN
+On the **SOUND MIX** screen, encoder 1 adjusts headphone volume, encoder 2 adjusts main gain, and encoder 4 adjusts panning. 
+
+```ruby
+               │ HEADPHONE       │ MAIN GAIN             │ X               │ PANNING
+               │                 │     ╭────────────╮    │                 │
+│              │                 │     │    MIX     │    │                 │                 │
+│             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
+│             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
+│             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
+│            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
+│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
+│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
+               │ X               │ X
 ```
+
+
 
 ## Effects
 
