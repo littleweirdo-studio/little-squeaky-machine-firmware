@@ -418,6 +418,7 @@ pub async fn mapping_task() {
             );
         };
         match event.event_identifier {
+            // Hardware menu button: toggles the GUI menu or confirms a highlighted patch.
             keyboard_input::GPIO0_MENU_BUTTON_PRESSED => {
                 if patch_selection_mode {
                     NAVIGATION_SIGNAL
@@ -494,6 +495,7 @@ pub async fn mapping_task() {
                         .await;
                 }
             }
+            // GUI selection: activates the highlighted menu option or commits a patch choice.
             GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER => {
                 if patch_selection_mode {
                     if event.id as usize >= patch_count {
@@ -710,6 +712,7 @@ pub async fn mapping_task() {
                     }
                 }
             }
+            // Touch press: selects a chord shape and notifies the OLED.
             TOUCH_BUTTON_EVENT_DOWN
                 if (event.id as usize) < CHORD_INTERVALS.len() => {
                     selected_chord = Some(event.id as usize);
@@ -721,6 +724,7 @@ pub async fn mapping_task() {
                         })
                         .await;
                 }
+            // Touch release: clears the selected chord and resets the OLED chord display.
             TOUCH_BUTTON_EVENT_UP
                 if selected_chord == Some(event.id as usize) => {
                     selected_chord = None;
@@ -874,6 +878,7 @@ pub async fn mapping_task() {
                             sender.publish(message).await;
                         }
             */
+            // Encoder rotation: routes knob turns to menu navigation or the active parameter.
             encoder::ENCODER_EVENT_ROTATION => {
                 NAVIGATION_SIGNAL
                     .send(Event {
@@ -1207,6 +1212,7 @@ pub async fn mapping_task() {
                     }
                 }
             }
+            // Key press: handles octave shifts, mode/effect toggles, and note-on or sequencer actions.
             keyboard_input::KEYPAD_EVENT_DOWN => {
                 if matches!(
                     event.id,
@@ -1911,6 +1917,7 @@ pub async fn mapping_task() {
                 }
             }
 
+            // Key release: sends note-off and clears the corresponding key/effect LED.
             keyboard_input::KEYPAD_EVENT_UP => {
                 if REMAP_MIDI[event.id as usize] == 99
                     && !menu_action_key_is_active(
@@ -2026,6 +2033,7 @@ pub async fn mapping_task() {
                     }
                 }
             }
+            // Ignore event kinds that are not handled by this mapping task.
             _e => {
                 /*
                 NAVIGATION_SIGNAL

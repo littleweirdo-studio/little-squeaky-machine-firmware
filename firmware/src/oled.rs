@@ -20,6 +20,13 @@ use esp_backtrace as _;
 use esp_hal::peripherals::Peripherals;
 // use esp_println::println;
 use esp_storage::FlashStorage;
+use little_weirdo::{
+    effects::{
+        filter::{FilterSlope, KindOfFilter},
+        overdrive::KindOfOverdrive,
+    },
+    synth::{noise::NoiseKind, patch::Patch},
+};
 use little_weirdo_filesystem::WeirdoFileSystem;
 use little_weirdo_gui::about::About;
 use little_weirdo_gui::{
@@ -132,27 +139,8 @@ fn draw_screen<D>(
     display: &mut D,
     welcome_visible: bool,
     gui_menu: Option<&Menu>,
-    display_setting: &Option<DisplaySetting>,
-    volume: u8,
-    keypad_octave_shift: i8,
-    cutoff: u8,
-    voice_parameters: VoiceParameters,
-    mix_parameters: MixParameters,
-    filter_parameters: FilterParameters,
+    state: &DisplayState,
     waveform_names: Option<&[String]>,
-    envelope_values: &[u8; 4],
-    overdrive_enabled: Option<bool>,
-    overdrive_kind: Option<u8>,
-    overdrive_threshold: Option<u16>,
-    delay_enabled: Option<bool>,
-    delay_time_ms: Option<u16>,
-    delay_mix_percentage: Option<u8>,
-    delay_feedback_percentage: Option<u8>,
-    fm_carrier_waveform: Option<u8>,
-    fm_modulator_waveform: Option<u8>,
-    fm_ratio: Option<u8>,
-    fm_depth_hz: Option<u16>,
-    voice_waveform_samples: Option<&[i16; WAVEFORM_SAMPLE_COUNT]>,
 ) where
     D: DrawTarget<Color = BinaryColor>,
 {
@@ -166,7 +154,7 @@ fn draw_screen<D>(
         return;
     }
 
-    match display_setting {
+    match &state.setting {
         Some(DisplaySetting::Waveform { name, samples }) => {
             // let _ = EncoderDisplay::new(1, "Waveform", None, Point::new(7, 15)).draw(display);
             let text_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
@@ -175,27 +163,26 @@ fn draw_screen<D>(
             let _ = draw_screen_border(display);
         }
         Some(DisplaySetting::Controls) => {
-            let _ = draw_controls(display, volume, keypad_octave_shift, cutoff);
+            let _ = draw_controls(
+                display,
+                state.volume,
+                state.keypad_octave_shift,
+                state.cutoff,
+            );
         }
         Some(DisplaySetting::Voices) => {
             let _ = draw_voice_parameters(
                 display,
-                voice_parameters,
+                state.voice_parameters,
                 waveform_names,
-                voice_waveform_samples,
+                state.voice_waveform_samples.as_ref(),
             );
         }
         Some(DisplaySetting::Mix) => {
-            let _ = draw_mix(display, volume, mix_parameters);
+            let _ = draw_mix(display, state.volume, state.mix_parameters);
         }
         Some(DisplaySetting::About(about)) => {
             let _ = about.draw(display);
-        }
-        Some(DisplaySetting::Chord(name)) => {
-            let text_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
-            let _ = Text::new("CHORD", Point::new(48, 22), text_style).draw(display);
-            let _ = Text::new(name, Point::new(48, 40), text_style).draw(display);
-            let _ = draw_screen_border(display);
         }
         Some(DisplaySetting::Patch {
             name,
@@ -220,26 +207,26 @@ fn draw_screen<D>(
             let _ = draw_screen_border(display);
         }
         Some(DisplaySetting::Envelope) => {
-            let _ = draw_envelope(display, envelope_values);
+            let _ = draw_envelope(display, &state.envelope_values);
         }
         Some(DisplaySetting::Overdrive) => {
             let _ = draw_overdrive(
                 display,
-                overdrive_enabled,
-                overdrive_kind,
-                overdrive_threshold,
+                state.overdrive_enabled,
+                state.overdrive_kind,
+                state.overdrive_threshold,
             );
         }
         Some(DisplaySetting::Filter) => {
-            let _ = draw_filter(display, filter_parameters);
+            let _ = draw_filter(display, state.filter_parameters);
         }
         Some(DisplaySetting::Delay) => {
             let _ = draw_delay(
                 display,
-                delay_enabled,
-                delay_time_ms,
-                delay_mix_percentage,
-                delay_feedback_percentage,
+                state.delay_enabled,
+                state.delay_time_ms,
+                state.delay_mix_percentage,
+                state.delay_feedback_percentage,
             );
         }
         Some(DisplaySetting::LedShow {
@@ -256,16 +243,20 @@ fn draw_screen<D>(
             let _ = draw_midi(display, *usb_enabled, *uart_enabled);
         }
         Some(DisplaySetting::Fm) => {
-            let carrier_waveform_text = fm_carrier_waveform
+            let carrier_waveform_text = state
+                .fm_carrier_waveform
                 .map(|value| format!("{}", value))
                 .unwrap_or_else(|| "--".to_string());
-            let modulator_waveform_text = fm_modulator_waveform
+            let modulator_waveform_text = state
+                .fm_modulator_waveform
                 .map(|value| format!("{}", value))
                 .unwrap_or_else(|| "--".to_string());
-            let ratio_text = fm_ratio
+            let ratio_text = state
+                .fm_ratio
                 .map(|value| format!("{}x", value.max(1)))
                 .unwrap_or_else(|| "--".to_string());
-            let depth_text = fm_depth_hz
+            let depth_text = state
+                .fm_depth_hz
                 .map(|value| format!("{}", value))
                 .unwrap_or_else(|| "--".to_string());
             let text_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
@@ -291,12 +282,17 @@ fn draw_screen<D>(
             let _ = draw_screen_border(display);
         }
         None => {
-            let _ = draw_controls(display, volume, keypad_octave_shift, cutoff);
+            let _ = draw_controls(
+                display,
+                state.volume,
+                state.keypad_octave_shift,
+                state.cutoff,
+            );
         }
     }
 }
 
-fn read_patch_name(filesystem: &mut WeirdoFileSystem<FlashStorage>, index: u8) -> Option<String> {
+fn read_patch(filesystem: &mut WeirdoFileSystem<FlashStorage>, index: u8) -> Option<Patch> {
     let key = 100 + index as u32;
     let size = match filesystem.size_of_key_value(key) {
         Ok(size) if size > 0 => size as usize,
@@ -317,13 +313,17 @@ fn read_patch_name(filesystem: &mut WeirdoFileSystem<FlashStorage>, index: u8) -
             return None;
         }
     };
-    match postcard::from_bytes::<little_weirdo::synth::patch::Patch>(&buffer[..bytes_read]) {
-        Ok(patch) => Some(patch.name),
+    match postcard::from_bytes::<Patch>(&buffer[..bytes_read]) {
+        Ok(patch) => Some(patch),
         Err(error) => {
             esp_println::println!("failed to decode patch {}: {:?}", index, error);
             None
         }
     }
+}
+
+fn read_patch_name(filesystem: &mut WeirdoFileSystem<FlashStorage>, index: u8) -> Option<String> {
+    read_patch(filesystem, index).map(|patch| patch.name)
 }
 
 fn read_waveform_samples(
@@ -373,18 +373,11 @@ where
 {
     let bounds = Rectangle::new(Point::new(24, 21), Size::new(80, 24));
     bounds.draw_styled(&PrimitiveStyle::with_fill(BinaryColor::Off), display)?;
-    bounds.draw_styled(
-        &PrimitiveStyle::with_stroke(BinaryColor::On, 1),
-        display,
-    )?;
+    bounds.draw_styled(&PrimitiveStyle::with_stroke(BinaryColor::On, 1), display)?;
     let text_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
-    Text::new(
-        &octave_range(octave_shift),
-        Point::new(34, 37),
-        text_style,
-    )
-    .draw(display)
-    .map(|_| ())
+    Text::new(&octave_range(octave_shift), Point::new(34, 37), text_style)
+        .draw(display)
+        .map(|_| ())
 }
 
 enum DisplaySetting {
@@ -396,7 +389,6 @@ enum DisplaySetting {
     Voices,
     Mix,
     About(About),
-    Chord(&'static str),
     Patch {
         name: String,
         index: u8,
@@ -459,6 +451,242 @@ struct FilterParameters {
     slope: Option<u8>,
 }
 
+#[derive(Default)]
+struct MenuState {
+    gui_open: bool,
+    gui_selected_index: usize,
+    patch_active: bool,
+    patch_selected_index: usize,
+}
+
+struct DisplayState {
+    setting: Option<DisplaySetting>,
+    volume: u8,
+    keypad_octave_shift: i8,
+    cutoff: u8,
+    voice_parameters: VoiceParameters,
+    mix_parameters: MixParameters,
+    filter_parameters: FilterParameters,
+    envelope_values: [u8; 4],
+    envelope_edit_mode: bool,
+    filter_active: bool,
+    overdrive_active: bool,
+    overdrive_enabled: Option<bool>,
+    overdrive_kind: Option<u8>,
+    overdrive_threshold: Option<u16>,
+    delay_edit_mode: bool,
+    delay_enabled: Option<bool>,
+    delay_time_ms: Option<u16>,
+    delay_mix_percentage: Option<u8>,
+    delay_feedback_percentage: Option<u8>,
+    fm_edit_mode: bool,
+    fm_carrier_waveform: Option<u8>,
+    fm_modulator_waveform: Option<u8>,
+    fm_ratio: Option<u8>,
+    fm_depth_hz: Option<u16>,
+    voice_waveform_samples: Option<[i16; WAVEFORM_SAMPLE_COUNT]>,
+    patch: Option<Patch>,
+}
+
+impl DisplayState {
+    fn new() -> Self {
+        Self {
+            setting: None,
+            volume: INITIAL_VOLUME,
+            keypad_octave_shift: INITIAL_KEYPAD_OCTAVE_SHIFT,
+            cutoff: 64,
+            voice_parameters: VoiceParameters::default(),
+            mix_parameters: MixParameters::default(),
+            filter_parameters: FilterParameters::default(),
+            envelope_values: INITIAL_ENVELOPE_VALUES,
+            envelope_edit_mode: false,
+            filter_active: false,
+            overdrive_active: false,
+            overdrive_enabled: None,
+            overdrive_kind: None,
+            overdrive_threshold: None,
+            delay_edit_mode: false,
+            delay_enabled: None,
+            delay_time_ms: None,
+            delay_mix_percentage: None,
+            delay_feedback_percentage: None,
+            fm_edit_mode: false,
+            fm_carrier_waveform: None,
+            fm_modulator_waveform: None,
+            fm_ratio: None,
+            fm_depth_hz: None,
+            voice_waveform_samples: None,
+            patch: None,
+        }
+    }
+
+    fn load_patch(&mut self, patch: Patch) {
+        let voice = patch.voices[0];
+        self.voice_parameters.waveform = Some(voice.soundbank_index);
+        self.voice_parameters.glide_time = Some(if voice.glide { voice.glide_rate } else { 0 });
+        self.voice_parameters.noise = Some(match voice.noise {
+            NoiseKind::None => 0,
+            NoiseKind::White => 1,
+            NoiseKind::Pink => 2,
+            NoiseKind::Brown => 3,
+        });
+        self.voice_parameters.gain = Some(patch.mixer_config.gain_voices[0]);
+        self.mix_parameters.main_gain = Some(patch.mixer_config.gain_main);
+        self.mix_parameters.pan = Some(patch.mixer_config.balance);
+
+        let filter = patch.filter_config;
+        self.filter_parameters = FilterParameters {
+            enabled: Some(filter.enabled),
+            cutoff: Some(filter.cutoff_frequency),
+            resonance: Some(filter.resonance),
+            kind: Some(match filter.kind_of_filter {
+                KindOfFilter::Low => 0,
+                KindOfFilter::High => 1,
+                KindOfFilter::Band => 2,
+                KindOfFilter::Notch => 3,
+            }),
+            slope: Some(match filter.slope {
+                FilterSlope::Db12 => 0,
+                FilterSlope::Db24 => 1,
+            }),
+        };
+        self.cutoff = (filter.cutoff_frequency as u32 * 127 / u16::MAX as u32) as u8;
+
+        let envelope = patch.envelops[0];
+        self.envelope_values = [
+            envelope_control_value(envelope.attack_time),
+            envelope_control_value(envelope.decay_time),
+            envelope.sustain_level.clamp(0, 100) as u8,
+            envelope_control_value(envelope.release_time),
+        ];
+
+        self.overdrive_enabled = Some(patch.overdrive_config.enabled);
+        self.overdrive_kind = Some(match patch.overdrive_config.kind {
+            KindOfOverdrive::Hard => 0,
+            KindOfOverdrive::Soft => 1,
+            KindOfOverdrive::Softer => 2,
+        });
+        self.overdrive_threshold = Some(patch.overdrive_config.threshold);
+        self.delay_enabled = Some(patch.delay_config.enabled);
+        self.delay_time_ms = Some(patch.delay_config.delay_time);
+        self.delay_mix_percentage = Some(patch.delay_config.mix_percentage);
+        self.delay_feedback_percentage = Some(patch.delay_config.feedback_percentage);
+        self.fm_carrier_waveform = Some(patch.fm_config.carrier_waveform);
+        self.fm_modulator_waveform = Some(patch.fm_config.modulator_waveform);
+        self.fm_ratio = Some(patch.fm_config.modulator_ratio);
+        self.fm_depth_hz = Some(patch.fm_config.modulation_depth_hz);
+        self.patch = Some(patch);
+    }
+
+    fn apply_event_to_patch(&mut self, event: &Event) {
+        let Some(patch) = self.patch.as_mut() else {
+            return;
+        };
+        let value = event.value;
+
+        match event.event_identifier {
+            VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER => match event.id {
+                0 => {
+                    for voice in &mut patch.voices {
+                        voice.soundbank_index = value.min(u8::MAX as u16) as u8;
+                    }
+                }
+                1 => {
+                    for voice in &mut patch.voices {
+                        voice.glide_rate = value.min(u8::MAX as u16) as u8;
+                        voice.glide = value != 0;
+                    }
+                }
+                2 => {
+                    let noise = match value.min(3) {
+                        1 => NoiseKind::White,
+                        2 => NoiseKind::Pink,
+                        3 => NoiseKind::Brown,
+                        _ => NoiseKind::None,
+                    };
+                    for voice in &mut patch.voices {
+                        voice.noise = noise;
+                    }
+                }
+                3 => {
+                    patch.mixer_config.gain_voices.fill(value.min(100) as u8);
+                }
+                _ => {}
+            },
+            MIX_CHANGED_EVENT_IDENTIFIER => match event.id {
+                1 => patch.mixer_config.gain_main = value.min(100) as u8,
+                3 => patch.mixer_config.balance = (value as i16 as i8).clamp(-100, 100),
+                _ => {}
+            },
+            ENVELOPE_CHANGED_EVENT_IDENTIFIER if event.id < 4 => {
+                for envelope in &mut patch.envelops {
+                    match event.id {
+                        0 => envelope.attack_time = envelope_time_ms(value.min(127) as u8),
+                        1 => envelope.decay_time = envelope_time_ms(value.min(127) as u8),
+                        2 => envelope.sustain_level = value.min(100) as i16,
+                        3 => envelope.release_time = envelope_time_ms(value.min(127) as u8),
+                        _ => {}
+                    }
+                }
+            }
+            FILTER_CHANGED_EVENT_IDENTIFIER => match event.id {
+                0 => patch.filter_config.enabled = value != 0,
+                1 => patch.filter_config.cutoff_frequency = value,
+                2 => patch.filter_config.resonance = value,
+                3 => {
+                    patch.filter_config.kind_of_filter = match value.min(3) {
+                        1 => KindOfFilter::High,
+                        2 => KindOfFilter::Band,
+                        3 => KindOfFilter::Notch,
+                        _ => KindOfFilter::Low,
+                    };
+                }
+                4 => {
+                    patch.filter_config.slope = if value == 0 {
+                        FilterSlope::Db12
+                    } else {
+                        FilterSlope::Db24
+                    };
+                }
+                _ => {}
+            },
+            OVERDRIVE_CHANGED_EVENT_IDENTIFIER => match event.id {
+                0 => patch.overdrive_config.enabled = value != 0,
+                1 => {
+                    patch.overdrive_config.kind = match value.min(2) {
+                        1 => KindOfOverdrive::Soft,
+                        2 => KindOfOverdrive::Softer,
+                        _ => KindOfOverdrive::Hard,
+                    };
+                }
+                2 => patch.overdrive_config.threshold = value,
+                _ => {}
+            },
+            DELAY_CHANGED_EVENT_IDENTIFIER => match event.id {
+                0 => patch.delay_config.enabled = value != 0,
+                1 => patch.delay_config.delay_time = value,
+                2 => patch.delay_config.mix_percentage = value.min(100) as u8,
+                3 => patch.delay_config.feedback_percentage = value.min(100) as u8,
+                _ => {}
+            },
+            FM_CHANGED_EVENT_IDENTIFIER => match event.id {
+                0 => patch.fm_config.carrier_waveform = value.min(u8::MAX as u16) as u8,
+                1 => patch.fm_config.modulator_waveform = value.min(u8::MAX as u16) as u8,
+                2 => patch.fm_config.modulator_ratio = value.min(u8::MAX as u16) as u8,
+                3 => patch.fm_config.modulation_depth_hz = value,
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+}
+
+fn envelope_control_value(time_ms: u16) -> u8 {
+    (0..=127)
+        .min_by_key(|value| envelope_time_ms(*value).abs_diff(time_ms))
+        .unwrap_or(0)
+}
+
 fn display_screen_kind(setting: Option<&DisplaySetting>) -> DisplayScreenKind {
     match setting {
         Some(DisplaySetting::Waveform { .. }) => DisplayScreenKind::Waveform,
@@ -480,6 +708,31 @@ fn display_screen_kind(setting: Option<&DisplaySetting>) -> DisplayScreenKind {
 
 fn is_patch_screen(setting: Option<&DisplaySetting>) -> bool {
     matches!(setting, Some(DisplaySetting::Patch { .. }))
+}
+
+fn percentage_bar(value: u8) -> String {
+    let fill_steps = (value.min(100) as usize * 40 + 50) / 100;
+    let fill_levels = [' ', '⢀', '⣀', '⣄', '⣤', '⣴', '⣶', '⣾', '⣿'];
+    let mut bar = String::new();
+    for character_index in 0..5 {
+        let character_fill = fill_steps.saturating_sub(character_index * 8).min(8);
+        bar.push(fill_levels[character_fill]);
+    }
+    bar
+}
+
+fn pan_bar(value: i8) -> String {
+    let bar = percentage_bar(value.clamp(-100, 100).unsigned_abs());
+    if value < 0 {
+        format!("{}│     ", bar.chars().rev().collect::<String>())
+    } else {
+        format!("     │{bar}")
+    }
+}
+
+fn u16_progress_bar(value: u16) -> String {
+    let percentage = (value as u32 * 100 + u16::MAX as u32 / 2) / u16::MAX as u32;
+    percentage_bar(percentage as u8)
 }
 
 fn draw_controls<D>(
@@ -554,31 +807,6 @@ where
     draw_screen_border(display)
 }
 
-fn percentage_bar(value: u8) -> String {
-    let fill_steps = (value.min(100) as usize * 40 + 50) / 100;
-    let fill_levels = [' ', '⢀', '⣀', '⣄', '⣤', '⣴', '⣶', '⣾', '⣿'];
-    let mut bar = String::new();
-    for character_index in 0..5 {
-        let character_fill = fill_steps.saturating_sub(character_index * 8).min(8);
-        bar.push(fill_levels[character_fill]);
-    }
-    bar
-}
-
-fn pan_bar(value: i8) -> String {
-    let bar = percentage_bar(value.clamp(-100, 100).unsigned_abs());
-    if value < 0 {
-        format!("{}│     ", bar.chars().rev().collect::<String>())
-    } else {
-        format!("     │{bar}")
-    }
-}
-
-fn u16_progress_bar(value: u16) -> String {
-    let percentage = (value as u32 * 100 + u16::MAX as u32 / 2) / u16::MAX as u32;
-    percentage_bar(percentage as u8)
-}
-
 fn draw_led_show<D>(
     display: &mut D,
     brightness: u8,
@@ -620,8 +848,6 @@ fn draw_midi<D>(display: &mut D, usb_enabled: bool, uart_enabled: bool) -> Resul
 where
     D: DrawTarget<Color = BinaryColor>,
 {
-
-
     let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
     Text::new("■ MIDI ■", Point::new(7, 16), text_style).draw(display)?;
     Text::new(
@@ -772,8 +998,13 @@ where
     .draw_styled(&line_style, display)?;
 
     Text::new("■ ADSR ■ ⠁⠃⠇⡇ ■", Point::new(7, 12), text_style).draw(display)?;
-    EncoderDisplay::new(1, "Attack", Some(&format_time(attack_ms)), Point::new(7, 49))
-        .draw(display)?;
+    EncoderDisplay::new(
+        1,
+        "Attack",
+        Some(&format_time(attack_ms)),
+        Point::new(7, 49),
+    )
+    .draw(display)?;
     EncoderDisplay::new(2, "Decay", Some(&format_time(decay_ms)), Point::new(70, 49))
         .draw(display)?;
     EncoderDisplay::new(
@@ -803,7 +1034,7 @@ where
     D: DrawTarget<Color = BinaryColor>,
 {
     let enabled_text = match enabled {
-          Some(true) => "●",
+        Some(true) => "●",
         Some(false) => "○",
         None => "○",
     };
@@ -837,7 +1068,7 @@ where
     D: DrawTarget<Color = BinaryColor>,
 {
     let enabled_text = match parameters.enabled {
-         Some(true) => "●",
+        Some(true) => "●",
         Some(false) => "○",
         None => "○",
     };
@@ -1028,36 +1259,12 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
     let mut welcome_visible = true;
     let welcome_deadline = Instant::now() + WELCOME_SCREEN_DURATION;
     let mut gui_menu = create_gui_menu();
-    let mut gui_menu_open = true;
-    let mut gui_menu_selected_index = 0;
-    let mut patch_menu_active = false;
-    let mut patch_menu_selected_index = 0;
-    let mut display_setting = None;
-    let mut volume = INITIAL_VOLUME;
-    let mut keypad_octave_shift = INITIAL_KEYPAD_OCTAVE_SHIFT;
-    let mut cutoff = 64;
-    let mut voice_parameters = VoiceParameters::default();
-    let mut mix_parameters = MixParameters::default();
-    let mut filter_parameters = FilterParameters::default();
-    let mut envelope_values = INITIAL_ENVELOPE_VALUES;
-    let mut envelope_edit_mode = false;
-    let mut filter_active = false;
-    let mut overdrive_active = false;
-    let mut overdrive_enabled = None;
-    let mut overdrive_kind = None;
-    let mut overdrive_threshold = None;
-    let mut delay_edit_mode = false;
-    let mut fm_edit_mode = false;
-    let mut delay_enabled = None;
-    let mut delay_time_ms = None;
-    let mut delay_mix_percentage = None;
-    let mut delay_feedback_percentage = None;
-    let mut fm_carrier_waveform = None;
-    let mut fm_modulator_waveform = None;
-    let mut fm_ratio = None;
-    let mut fm_depth_hz = None;
+    let mut menu_state = MenuState {
+        gui_open: true,
+        ..MenuState::default()
+    };
+    let mut state = DisplayState::new();
     let mut waveform_bytes = [0u8; WAVEFORM_BYTE_COUNT];
-    let mut voice_waveform_samples = None;
     let mut octave_overlay_deadline = None;
     let mut screen_transition = false;
     loop {
@@ -1071,35 +1278,16 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                 draw_screen(
                     &mut offset_display,
                     welcome_visible,
-                    if patch_menu_active {
+                    if menu_state.patch_active {
                         Some(&patch_menu)
                     } else {
-                        gui_menu_open.then_some(&gui_menu)
+                        menu_state.gui_open.then_some(&gui_menu)
                     },
-                    &display_setting,
-                    volume,
-                    keypad_octave_shift,
-                    cutoff,
-                    voice_parameters,
-                    mix_parameters,
-                    filter_parameters,
+                    &state,
                     waveform_names.as_deref(),
-                    &envelope_values,
-                    overdrive_enabled,
-                    overdrive_kind,
-                    overdrive_threshold,
-                    delay_enabled,
-                    delay_time_ms,
-                    delay_mix_percentage,
-                    delay_feedback_percentage,
-                    fm_carrier_waveform,
-                    fm_modulator_waveform,
-                    fm_ratio,
-                    fm_depth_hz,
-                    voice_waveform_samples.as_ref(),
                 );
                 if octave_overlay_deadline.is_some() {
-                    let _ = draw_octave_overlay(&mut offset_display, keypad_octave_shift);
+                    let _ = draw_octave_overlay(&mut offset_display, state.keypad_octave_shift);
                 }
                 let _ = display.flush().await;
                 Timer::after(SCREEN_TRANSITION_FRAME_DURATION).await;
@@ -1109,35 +1297,16 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
             draw_screen(
                 &mut display,
                 welcome_visible,
-                if patch_menu_active {
+                if menu_state.patch_active {
                     Some(&patch_menu)
                 } else {
-                    gui_menu_open.then_some(&gui_menu)
+                    menu_state.gui_open.then_some(&gui_menu)
                 },
-                &display_setting,
-                volume,
-                keypad_octave_shift,
-                cutoff,
-                voice_parameters,
-                mix_parameters,
-                filter_parameters,
+                &state,
                 waveform_names.as_deref(),
-                &envelope_values,
-                overdrive_enabled,
-                overdrive_kind,
-                overdrive_threshold,
-                delay_enabled,
-                delay_time_ms,
-                delay_mix_percentage,
-                delay_feedback_percentage,
-                fm_carrier_waveform,
-                fm_modulator_waveform,
-                fm_ratio,
-                fm_depth_hz,
-                voice_waveform_samples.as_ref(),
             );
             if octave_overlay_deadline.is_some() {
-                let _ = draw_octave_overlay(&mut display, keypad_octave_shift);
+                let _ = draw_octave_overlay(&mut display, state.keypad_octave_shift);
             }
             let _ = display.flush().await;
         }
@@ -1146,12 +1315,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
             let wait_deadline = octave_overlay_deadline
                 .map(|overlay_deadline| overlay_deadline.min(welcome_deadline))
                 .unwrap_or(welcome_deadline);
-            match select(
-                NAVIGATION_SIGNAL.receive(),
-                Timer::at(wait_deadline),
-            )
-            .await
-            {
+            match select(NAVIGATION_SIGNAL.receive(), Timer::at(wait_deadline)).await {
                 Either::First(event) => events[0] = Some(event),
                 Either::Second(()) => {
                     let now = Instant::now();
@@ -1166,12 +1330,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                 }
             }
         } else if let Some(overlay_deadline) = octave_overlay_deadline {
-            match select(
-                NAVIGATION_SIGNAL.receive(),
-                Timer::at(overlay_deadline),
-            )
-            .await
-            {
+            match select(NAVIGATION_SIGNAL.receive(), Timer::at(overlay_deadline)).await {
                 Either::First(event) => events[0] = Some(event),
                 Either::Second(()) => {
                     octave_overlay_deadline = None;
@@ -1193,60 +1352,65 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
         }
 
         let was_welcome_visible = welcome_visible;
-        let previous_screen = display_screen_kind(display_setting.as_ref());
-        let previous_gui_menu_open = gui_menu_open;
-        let previous_patch_menu_active = patch_menu_active;
+        let previous_screen = display_screen_kind(state.setting.as_ref());
+        let previous_gui_menu_open = menu_state.gui_open;
+        let previous_patch_menu_active = menu_state.patch_active;
         let mut about_selected = false;
         for event in events[..event_count].iter().flatten() {
+            // Any encoder activity dismisses the welcome screen without changing the display mode.
             if event.event_identifier == ENCODER_USED_EVENT_IDENTIFIER {
                 welcome_visible = false;
                 continue;
             }
             match event.event_identifier {
+                // Menu button opens/closes the main menu, or confirms a highlighted patch.
                 GUI_MENU_BUTTON_EVENT_IDENTIFIER => {
-                    if patch_menu_active {
+                    if menu_state.patch_active {
                         patch_menu.select();
                     } else {
-                        gui_menu_open = event.value != 0;
-                        if gui_menu_open {
+                        menu_state.gui_open = event.value != 0;
+                        if menu_state.gui_open {
                             welcome_visible = false;
                         } else {
                             gui_menu.select();
-                            about_selected = gui_menu_selected_index == ABOUT_MENU_OPTION_INDEX;
+                            about_selected =
+                                menu_state.gui_selected_index == ABOUT_MENU_OPTION_INDEX;
                         }
                     }
                 }
+                // Rotation moves the selection in whichever menu is currently active.
                 GUI_MENU_ROTATION_EVENT_IDENTIFIER => {
-                    if patch_menu_active {
+                    if menu_state.patch_active {
                         if patch_menu_count > 0 {
-                            patch_menu_selected_index = if event.value == 1 {
-                                if patch_menu_selected_index == 0 {
+                            menu_state.patch_selected_index = if event.value == 1 {
+                                if menu_state.patch_selected_index == 0 {
                                     patch_menu_count - 1
                                 } else {
-                                    patch_menu_selected_index - 1
+                                    menu_state.patch_selected_index - 1
                                 }
                             } else {
-                                (patch_menu_selected_index + 1) % patch_menu_count
+                                (menu_state.patch_selected_index + 1) % patch_menu_count
                             };
-                            let _ = patch_menu.set_selected_index(patch_menu_selected_index);
+                            let _ = patch_menu.set_selected_index(menu_state.patch_selected_index);
                         }
-                    } else if gui_menu_open {
+                    } else if menu_state.gui_open {
                         if event.value == 1 {
                             gui_menu.prev();
-                            gui_menu_selected_index = if gui_menu_selected_index == 0 {
+                            menu_state.gui_selected_index = if menu_state.gui_selected_index == 0 {
                                 GUI_MENU_OPTIONS.len() - 1
                             } else {
-                                gui_menu_selected_index - 1
+                                menu_state.gui_selected_index - 1
                             };
                         } else {
                             gui_menu.next();
-                            gui_menu_selected_index =
-                                (gui_menu_selected_index + 1) % GUI_MENU_OPTIONS.len();
+                            menu_state.gui_selected_index =
+                                (menu_state.gui_selected_index + 1) % GUI_MENU_OPTIONS.len();
                         }
                     }
                 }
+                // A main-menu selection changes screens or enters the patch browser.
                 GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER => {
-                    if patch_menu_active {
+                    if menu_state.patch_active {
                         esp_println::println!("unexpected patch menu selection event {}", event.id);
                     } else {
                         if event.id as usize >= GUI_MENU_OPTIONS.len()
@@ -1257,28 +1421,27 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                                 event.id
                             );
                         } else {
-                            gui_menu_selected_index = event.id as usize;
-                            about_selected |= gui_menu_selected_index == ABOUT_MENU_OPTION_INDEX;
-                            match gui_menu_selected_index {
-                                0 => display_setting = Some(DisplaySetting::Voices),
-                                MIX_MENU_OPTION_INDEX => {
-                                    display_setting = Some(DisplaySetting::Mix)
-                                }
+                            menu_state.gui_selected_index = event.id as usize;
+                            about_selected |=
+                                menu_state.gui_selected_index == ABOUT_MENU_OPTION_INDEX;
+                            match menu_state.gui_selected_index {
+                                0 => state.setting = Some(DisplaySetting::Voices),
+                                MIX_MENU_OPTION_INDEX => state.setting = Some(DisplaySetting::Mix),
                                 FILTER_MENU_OPTION_INDEX => {
-                                    display_setting = Some(DisplaySetting::Filter)
+                                    state.setting = Some(DisplaySetting::Filter)
                                 }
                                 ENVELOPE_MENU_OPTION_INDEX => {
-                                    display_setting = Some(DisplaySetting::Envelope)
+                                    state.setting = Some(DisplaySetting::Envelope)
                                 }
                                 LED_SHOW_MENU_OPTION_INDEX => {
-                                    display_setting = Some(DisplaySetting::LedShow {
+                                    state.setting = Some(DisplaySetting::LedShow {
                                         brightness: INITIAL_BRIGHTNESS,
                                         color_index: INITIAL_LED_COLOR_INDEX,
                                         enabled: true,
                                     })
                                 }
                                 MIDI_MENU_OPTION_INDEX => {
-                                    display_setting = Some(DisplaySetting::Midi {
+                                    state.setting = Some(DisplaySetting::Midi {
                                         usb_enabled: crate::USB_MIDI_ENABLED
                                             .load(core::sync::atomic::Ordering::Acquire),
                                         uart_enabled: crate::UART_MIDI_ENABLED
@@ -1290,33 +1453,34 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                                         esp_println::println!(
                                             "synth patch selection unavailable: no patches found"
                                         );
-                                        display_setting = Some(DisplaySetting::Controls);
+                                        state.setting = Some(DisplaySetting::Controls);
                                     } else {
-                                        patch_menu_selected_index =
+                                        menu_state.patch_selected_index =
                                             (event.value as usize).min(patch_menu_count - 1);
                                         let _ = patch_menu
-                                            .set_selected_index(patch_menu_selected_index);
-                                        patch_menu_active = true;
+                                            .set_selected_index(menu_state.patch_selected_index);
+                                        menu_state.patch_active = true;
                                     }
                                 }
                                 ABOUT_MENU_OPTION_INDEX => {}
-                                _ => display_setting = Some(DisplaySetting::Controls),
+                                _ => state.setting = Some(DisplaySetting::Controls),
                             }
                         }
                     }
                 }
+                // LED-show and MIDI events update settings displayed on their respective screens.
                 LED_SHOW_CHANGED_EVENT_IDENTIFIER => {
                     if let Some(DisplaySetting::LedShow {
                         brightness,
                         color_index,
                         enabled,
-                    }) = display_setting.as_mut()
+                    }) = state.setting.as_mut()
                     {
                         match event.id {
                             0 => *brightness = event.value.min(u8::MAX as u16) as u8,
                             1 => {
-                                *color_index = (event.value as u8)
-                                    .min(LED_COLOR_NAMES.len() as u8 - 1)
+                                *color_index =
+                                    (event.value as u8).min(LED_COLOR_NAMES.len() as u8 - 1)
                             }
                             2 => *enabled = event.value != 0,
                             _ => esp_println::println!(
@@ -1330,7 +1494,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                     if let Some(DisplaySetting::Midi {
                         usb_enabled,
                         uart_enabled,
-                    }) = display_setting.as_mut()
+                    }) = state.setting.as_mut()
                     {
                         match event.id {
                             0 => *usb_enabled = event.value != 0,
@@ -1339,41 +1503,46 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         }
                     }
                 }
+                // Voice and mix events refresh the parameter summaries shown on those screens.
                 VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER => {
                     let value = event.value.min(u8::MAX as u16) as u8;
                     match event.id {
                         0 => {
-                            voice_parameters.waveform = Some(value);
-                            voice_waveform_samples =
+                            state.voice_parameters.waveform = Some(value);
+                            state.voice_waveform_samples =
                                 read_waveform_samples(&mut filesystem, value, &mut waveform_bytes);
                         }
-                        1 => voice_parameters.glide_time = Some(value),
-                        2 => voice_parameters.noise = Some(value),
-                        3 => voice_parameters.gain = Some(value),
+                        1 => state.voice_parameters.glide_time = Some(value),
+                        2 => state.voice_parameters.noise = Some(value),
+                        3 => state.voice_parameters.gain = Some(value),
                         _ => esp_println::println!("unknown voice parameter index {}", event.id),
                     }
                 }
                 MIX_CHANGED_EVENT_IDENTIFIER => match event.id {
-                    1 => mix_parameters.main_gain = Some(event.value.min(100) as u8),
-                    3 => mix_parameters.pan = Some((event.value as i16 as i8).clamp(-100, 100)),
+                    1 => state.mix_parameters.main_gain = Some(event.value.min(100) as u8),
+                    3 => {
+                        state.mix_parameters.pan = Some((event.value as i16 as i8).clamp(-100, 100))
+                    }
                     _ => esp_println::println!("unknown mix parameter index {}", event.id),
                 },
+                // Waveform events carry samples; draw them inline on the voice screen or as a preview.
                 WAVEFORM_CHANGED_EVENT_IDENTIFIER => {
                     if let Some(samples) =
                         read_waveform_samples(&mut filesystem, event.id, &mut waveform_bytes)
                     {
-                        if matches!(display_setting, Some(DisplaySetting::Voices)) {
-                            voice_waveform_samples = Some(samples);
+                        if matches!(state.setting, Some(DisplaySetting::Voices)) {
+                            state.voice_waveform_samples = Some(samples);
                         } else {
                             let name = waveform_names
                                 .as_ref()
                                 .and_then(|names| names.get(event.id as usize))
                                 .cloned()
                                 .unwrap_or_else(|| format!("Wave {}", event.id));
-                            display_setting = Some(DisplaySetting::Waveform { name, samples });
+                            state.setting = Some(DisplaySetting::Waveform { name, samples });
                         }
                     }
                 }
+                // Patch value 1 previews while browsing; value 2 confirms and hydrates patch settings.
                 PATCH_SELECTION_EVENT_IDENTIFIER => {
                     if event.id as u16 >= sound_bank.amount_of_patches {
                         esp_println::println!(
@@ -1389,28 +1558,50 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
 
                     welcome_visible = false;
                     if event.value == 2 {
-                        patch_menu_active = false;
+                        menu_state.patch_active = false;
                     }
-                    let name = read_patch_name(&mut filesystem, event.id)
+                    let patch = if event.value == 2 {
+                        read_patch(&mut filesystem, event.id)
+                    } else {
+                        None
+                    };
+                    let name = patch
+                        .as_ref()
+                        .map(|patch| patch.name.clone())
+                        .or_else(|| {
+                            if event.value == 1 {
+                                read_patch_name(&mut filesystem, event.id)
+                            } else {
+                                None
+                            }
+                        })
                         .unwrap_or_else(|| format!("Patch {}", event.id as u16 + 1));
-                    display_setting = Some(DisplaySetting::Patch {
+                    if let Some(patch) = patch {
+                        state.load_patch(patch);
+                        state.voice_waveform_samples =
+                            state.voice_parameters.waveform.and_then(|index| {
+                                read_waveform_samples(&mut filesystem, index, &mut waveform_bytes)
+                            });
+                    }
+                    state.setting = Some(DisplaySetting::Patch {
                         name,
                         index: event.id,
                         browsing: event.value == 1,
                     });
                 }
+                // Global controls keep their own display values; chord and octave events are overlays.
                 VOLUME_CHANGED_EVENT_IDENTIFIER => {
-                    volume = event.value.min(127) as u8;
-                    if !matches!(display_setting, Some(DisplaySetting::Mix))
-                        && !is_patch_screen(display_setting.as_ref())
+                    state.volume = event.value.min(127) as u8;
+                    if !matches!(state.setting, Some(DisplaySetting::Mix))
+                        && !is_patch_screen(state.setting.as_ref())
                     {
-                        display_setting = Some(DisplaySetting::Controls);
+                        state.setting = Some(DisplaySetting::Controls);
                     }
                 }
                 CUTOFF_CHANGED_EVENT_IDENTIFIER => {
-                    cutoff = event.value.min(127) as u8;
-                    if !is_patch_screen(display_setting.as_ref()) {
-                        display_setting = Some(DisplaySetting::Controls);
+                    state.cutoff = event.value.min(127) as u8;
+                    if !is_patch_screen(state.setting.as_ref()) {
+                        state.setting = Some(DisplaySetting::Controls);
                     }
                 }
                 CHORD_CHANGED_EVENT_IDENTIFIER => {
@@ -1418,179 +1609,185 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         .get(event.id as usize)
                         .copied()
                         .unwrap_or("No chord");
-                    display_setting = Some(DisplaySetting::Chord(name));
+                    state.setting = Some(DisplaySetting::Chord(name));
                 }
                 KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER => {
-                    keypad_octave_shift = event.value as u8 as i8;
+                    state.keypad_octave_shift = event.value as u8 as i8;
                     octave_overlay_deadline = Some(Instant::now() + OCTAVE_OVERLAY_DURATION);
                 }
+                // Envelope mode toggles the screen; IDs 0-3 update attack, decay, sustain, release.
                 ENVELOPE_CHANGED_EVENT_IDENTIFIER => {
                     if event.id == ENVELOPE_MODE_EVENT_ID {
-                        envelope_edit_mode = event.value != 0;
-                        display_setting = if envelope_edit_mode {
+                        state.envelope_edit_mode = event.value != 0;
+                        state.setting = if state.envelope_edit_mode {
                             Some(DisplaySetting::Envelope)
                         } else {
                             None
                         };
-                    } else if let Some(value) = envelope_values.get_mut(event.id as usize) {
+                    } else if let Some(value) = state.envelope_values.get_mut(event.id as usize) {
                         *value = event.value.min(if event.id == 2 { 100 } else { 127 }) as u8;
-                        if envelope_edit_mode {
-                            display_setting = Some(DisplaySetting::Envelope);
+                        if state.envelope_edit_mode {
+                            state.setting = Some(DisplaySetting::Envelope);
                         }
                     }
                 }
+                // Filter mode toggles the screen; IDs 0-4 update enable, cutoff, resonance, kind, slope.
                 FILTER_CHANGED_EVENT_IDENTIFIER => match event.id {
                     FILTER_MODE_EVENT_ID => {
-                        filter_active = event.value != 0;
-                        display_setting = if filter_active {
+                        state.filter_active = event.value != 0;
+                        state.setting = if state.filter_active {
                             Some(DisplaySetting::Filter)
                         } else {
                             None
                         };
                     }
                     0 => {
-                        filter_parameters.enabled = Some(event.value != 0);
-                        if filter_active {
-                            display_setting = Some(DisplaySetting::Filter);
+                        state.filter_parameters.enabled = Some(event.value != 0);
+                        if state.filter_active {
+                            state.setting = Some(DisplaySetting::Filter);
                         }
                     }
                     1 => {
-                        filter_parameters.cutoff = Some(event.value);
-                        if filter_active {
-                            display_setting = Some(DisplaySetting::Filter);
+                        state.filter_parameters.cutoff = Some(event.value);
+                        if state.filter_active {
+                            state.setting = Some(DisplaySetting::Filter);
                         }
                     }
                     2 => {
-                        filter_parameters.resonance = Some(event.value);
-                        if filter_active {
-                            display_setting = Some(DisplaySetting::Filter);
+                        state.filter_parameters.resonance = Some(event.value);
+                        if state.filter_active {
+                            state.setting = Some(DisplaySetting::Filter);
                         }
                     }
                     3 => {
-                        filter_parameters.kind = Some(event.value.min(3) as u8);
-                        if filter_active {
-                            display_setting = Some(DisplaySetting::Filter);
+                        state.filter_parameters.kind = Some(event.value.min(3) as u8);
+                        if state.filter_active {
+                            state.setting = Some(DisplaySetting::Filter);
                         }
                     }
                     4 => {
-                        filter_parameters.slope = Some(event.value.min(1) as u8);
-                        if filter_active {
-                            display_setting = Some(DisplaySetting::Filter);
+                        state.filter_parameters.slope = Some(event.value.min(1) as u8);
+                        if state.filter_active {
+                            state.setting = Some(DisplaySetting::Filter);
                         }
                     }
                     _ => {}
                 },
+                // Overdrive mode toggles the screen; IDs 0-2 update enable, kind, and threshold.
                 OVERDRIVE_CHANGED_EVENT_IDENTIFIER => match event.id {
                     OVERDRIVE_MODE_EVENT_ID => {
-                        overdrive_active = event.value != 0;
-                        display_setting = if overdrive_active {
+                        state.overdrive_active = event.value != 0;
+                        state.setting = if state.overdrive_active {
                             Some(DisplaySetting::Overdrive)
                         } else {
                             None
                         };
                     }
                     0 => {
-                        overdrive_enabled = Some(event.value != 0);
-                        if overdrive_active {
-                            display_setting = Some(DisplaySetting::Overdrive);
+                        state.overdrive_enabled = Some(event.value != 0);
+                        if state.overdrive_active {
+                            state.setting = Some(DisplaySetting::Overdrive);
                         }
                     }
                     1 => {
-                        overdrive_kind = Some(event.value.min(2) as u8);
-                        if overdrive_active {
-                            display_setting = Some(DisplaySetting::Overdrive);
+                        state.overdrive_kind = Some(event.value.min(2) as u8);
+                        if state.overdrive_active {
+                            state.setting = Some(DisplaySetting::Overdrive);
                         }
                     }
                     2 => {
-                        overdrive_threshold = Some(event.value);
-                        if overdrive_active {
-                            display_setting = Some(DisplaySetting::Overdrive);
+                        state.overdrive_threshold = Some(event.value);
+                        if state.overdrive_active {
+                            state.setting = Some(DisplaySetting::Overdrive);
                         }
                     }
                     _ => {}
                 },
+                // Delay mode toggles the screen; IDs 0-3 update enable, time, mix, and feedback.
                 DELAY_CHANGED_EVENT_IDENTIFIER => match event.id {
                     DELAY_MODE_EVENT_ID => {
-                        delay_edit_mode = event.value != 0;
-                        display_setting = if delay_edit_mode {
+                        state.delay_edit_mode = event.value != 0;
+                        state.setting = if state.delay_edit_mode {
                             Some(DisplaySetting::Delay)
                         } else {
                             None
                         };
                     }
                     0 => {
-                        delay_enabled = Some(event.value != 0);
-                        if delay_edit_mode {
-                            display_setting = Some(DisplaySetting::Delay);
+                        state.delay_enabled = Some(event.value != 0);
+                        if state.delay_edit_mode {
+                            state.setting = Some(DisplaySetting::Delay);
                         }
                     }
                     1 => {
-                        delay_time_ms = Some(event.value);
-                        if delay_edit_mode {
-                            display_setting = Some(DisplaySetting::Delay);
+                        state.delay_time_ms = Some(event.value);
+                        if state.delay_edit_mode {
+                            state.setting = Some(DisplaySetting::Delay);
                         }
                     }
                     2 => {
-                        delay_mix_percentage = Some(event.value.min(100) as u8);
-                        if delay_edit_mode {
-                            display_setting = Some(DisplaySetting::Delay);
+                        state.delay_mix_percentage = Some(event.value.min(100) as u8);
+                        if state.delay_edit_mode {
+                            state.setting = Some(DisplaySetting::Delay);
                         }
                     }
                     3 => {
-                        delay_feedback_percentage = Some(event.value.min(100) as u8);
-                        if delay_edit_mode {
-                            display_setting = Some(DisplaySetting::Delay);
+                        state.delay_feedback_percentage = Some(event.value.min(100) as u8);
+                        if state.delay_edit_mode {
+                            state.setting = Some(DisplaySetting::Delay);
                         }
                     }
                     _ => {}
                 },
+                // FM mode toggles the screen; IDs 0-3 update carrier, modulator, ratio, and depth.
                 FM_CHANGED_EVENT_IDENTIFIER => match event.id {
                     FM_MODE_EVENT_ID => {
-                        fm_edit_mode = event.value != 0;
-                        display_setting = if fm_edit_mode {
+                        state.fm_edit_mode = event.value != 0;
+                        state.setting = if state.fm_edit_mode {
                             Some(DisplaySetting::Fm)
                         } else {
                             None
                         };
                     }
                     0 => {
-                        fm_carrier_waveform = Some(event.value.min(u8::MAX as u16) as u8);
-                        if fm_edit_mode {
-                            display_setting = Some(DisplaySetting::Fm);
+                        state.fm_carrier_waveform = Some(event.value.min(u8::MAX as u16) as u8);
+                        if state.fm_edit_mode {
+                            state.setting = Some(DisplaySetting::Fm);
                         }
                     }
                     1 => {
-                        fm_modulator_waveform = Some(event.value.min(u8::MAX as u16) as u8);
-                        if fm_edit_mode {
-                            display_setting = Some(DisplaySetting::Fm);
+                        state.fm_modulator_waveform = Some(event.value.min(u8::MAX as u16) as u8);
+                        if state.fm_edit_mode {
+                            state.setting = Some(DisplaySetting::Fm);
                         }
                     }
                     2 => {
-                        fm_ratio = Some(event.value.min(u8::MAX as u16) as u8);
-                        if fm_edit_mode {
-                            display_setting = Some(DisplaySetting::Fm);
+                        state.fm_ratio = Some(event.value.min(u8::MAX as u16) as u8);
+                        if state.fm_edit_mode {
+                            state.setting = Some(DisplaySetting::Fm);
                         }
                     }
                     3 => {
-                        fm_depth_hz = Some(event.value);
-                        if fm_edit_mode {
-                            display_setting = Some(DisplaySetting::Fm);
+                        state.fm_depth_hz = Some(event.value);
+                        if state.fm_edit_mode {
+                            state.setting = Some(DisplaySetting::Fm);
                         }
                     }
                     _ => {}
                 },
                 _ => {}
             }
+            state.apply_event_to_patch(event);
         }
         if about_selected {
-            display_setting = Some(DisplaySetting::About(About::new(
+            state.setting = Some(DisplaySetting::About(About::new(
                 ABOUT_TEXT.to_string(),
                 NO_MENU_EVENT.clone(),
             )));
         }
         screen_transition = (was_welcome_visible != welcome_visible)
-            || previous_screen != display_screen_kind(display_setting.as_ref())
-            || previous_gui_menu_open != gui_menu_open
-            || previous_patch_menu_active != patch_menu_active;
+            || previous_screen != display_screen_kind(state.setting.as_ref())
+            || previous_gui_menu_open != menu_state.gui_open
+            || previous_patch_menu_active != menu_state.patch_active;
     }
 }
