@@ -694,7 +694,6 @@ fn display_screen_kind(setting: Option<&DisplaySetting>) -> DisplayScreenKind {
         Some(DisplaySetting::Voices) => DisplayScreenKind::Voices,
         Some(DisplaySetting::Mix) => DisplayScreenKind::Mix,
         Some(DisplaySetting::About(_)) => DisplayScreenKind::About,
-        Some(DisplaySetting::Chord(_)) => DisplayScreenKind::Chord,
         Some(DisplaySetting::Patch { .. }) => DisplayScreenKind::PatchBrowser,
         Some(DisplaySetting::Envelope) => DisplayScreenKind::Envelope,
         Some(DisplaySetting::Overdrive) => DisplayScreenKind::Overdrive,
@@ -1603,13 +1602,6 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                     if !is_patch_screen(state.setting.as_ref()) {
                         state.setting = Some(DisplaySetting::Controls);
                     }
-                }
-                CHORD_CHANGED_EVENT_IDENTIFIER => {
-                    let name = CHORD_NAMES
-                        .get(event.id as usize)
-                        .copied()
-                        .unwrap_or("No chord");
-                    state.setting = Some(DisplaySetting::Chord(name));
                 }
                 KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER => {
                     state.keypad_octave_shift = event.value as u8 as i8;
