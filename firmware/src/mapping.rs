@@ -1,21 +1,27 @@
 use esp_println::println;
-use esp_hal::peripherals::Peripherals;
+use esp_hal::{
+    peripherals::Peripherals,
+    system::{Cpu, CpuControl},
+};
 use esp_storage::FlashStorage;
 use little_weirdo::{sequencer::MAX_AMOUNT_OF_PATTERNS, synth::data::timing::MIDI_TO_TIME_MS};
 use little_weirdo_filesystem::WeirdoFileSystem;
 use little_weirdo_gui::{Event, MAPPING_SIGNAL, NAVIGATION_SIGNAL};
+use embassy_futures::select::{Either, select};
 use midi_msg::Channel;
 use smart_leds::{RGB8, colors};
 
 use crate::{
-    MIDI_MESSAGE_CHANNEL,
+    MIDI_MESSAGE_CHANNEL, PATCH_SAVE_DMA_PAUSE_CHANNEL, PATCH_SAVE_DMA_PAUSED_CHANNEL,
+    PATCH_SAVE_DMA_RESUME_CHANNEL, PATCH_SAVE_DMA_RESUMED_CHANNEL, PATCH_SAVE_REQUEST_CHANNEL,
+    PATCH_SAVE_RESULT_CHANNEL,
     codec::{CODEC_SIGNAL, CodecEvent, CodecEventType},
     encoder, keyboard_input,
     led::{
         INITIAL_BRIGHTNESS, LED_BRIGHTNESS_CHANNEL, LED_MESSAGE_CHANNEL, LED_POWER_CHANNEL,
         LedMessage,
     },
-    synth::SoundBank,
+    synth::{PatchSaveResult, SoundBank},
     touch_input::{TOUCH_BUTTON_EVENT_DOWN, TOUCH_BUTTON_EVENT_UP},
 };
 
@@ -227,15 +233,7 @@ pub const INITIAL_KEYPAD_OCTAVE_SHIFT: i8 = 0;
 
 const DEBUG: bool = false;
 
-fn load_patch_count() -> Option<u16> {
-    let storage;
-    unsafe {
-        let peripherals: Peripherals = Peripherals::steal();
-        storage = FlashStorage::new(peripherals.FLASH);
-    }
-
-    let mut filesystem: WeirdoFileSystem<FlashStorage> =
-        WeirdoFileSystem::new(storage, 0x00220000, 0x100000);
+fn load_patch_count(filesystem: &mut WeirdoFileSystem<FlashStorage>) -> Option<u16> {
     let mut settings_buffer = [0u8; 512];
     let bytes_read = match filesystem.read_key_value(0, &mut settings_buffer) {
         Ok(bytes_read) => bytes_read as usize,
@@ -252,6 +250,92 @@ fn load_patch_count() -> Option<u16> {
             None
         }
     }
+}
+
+fn save_patch_to_flash(
+    filesystem: &mut WeirdoFileSystem<FlashStorage>,
+    cpu_control: &mut CpuControl<'_>,
+    patch_index: u16,
+    patch_count: u16,
+    mut patch: little_weirdo::synth::patch::Patch,
+    buffer: &mut [u8],
+) -> Option<little_weirdo::synth::patch::Patch> {
+    if patch_index >= patch_count {
+        println!("patch save rejected: index {} is out of range", patch_index);
+        return None;
+    }
+
+    let key = 100 + patch_index as u32;
+    let patch_size = match filesystem.size_of_key_value(key) {
+        Ok(size) if size > 0 => size as usize,
+        Ok(_) => {
+            println!("patch save rejected: patch {} is missing", patch_index);
+            return None;
+        }
+        Err(error) => {
+            println!(
+                "patch save failed to locate patch {}: {:?}",
+                patch_index, error
+            );
+            return None;
+        }
+    };
+    if patch_size > buffer.len() {
+        println!(
+            "patch save failed: patch {} is too large to read",
+            patch_index
+        );
+        return None;
+    }
+
+    let bytes_read = match filesystem.read_key_value(key, buffer) {
+        Ok(size) => size as usize,
+        Err(error) => {
+            println!(
+                "patch save failed to read patch {}: {:?}",
+                patch_index, error
+            );
+            return None;
+        }
+    };
+    let target_patch =
+        match postcard::from_bytes::<little_weirdo::synth::patch::Patch>(&buffer[..bytes_read]) {
+            Ok(patch) => patch,
+            Err(error) => {
+                println!(
+                    "patch save failed to decode patch {}: {:?}",
+                    patch_index, error
+                );
+                return None;
+            }
+        };
+    patch.name = target_patch.name;
+
+    let serialized = match postcard::to_slice(&patch, buffer) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            println!(
+                "patch save failed to serialize patch {}: {:?}",
+                patch_index, error
+            );
+            return None;
+        }
+    };
+
+    println!("patch save {}: pausing synth core for flash write", patch_index);
+    unsafe { cpu_control.park_core(Cpu::AppCpu) };
+    let write_result = filesystem.replace_key_value(key, serialized);
+    cpu_control.unpark_core(Cpu::AppCpu);
+    println!("patch save {}: synth core resumed", patch_index);
+    if let Err(error) = write_result {
+        println!(
+            "patch save failed to replace patch {}: {:?}",
+            patch_index, error
+        );
+        return None;
+    }
+
+    Some(patch)
 }
 
 // defined events
@@ -404,6 +488,12 @@ fn handle_fm_submenu(event: &Event) -> Option<(u8, u8)> {
 #[embassy_executor::task]
 pub async fn mapping_task() {
     let sender = MIDI_MESSAGE_CHANNEL.publisher().unwrap();
+    let peripherals = unsafe { Peripherals::steal() };
+    let mut cpu_control = CpuControl::new(peripherals.CPU_CTRL);
+    let storage = unsafe { FlashStorage::new(peripherals.FLASH).multicore_ignore() };
+    let mut filesystem: WeirdoFileSystem<FlashStorage> =
+        WeirdoFileSystem::new(storage, 0x00220000, 0x100000);
+    let mut patch_save_buffer = [0u8; 512];
     //C4
     let base = 36;
     let mut keypad_octave_shift = INITIAL_KEYPAD_OCTAVE_SHIFT;
@@ -418,7 +508,7 @@ pub async fn mapping_task() {
     let mut overdrive_edit_mode = false;
     let mut delay_edit_mode = false;
     let mut fm_edit_mode = false;
-    let patch_count = load_patch_count()
+    let patch_count = load_patch_count(&mut filesystem)
         .map(usize::from)
         .unwrap_or(0)
         .min(u8::MAX as usize + 1);
@@ -451,7 +541,50 @@ pub async fn mapping_task() {
     let mut active_notes: [Option<ActiveNotes>; 25] = [None; 25];
 
     loop {
-        let event: Event = MAPPING_SIGNAL.receive().await;
+        let event: Event = match select(
+            MAPPING_SIGNAL.receive(),
+            PATCH_SAVE_REQUEST_CHANNEL.receive(),
+        )
+        .await
+        {
+            Either::First(event) => event,
+            Either::Second(request) => {
+                let patch_index = request.patch_index;
+                // Pause DMA before parking the synth core so its streams can be restarted cleanly.
+                PATCH_SAVE_DMA_PAUSE_CHANNEL.send(()).await;
+                PATCH_SAVE_DMA_PAUSED_CHANNEL.receive().await;
+                let patch = save_patch_to_flash(
+                    &mut filesystem,
+                    &mut cpu_control,
+                    patch_index,
+                    patch_count as u16,
+                    request.patch,
+                    &mut patch_save_buffer,
+                );
+                PATCH_SAVE_DMA_RESUME_CHANNEL.send(()).await;
+                if !PATCH_SAVE_DMA_RESUMED_CHANNEL.receive().await {
+                    println!("I2S DMA did not restart after patch save");
+                }
+                let succeeded = patch.is_some();
+                if PATCH_SAVE_RESULT_CHANNEL
+                    .try_send(PatchSaveResult { patch_index, patch })
+                    .is_err()
+                {
+                    println!("patch save result dropped: synth queue full");
+                }
+                if NAVIGATION_SIGNAL
+                    .try_send(Event {
+                        event_identifier: PATCH_SAVE_EVENT_IDENTIFIER,
+                        id: patch_index as u8,
+                        value: succeeded as u16,
+                    })
+                    .is_err()
+                {
+                    println!("patch save display event dropped: navigation queue full");
+                }
+                continue;
+            }
+        };
         if DEBUG {
             println!(
                 "event {:?} = {:?}, lengt = {:?} ",
@@ -1469,8 +1602,9 @@ pub async fn mapping_task() {
                     && matches!(event.id, MIDI_USB_KEY_ID | MIDI_UART_KEY_ID)
                 {
                     let (enabled, option_id) = if event.id == MIDI_USB_KEY_ID {
-                        let enabled =
-                            !crate::USB_MIDI_ENABLED.load(core::sync::atomic::Ordering::Acquire);
+                        let enabled = crate::USB_MIDI_DEVICE_ENABLED
+                            && !crate::USB_MIDI_ENABLED
+                                .load(core::sync::atomic::Ordering::Acquire);
                         crate::USB_MIDI_ENABLED
                             .store(enabled, core::sync::atomic::Ordering::Release);
                         (enabled, 0)

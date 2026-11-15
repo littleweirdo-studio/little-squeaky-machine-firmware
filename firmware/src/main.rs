@@ -72,10 +72,20 @@ static MIDI_MESSAGE_CHANNEL: PubSubChannel<CriticalSectionRawMutex, midi_msg::Mi
 static MIDI_OUT_MESSAGE_CHANNEL: Channel<CriticalSectionRawMutex, midi_msg::MidiMsg, 50> =
     Channel::new();
 
+static PATCH_SAVE_REQUEST_CHANNEL: Channel<CriticalSectionRawMutex, synth::PatchSaveRequest, 1> =
+    Channel::new();
+static PATCH_SAVE_RESULT_CHANNEL: Channel<CriticalSectionRawMutex, synth::PatchSaveResult, 1> =
+    Channel::new();
+static PATCH_SAVE_DMA_PAUSE_CHANNEL: Channel<CriticalSectionRawMutex, (), 1> = Channel::new();
+static PATCH_SAVE_DMA_PAUSED_CHANNEL: Channel<CriticalSectionRawMutex, (), 1> = Channel::new();
+static PATCH_SAVE_DMA_RESUME_CHANNEL: Channel<CriticalSectionRawMutex, (), 1> = Channel::new();
+static PATCH_SAVE_DMA_RESUMED_CHANNEL: Channel<CriticalSectionRawMutex, bool, 1> = Channel::new();
+
 // create stack for second core (running the Synth tasks, 220KB stack reserved)
 static mut APP_CORE_STACK: Stack<250_000> = Stack::new();
 
 pub static USB_MIDI_ENABLED: AtomicBool = AtomicBool::new(false);
+pub const USB_MIDI_DEVICE_ENABLED: bool = false;
 pub static UART_MIDI_ENABLED: AtomicBool = AtomicBool::new(false);
 pub static MIDI_RX_ACTIVITY_MS: AtomicU32 = AtomicU32::new(0);
 pub static MIDI_TX_ACTIVITY_MS: AtomicU32 = AtomicU32::new(0);
@@ -146,9 +156,11 @@ async fn main(spawner: Spawner) {
         })
         .unwrap();
 
-    // Keep USB alive for enumeration; MIDI traffic is controlled from the MIDI menu.
+    // Set USB_MIDI_DEVICE_ENABLED to true to start the USB MIDI device.
     Timer::after(Duration::from_millis(10)).await;
-    spawner.spawn(midi_usb_task().unwrap());
+    if USB_MIDI_DEVICE_ENABLED {
+        spawner.spawn(midi_usb_task().unwrap());
+    }
     Timer::after(Duration::from_millis(10)).await;
     spawner.spawn(midi_uart_task().unwrap());
 

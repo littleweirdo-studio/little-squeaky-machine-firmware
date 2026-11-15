@@ -1498,8 +1498,10 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                             }
                             MIDI_MENU_OPTION_INDEX => {
                                 state.setting = Some(DisplaySetting::Midi {
-                                    usb_enabled: crate::USB_MIDI_ENABLED
-                                        .load(core::sync::atomic::Ordering::Acquire),
+                                    usb_enabled: crate::USB_MIDI_DEVICE_ENABLED
+                                        && crate::USB_MIDI_ENABLED.load(
+                                            core::sync::atomic::Ordering::Acquire,
+                                        ),
                                     uart_enabled: crate::UART_MIDI_ENABLED
                                         .load(core::sync::atomic::Ordering::Acquire),
                                 })

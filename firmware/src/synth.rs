@@ -39,7 +39,9 @@ use serde::Serialize;
 use smart_leds::colors;
 
 use crate::{
-    MIDI_MESSAGE_CHANNEL, MIX_INPUT,
+    MIDI_MESSAGE_CHANNEL, MIX_INPUT, PATCH_SAVE_DMA_PAUSE_CHANNEL, PATCH_SAVE_DMA_PAUSED_CHANNEL,
+    PATCH_SAVE_DMA_RESUME_CHANNEL, PATCH_SAVE_DMA_RESUMED_CHANNEL, PATCH_SAVE_REQUEST_CHANNEL,
+    PATCH_SAVE_RESULT_CHANNEL,
     led::{LED_MESSAGE_CHANNEL, LedMessage},
     mapping::{
         BITCRUNCH_CHANGED_EVENT_IDENTIFIER, BITCRUNCH_ENABLE_CONTROL, BITCRUNCH_STATUS_CONTROL,
@@ -67,6 +69,16 @@ pub struct SoundBank {
     pub amount_of_waveforms: u16,
     pub amount_of_samples: u16,
     pub amound_of_sampler_patches: u16,
+}
+
+pub struct PatchSaveRequest {
+    pub patch_index: u16,
+    pub patch: Patch,
+}
+
+pub struct PatchSaveResult {
+    pub patch_index: u16,
+    pub patch: Option<Patch>,
 }
 
 fn notify_key1_led(enabled: bool) {
@@ -289,95 +301,6 @@ fn notify_bitcrunch_setting(synth: &mut Synth) {
     }
 }
 
-fn save_patch_to_flash(
-    synth: &mut Synth,
-    filesystem: &mut WeirdoFileSystem<FlashStorage>,
-    patch_index: u16,
-    patch_count: u16,
-    buffer: &mut [u8],
-) -> bool {
-    if patch_index >= patch_count {
-        println!("patch save rejected: index {} is out of range", patch_index);
-        return false;
-    }
-
-    let key = 100 + patch_index as u32;
-    let patch_size = match filesystem.size_of_key_value(key) {
-        Ok(size) if size > 0 => size as usize,
-        Ok(_) => {
-            println!("patch save rejected: patch {} is missing", patch_index);
-            return false;
-        }
-        Err(error) => {
-            println!(
-                "patch save failed to locate patch {}: {:?}",
-                patch_index, error
-            );
-            return false;
-        }
-    };
-    if patch_size > buffer.len() {
-        println!(
-            "patch save failed: patch {} is too large to read",
-            patch_index
-        );
-        return false;
-    }
-
-    let bytes_read = match filesystem.read_key_value(key, buffer) {
-        Ok(size) => size as usize,
-        Err(error) => {
-            println!(
-                "patch save failed to read patch {}: {:?}",
-                patch_index, error
-            );
-            return false;
-        }
-    };
-    let target_patch = match postcard::from_bytes::<Patch>(&buffer[..bytes_read]) {
-        Ok(patch) => patch,
-        Err(error) => {
-            println!(
-                "patch save failed to decode patch {}: {:?}",
-                patch_index, error
-            );
-            return false;
-        }
-    };
-
-    let mut patch = synth.control().get_current_patch();
-    patch.name = target_patch.name;
-    let serialized = match postcard::to_slice(&patch, buffer) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            println!(
-                "patch save failed to serialize patch {}: {:?}",
-                patch_index, error
-            );
-            return false;
-        }
-    };
-    if let Err(error) = filesystem.replace_key_value(key, serialized) {
-        println!(
-            "patch save failed to replace patch {}: {:?}",
-            patch_index, error
-        );
-        return false;
-    }
-
-    if !synth
-        .control()
-        .replace_stored_patch(patch_index as u8, patch)
-    {
-        println!(
-            "patch save failed to update in-memory patch {}",
-            patch_index
-        );
-        return false;
-    }
-    true
-}
-
 fn notify_patch_save_result(patch_index: u16, succeeded: bool) {
     if NAVIGATION_SIGNAL
         .try_send(Event {
@@ -587,7 +510,6 @@ pub fn synth_loop() {
     let initial_patch = synth.control().get_current_patch();
     let mut mix_pan = initial_patch.mixer_config.balance;
     let mut patch_save_index_high = 0u8;
-    let mut patch_save_buffer = [0u8; 512];
     notify_mix_settings(&mut synth, mix_pan);
 
     // let mut sampler: sampler::Sampler = sampler::Sampler::new(
@@ -658,6 +580,63 @@ pub fn synth_loop() {
     };
 
     loop {
+        while let Ok(result) = PATCH_SAVE_RESULT_CHANNEL.try_receive() {
+            if let Some(patch) = result.patch {
+                if !synth
+                    .control()
+                    .replace_stored_patch(result.patch_index as u8, patch)
+                {
+                    println!(
+                        "patch save failed to update in-memory patch {}",
+                        result.patch_index
+                    );
+                }
+            }
+        }
+
+        if PATCH_SAVE_DMA_PAUSE_CHANNEL.try_receive().is_ok() {
+            // Stop the circular streams before the other core is parked for flash access.
+            if let Err(error) = transfer.stop() {
+                println!("I2S TX DMA stop failed before patch save: {:?}", error);
+            }
+            drop(receiver);
+            println!("I2S DMA stopped for patch save");
+            if PATCH_SAVE_DMA_PAUSED_CHANNEL.try_send(()).is_err() {
+                println!("I2S DMA pause acknowledgement channel full");
+            }
+            while PATCH_SAVE_DMA_RESUME_CHANNEL.try_receive().is_err() {
+                core::hint::spin_loop();
+            }
+
+            transfer = match i2s_tx.write_dma_circular(tx_buffer) {
+                Ok(transfer) => transfer,
+                Err(error) => {
+                    println!("I2S TX DMA restart failed after patch save: {:?}", error);
+                    if PATCH_SAVE_DMA_RESUMED_CHANNEL.try_send(false).is_err() {
+                        println!("I2S DMA restart status channel full");
+                    }
+                    return;
+                }
+            };
+            receiver = match i2s_rx.read_dma_circular(rx_buffer) {
+                Ok(receiver) => receiver,
+                Err(error) => {
+                    println!("I2S RX DMA restart failed after patch save: {:?}", error);
+                    if let Err(stop_error) = transfer.stop() {
+                        println!("I2S TX DMA stop after RX restart failure: {:?}", stop_error);
+                    }
+                    if PATCH_SAVE_DMA_RESUMED_CHANNEL.try_send(false).is_err() {
+                        println!("I2S DMA restart status channel full");
+                    }
+                    return;
+                }
+            };
+            println!("I2S DMA restarted after patch save");
+            if PATCH_SAVE_DMA_RESUMED_CHANNEL.try_send(true).is_err() {
+                println!("I2S DMA restart status channel full");
+            }
+        }
+
         while midi_message_receiver.available() > 0 {
             if let Some(msg) = midi_message_receiver.try_next_message_pure() {
                 if let midi_msg::MidiMsg::ChannelVoice { channel, msg } = msg {
@@ -849,14 +828,14 @@ pub fn synth_loop() {
                                 {
                                     let patch_index = ((patch_save_index_high as u16) << 7)
                                         | (value & 0x7F) as u16;
-                                    let saved = save_patch_to_flash(
-                                        &mut synth,
-                                        &mut filesystem,
+                                    let request = PatchSaveRequest {
                                         patch_index,
-                                        sound_bank.amount_of_patches,
-                                        &mut patch_save_buffer,
-                                    );
-                                    notify_patch_save_result(patch_index, saved);
+                                        patch: synth.control().get_current_patch(),
+                                    };
+                                    if PATCH_SAVE_REQUEST_CHANNEL.try_send(request).is_err() {
+                                        println!("patch save request dropped: mapping queue full");
+                                        notify_patch_save_result(patch_index, false);
+                                    }
                                 }
                                 midi_msg::ControlChange::CC { control, .. }
                                     if control == BITCRUNCH_ENABLE_CONTROL =>
