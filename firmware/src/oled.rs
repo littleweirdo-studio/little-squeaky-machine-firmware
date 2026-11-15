@@ -181,7 +181,7 @@ fn create_patch_menu(
     for index in 0..patch_count {
         let name = read_patch_name(filesystem, index as u8)
             .unwrap_or_else(|| format!("Patch {}", index + 1));
-        let title: String = format!("{}", name.chars().take(18).collect::<String>());
+        let title: String = format!("{} ⇒ {}", index + 1, name.chars().take(18).collect::<String>());
         menu.add(
             title,
             GuiMenuIcon::Patch,
