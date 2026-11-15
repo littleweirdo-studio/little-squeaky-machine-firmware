@@ -740,6 +740,7 @@ enum PatchNoticeAction {
 
 struct PatchNotice {
     name: String,
+    patch_index: u8,
     action: PatchNoticeAction,
 }
 
@@ -796,20 +797,23 @@ where
         PatchNoticeAction::Saved => "SAVED",
         PatchNoticeAction::SaveFailed => "FAILED",
     };
-     let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
-   
-
-     Text::new(
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    Text::new(
         &format!("■ PATCH ■{}■", message),
         Point::new(7, 16),
         text_style,
     )
     .draw(display)?;
 
-
-    
-    let name: String = notice.name.chars().take(16).collect();
-    Text::new(&name, Point::new(15, 42), text_style).draw(display)?;
+    let (name_x, name_length) = if notice.patch_index < 100 {
+        GuiMenuIcon::PatchNumber(notice.patch_index / 10).draw(display, Point::new(7, 30))?;
+        GuiMenuIcon::PatchNumber(notice.patch_index % 10).draw(display, Point::new(21, 30))?;
+        (35, 15)
+    } else {
+        (15, 18)
+    };
+    let name: String = notice.name.chars().take(name_length).collect();
+    Text::new(&name, Point::new(name_x, 42), text_style).draw(display)?;
     Ok(())
 }
 
@@ -1767,6 +1771,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                     }
                     patch_notice = Some(PatchNotice {
                         name,
+                        patch_index: event.id,
                         action: if patch_loaded {
                             PatchNoticeAction::Loaded
                         } else {
@@ -1782,6 +1787,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         .unwrap_or_else(|| format!("Patch {}", event.id as u16 + 1));
                     patch_notice = Some(PatchNotice {
                         name,
+                        patch_index: event.id,
                         action: PatchNoticeAction::Saving,
                     });
                     patch_notice_deadline = Some(Instant::now() + PATCH_NOTICE_DURATION);
@@ -1793,6 +1799,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         .unwrap_or_else(|| format!("Patch {}", event.id as u16 + 1));
                     patch_notice = Some(PatchNotice {
                         name,
+                        patch_index: event.id,
                         action: if event.value != 0 {
                             PatchNoticeAction::Saved
                         } else {
