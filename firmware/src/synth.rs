@@ -13,8 +13,8 @@ use esp_hal::{
 };
 use esp_println::println;
 use esp_storage::FlashStorage;
+use little_weirdo::synth::noise::NoiseKind;
 use little_weirdo::{
-    effects::filter::FilterSlope,
     math,
     synth::{
         self, Synth,
@@ -30,34 +30,34 @@ use little_weirdo::{
     },
 };
 
-use little_weirdo::synth::noise::NoiseKind;
 use little_weirdo_filesystem::WeirdoFileSystem;
-use little_weirdo_gui::{Event, NAVIGATION_SIGNAL};
 use midi_msg::Channel;
 use serde::Deserialize;
 use serde::Serialize;
-use smart_leds::colors;
+
+use crate::notifications::{
+    notify_bitcrunch_setting, notify_delay_setting, notify_delay_settings, notify_filter_setting,
+    notify_filter_settings, notify_flanger_setting, notify_flanger_settings, notify_fm_setting,
+    notify_fm_settings, notify_mix_settings, notify_overdrive_setting, notify_overdrive_settings,
+    notify_patch_save_result, notify_voice_parameters,
+};
 
 use crate::{
     MIDI_MESSAGE_CHANNEL, MIX_INPUT, PATCH_SAVE_DMA_PAUSE_CHANNEL, PATCH_SAVE_DMA_PAUSED_CHANNEL,
     PATCH_SAVE_DMA_RESUME_CHANNEL, PATCH_SAVE_DMA_RESUMED_CHANNEL, PATCH_SAVE_REQUEST_CHANNEL,
     PATCH_SAVE_RESULT_CHANNEL,
-    led::{LED_MESSAGE_CHANNEL, LedMessage},
     mapping::{
-        BITCRUNCH_CHANGED_EVENT_IDENTIFIER, BITCRUNCH_ENABLE_CONTROL, BITCRUNCH_STATUS_CONTROL,
-        DELAY_CHANGED_EVENT_IDENTIFIER, DELAY_ENABLE_CONTROL, DELAY_FEEDBACK_CONTROL,
-        DELAY_MIX_CONTROL, DELAY_STATUS_CONTROL, DELAY_TIME_CONTROL,
-        FILTER_CHANGED_EVENT_IDENTIFIER, FILTER_CUTOFF_CONTROL, FILTER_ENABLE_CONTROL,
-        FILTER_KIND_CONTROL, FILTER_RESONANCE_CONTROL, FILTER_SLOPE_CONTROL, FILTER_STATUS_CONTROL,
-        FLANGER_BASE_DELAY_CONTROL, FLANGER_CHANGED_EVENT_IDENTIFIER, FLANGER_DEPTH_CONTROL,
-        FLANGER_ENABLE_CONTROL, FLANGER_MIX_CONTROL, FLANGER_RATE_CONTROL, FLANGER_STATUS_CONTROL,
-        FM_CARRIER_WAVEFORM_CONTROL, FM_CHANGED_EVENT_IDENTIFIER, FM_DEPTH_CONTROL, FM_KEY_LED_ID,
-        FM_RATIO_CONTROL, FM_STATUS_CONTROL, FM_WAVEFORM_CONTROL, MIX_CHANGED_EVENT_IDENTIFIER,
-        MIX_GAIN_CONTROL, MIX_PAN_CONTROL, MIX_REFRESH_CONTROL, OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
+        BITCRUNCH_ENABLE_CONTROL, BITCRUNCH_STATUS_CONTROL, DELAY_ENABLE_CONTROL,
+        DELAY_FEEDBACK_CONTROL, DELAY_MIX_CONTROL, DELAY_STATUS_CONTROL, DELAY_TIME_CONTROL,
+        FILTER_CUTOFF_CONTROL, FILTER_ENABLE_CONTROL, FILTER_KIND_CONTROL,
+        FILTER_RESONANCE_CONTROL, FILTER_SLOPE_CONTROL, FILTER_STATUS_CONTROL,
+        FLANGER_BASE_DELAY_CONTROL, FLANGER_DEPTH_CONTROL, FLANGER_ENABLE_CONTROL,
+        FLANGER_MIX_CONTROL, FLANGER_RATE_CONTROL, FLANGER_STATUS_CONTROL,
+        FM_CARRIER_WAVEFORM_CONTROL, FM_DEPTH_CONTROL, FM_RATIO_CONTROL, FM_STATUS_CONTROL,
+        FM_WAVEFORM_CONTROL, MIX_GAIN_CONTROL, MIX_PAN_CONTROL, MIX_REFRESH_CONTROL,
         OVERDRIVE_ENABLE_CONTROL, OVERDRIVE_KIND_CONTROL, OVERDRIVE_STATUS_CONTROL,
-        OVERDRIVE_THRESHOLD_CONTROL, PATCH_SAVE_CONTROL, PATCH_SAVE_EVENT_IDENTIFIER,
-        PATCH_SAVE_INDEX_HIGH_CONTROL, VOICE_GAIN_CONTROL, VOICE_GLIDE_CONTROL,
-        VOICE_NOISE_CONTROL, VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER, VOICE_STATUS_CONTROL,
+        OVERDRIVE_THRESHOLD_CONTROL, PATCH_SAVE_CONTROL, PATCH_SAVE_INDEX_HIGH_CONTROL,
+        VOICE_GAIN_CONTROL, VOICE_GLIDE_CONTROL, VOICE_NOISE_CONTROL, VOICE_STATUS_CONTROL,
         VOICE_WAVEFORM_CONTROL, envelope_time_ms,
     },
 };
@@ -79,332 +79,6 @@ pub struct PatchSaveRequest {
 pub struct PatchSaveResult {
     pub patch_index: u16,
     pub patch: Option<Patch>,
-}
-
-fn notify_key1_led(enabled: bool) {
-    if LED_MESSAGE_CHANNEL
-        .try_send(LedMessage {
-            color: if enabled { colors::GREEN } else { colors::RED },
-            id: FM_KEY_LED_ID,
-        })
-        .is_err()
-    {
-        println!("key 1 LED update dropped: LED queue full");
-    }
-}
-
-fn notify_filter_settings(synth: &mut Synth) {
-    let (enabled, cutoff, resonance, kind) = synth.control().filter_settings();
-    notify_key1_led(enabled);
-    let slope = match synth.control().filter_slope() {
-        FilterSlope::Db12 => 0,
-        FilterSlope::Db24 => 1,
-    };
-    for (id, value) in [
-        (0, enabled as u16),
-        (1, cutoff),
-        (2, resonance),
-        (3, kind as u16),
-        (4, slope),
-    ] {
-        if NAVIGATION_SIGNAL
-            .try_send(Event {
-                event_identifier: FILTER_CHANGED_EVENT_IDENTIFIER,
-                id,
-                value,
-            })
-            .is_err()
-        {
-            println!("filter display event dropped: navigation queue full");
-        }
-    }
-}
-
-fn notify_filter_setting(synth: &mut Synth, id: u8) {
-    let (enabled, cutoff, resonance, kind) = synth.control().filter_settings();
-    if id == 0 {
-        notify_key1_led(enabled);
-    }
-    let value = match id {
-        0 => enabled as u16,
-        1 => cutoff,
-        2 => resonance,
-        3 => kind as u16,
-        4 => match synth.control().filter_slope() {
-            FilterSlope::Db12 => 0,
-            FilterSlope::Db24 => 1,
-        },
-        _ => return,
-    };
-
-    if NAVIGATION_SIGNAL
-        .try_send(Event {
-            event_identifier: FILTER_CHANGED_EVENT_IDENTIFIER,
-            id,
-            value,
-        })
-        .is_err()
-    {
-        println!("filter display event dropped: navigation queue full");
-    }
-}
-
-fn notify_overdrive_settings(synth: &mut Synth) {
-    let (enabled, kind, threshold) = synth.control().overdrive_settings();
-    notify_key1_led(enabled);
-    for (id, value) in [(0, enabled as u16), (1, kind as u16), (2, threshold)] {
-        if NAVIGATION_SIGNAL
-            .try_send(Event {
-                event_identifier: OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
-                id,
-                value,
-            })
-            .is_err()
-        {
-            println!("overdrive display event dropped: navigation queue full");
-        }
-    }
-}
-
-fn notify_overdrive_setting(synth: &mut Synth, id: u8) {
-    let (enabled, kind, threshold) = synth.control().overdrive_settings();
-    if id == 0 {
-        notify_key1_led(enabled);
-    }
-    let value = match id {
-        0 => enabled as u16,
-        1 => kind as u16,
-        2 => threshold,
-        _ => return,
-    };
-
-    if NAVIGATION_SIGNAL
-        .try_send(Event {
-            event_identifier: OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
-            id,
-            value,
-        })
-        .is_err()
-    {
-        println!("overdrive display event dropped: navigation queue full");
-    }
-}
-
-fn notify_delay_settings(synth: &mut Synth) {
-    let (enabled, time, mix, feedback) = synth.control().delay_settings();
-    notify_key1_led(enabled);
-    for (id, value) in [
-        (0, enabled as u16),
-        (1, time),
-        (2, mix as u16),
-        (3, feedback as u16),
-    ] {
-        if NAVIGATION_SIGNAL
-            .try_send(Event {
-                event_identifier: DELAY_CHANGED_EVENT_IDENTIFIER,
-                id,
-                value,
-            })
-            .is_err()
-        {
-            println!("delay display event dropped: navigation queue full");
-        }
-    }
-}
-
-fn notify_delay_setting(synth: &mut Synth, id: u8) {
-    let (enabled, time, mix, feedback) = synth.control().delay_settings();
-    if id == 0 {
-        notify_key1_led(enabled);
-    }
-    let value = match id {
-        0 => enabled as u16,
-        1 => time,
-        2 => mix as u16,
-        3 => feedback as u16,
-        _ => return,
-    };
-
-    if NAVIGATION_SIGNAL
-        .try_send(Event {
-            event_identifier: DELAY_CHANGED_EVENT_IDENTIFIER,
-            id,
-            value,
-        })
-        .is_err()
-    {
-        println!("delay display event dropped: navigation queue full");
-    }
-}
-
-fn notify_flanger_settings(synth: &mut Synth) {
-    let (enabled, base_delay, depth, rate, mix) = synth.control().flanger_settings();
-    notify_key1_led(enabled);
-    for (id, value) in [
-        (0, enabled as u16),
-        (1, base_delay),
-        (2, depth),
-        (3, rate),
-        (4, mix as u16),
-    ] {
-        if NAVIGATION_SIGNAL
-            .try_send(Event {
-                event_identifier: FLANGER_CHANGED_EVENT_IDENTIFIER,
-                id,
-                value,
-            })
-            .is_err()
-        {
-            println!("flanger display event dropped: navigation queue full");
-        }
-    }
-}
-
-fn notify_flanger_setting(synth: &mut Synth, id: u8) {
-    let (enabled, base_delay, depth, rate, mix) = synth.control().flanger_settings();
-    if id == 0 {
-        notify_key1_led(enabled);
-    }
-    let value = match id {
-        0 => enabled as u16,
-        1 => base_delay,
-        2 => depth,
-        3 => rate,
-        4 => mix as u16,
-        _ => return,
-    };
-
-    if NAVIGATION_SIGNAL
-        .try_send(Event {
-            event_identifier: FLANGER_CHANGED_EVENT_IDENTIFIER,
-            id,
-            value,
-        })
-        .is_err()
-    {
-        println!("flanger display event dropped: navigation queue full");
-    }
-}
-
-fn notify_bitcrunch_setting(synth: &mut Synth) {
-    let enabled = synth.control().bitcrunch_enabled();
-    notify_key1_led(enabled);
-    if NAVIGATION_SIGNAL
-        .try_send(Event {
-            event_identifier: BITCRUNCH_CHANGED_EVENT_IDENTIFIER,
-            id: 0,
-            value: enabled as u16,
-        })
-        .is_err()
-    {
-        println!("bitcrunch display event dropped: navigation queue full");
-    }
-}
-
-fn notify_patch_save_result(patch_index: u16, succeeded: bool) {
-    if NAVIGATION_SIGNAL
-        .try_send(Event {
-            event_identifier: PATCH_SAVE_EVENT_IDENTIFIER,
-            id: patch_index as u8,
-            value: succeeded as u16,
-        })
-        .is_err()
-    {
-        println!("patch save display event dropped: navigation queue full");
-    }
-}
-
-fn notify_fm_settings(synth: &mut Synth) {
-    let (_, waveform, ratio, depth) = synth.control().fm_settings();
-    for (id, value) in [
-        (0, synth.control().fm_carrier_waveform() as u16),
-        (1, waveform as u16),
-        (2, ratio as u16),
-        (3, depth),
-    ] {
-        if NAVIGATION_SIGNAL
-            .try_send(Event {
-                event_identifier: FM_CHANGED_EVENT_IDENTIFIER,
-                id,
-                value,
-            })
-            .is_err()
-        {
-            println!("FM display event dropped: navigation queue full");
-        }
-    }
-}
-
-fn notify_fm_setting(synth: &mut Synth, id: u8) {
-    let (_, waveform, ratio, depth) = synth.control().fm_settings();
-    let value = match id {
-        0 => synth.control().fm_carrier_waveform() as u16,
-        1 => waveform as u16,
-        2 => ratio as u16,
-        3 => depth,
-        _ => return,
-    };
-
-    if NAVIGATION_SIGNAL
-        .try_send(Event {
-            event_identifier: FM_CHANGED_EVENT_IDENTIFIER,
-            id,
-            value,
-        })
-        .is_err()
-    {
-        println!("FM display event dropped: navigation queue full");
-    }
-}
-
-fn notify_voice_parameters(synth: &mut Synth) {
-    let patch = synth.control().get_current_patch();
-    let voice = patch.voices[0];
-    let glide_time = if voice.glide { voice.glide_rate } else { 0 };
-    let noise = match voice.noise {
-        NoiseKind::None => 0,
-        NoiseKind::White => 1,
-        NoiseKind::Pink => 2,
-        NoiseKind::Brown => 3,
-    };
-    let values = [
-        (0, voice.soundbank_index),
-        (1, glide_time),
-        (2, noise),
-        (3, patch.mixer_config.gain_voices[0]),
-    ];
-
-    for (id, value) in values {
-        if NAVIGATION_SIGNAL
-            .try_send(Event {
-                event_identifier: VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
-                id,
-                value: value as u16,
-            })
-            .is_err()
-        {
-            println!("voice parameter display event dropped: queue full");
-        }
-    }
-}
-
-fn notify_mix_settings(synth: &mut Synth, pan: i8) {
-    let patch = synth.control().get_current_patch();
-    for (id, value) in [
-        (1, patch.mixer_config.gain_main.min(100) as u16),
-        (3, pan as i16 as u16),
-    ] {
-        if NAVIGATION_SIGNAL
-            .try_send(Event {
-                event_identifier: MIX_CHANGED_EVENT_IDENTIFIER,
-                id,
-                value,
-            })
-            .is_err()
-        {
-            println!("mix display event dropped: navigation queue full");
-        }
-    }
 }
 
 fn apply_mix_pan(left: i16, right: i16, pan: i8) -> [i16; 2] {
@@ -953,7 +627,8 @@ pub fn synth_loop() {
                                 midi_msg::ControlChange::CC { control, value }
                                     if control == VOICE_NOISE_CONTROL =>
                                 {
-                                    let current = synth.control().get_current_patch().voices[0].noise;
+                                    let current =
+                                        synth.control().get_current_patch().voices[0].noise;
                                     let current = match current {
                                         NoiseKind::None => 0,
                                         NoiseKind::White => 1,
@@ -1146,7 +821,8 @@ pub fn synth_loop() {
         }
 
         // 3. Copy & Push only what fits in TX
-        if rx_dma_error.is_none() && tx_dma_error.is_none() && tx_frames > 0 && rx_frames_total > 0 {
+        if rx_dma_error.is_none() && tx_dma_error.is_none() && tx_frames > 0 && rx_frames_total > 0
+        {
             let frames_to_push = tx_frames.min(rx_frames_total);
             let push_len = frames_to_push * 4;
             let audio_batch_started = DMA_STATS_ENABLED.then(Instant::now);
