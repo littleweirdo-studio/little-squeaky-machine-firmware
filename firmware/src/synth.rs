@@ -9,7 +9,7 @@ use esp_hal::{
     i2s::master::{Channels, Config, DataFormat, I2s},
     peripherals::Peripherals,
     system::Cpu,
-    time::Rate,
+    time::{Instant, Rate},
 };
 use esp_println::println;
 use esp_storage::FlashStorage;
@@ -426,6 +426,9 @@ pub fn synth_loop() {
     const SAMPLE_RATE: u32 = 44100;
     const AMOUNT_OF_SAMPLES_BUFFERING: usize = 1100;
     const BUFFER_SIZE: usize = 4 * AMOUNT_OF_SAMPLES_BUFFERING;
+    const DMA_DIAGNOSTICS_INTERVAL_US: u64 = 5_000_000;
+    const DMA_RESTART_CORRELATION_US: u64 = 2_000_000;
+    const DMA_RECOVERY_COOLDOWN_US: u64 = 100_000;
 
     esp_println::println!(
         "-:= > Starting Little Weirdo on core {}",
@@ -579,6 +582,25 @@ pub fn synth_loop() {
         }
     };
 
+    let mut diagnostics_started = Instant::now();
+    let mut diagnostic_check_iterations = 0u16;
+    let mut tx_dma_late_count = 0u32;
+    let mut tx_dma_error_count = 0u32;
+    let mut tx_push_error_count = 0u32;
+    let mut rx_dma_error_count = 0u32;
+    let mut rx_dma_late_count = 0u32;
+    let mut dma_recovery_count = 0u32;
+    let mut dma_recovery_throttled_count = 0u32;
+    let mut midi_message_count = 0u32;
+    let mut midi_cc_count = 0u32;
+    let mut max_midi_backlog = 0u64;
+    let mut max_midi_drain_us = 0u32;
+    let mut max_audio_batch_us = 0u32;
+    let mut patch_save_dma_restarts = 0u32;
+    let mut late_after_patch_save_restart = 0u32;
+    let mut last_dma_restart: Option<Instant> = None;
+    let mut last_dma_recovery: Option<Instant> = None;
+
     loop {
         while let Ok(result) = PATCH_SAVE_RESULT_CHANNEL.try_receive() {
             if let Some(patch) = result.patch {
@@ -632,13 +654,29 @@ pub fn synth_loop() {
                 }
             };
             println!("I2S DMA restarted after patch save");
+            patch_save_dma_restarts = patch_save_dma_restarts.saturating_add(1);
+            last_dma_restart = Some(Instant::now());
+            last_dma_recovery = None;
             if PATCH_SAVE_DMA_RESUMED_CHANNEL.try_send(true).is_err() {
                 println!("I2S DMA restart status channel full");
             }
         }
 
+        let midi_backlog = midi_message_receiver.available();
+        max_midi_backlog = max_midi_backlog.max(midi_backlog);
+        let midi_drain_started = (midi_backlog > 0).then(Instant::now);
         while midi_message_receiver.available() > 0 {
             if let Some(msg) = midi_message_receiver.try_next_message_pure() {
+                midi_message_count = midi_message_count.saturating_add(1);
+                if matches!(
+                    &msg,
+                    midi_msg::MidiMsg::ChannelVoice {
+                        msg: midi_msg::ChannelVoiceMsg::ControlChange { .. },
+                        ..
+                    }
+                ) {
+                    midi_cc_count = midi_cc_count.saturating_add(1);
+                }
                 if let midi_msg::MidiMsg::ChannelVoice { channel, msg } = msg {
                     match channel {
                         Channel::Ch2 | Channel::Ch1 => match msg {
@@ -997,35 +1035,111 @@ pub fn synth_loop() {
                 }
             }
         }
+        if let Some(started) = midi_drain_started {
+            let elapsed_us = (Instant::now() - started).as_micros().min(u32::MAX as u64) as u32;
+            max_midi_drain_us = max_midi_drain_us.max(elapsed_us);
+        }
 
         // 1. Always drain RX first to prevent buffer overflow & sample loss
-        let mut rx_bytes_popped = 0;
-        if let Ok(rx_avail) = receiver.available() {
-            if rx_avail > 0 {
+        let mut rx_dma_error = None;
+        let rx_bytes_popped = match receiver.available() {
+            Ok(rx_avail) if rx_avail > 0 => {
                 let safe_len = rx_avail.min(buffer_receiver.len());
-                rx_bytes_popped = receiver.pop(&mut buffer_receiver[..safe_len]).unwrap_or(0);
+                match receiver.pop(&mut buffer_receiver[..safe_len]) {
+                    Ok(bytes_popped) => bytes_popped,
+                    Err(error) => {
+                        rx_dma_error = Some(error);
+                        0
+                    }
+                }
             }
-        }
+            Ok(_) => 0,
+            Err(error) => {
+                rx_dma_error = Some(error);
+                0
+            }
+        };
         let rx_frames_total = rx_bytes_popped / 4;
 
         // 2. Check TX availability
+        let mut tx_dma_error = None;
         let tx_avail = match transfer.available() {
             Ok(n) => n,
-            Err(esp_hal::dma::DmaError::Late) => {
-                println!("I2S TX DMA late");
-                continue;
+            Err(error @ esp_hal::dma::DmaError::Late) => {
+                tx_dma_error = Some(error);
+                if last_dma_restart.is_some_and(|restart| {
+                    (Instant::now() - restart).as_micros() <= DMA_RESTART_CORRELATION_US
+                }) {
+                    late_after_patch_save_restart = late_after_patch_save_restart.saturating_add(1);
+                }
+                0
             }
-            Err(e) => {
-                println!("I2S TX avail error: {:?}", e);
-                continue;
+            Err(error) => {
+                tx_dma_error = Some(error);
+                0
             }
         };
         let tx_frames = tx_avail / 4;
 
+        if let Some(error) = rx_dma_error {
+            rx_dma_error_count = rx_dma_error_count.saturating_add(1);
+            if error == esp_hal::dma::DmaError::Late {
+                rx_dma_late_count = rx_dma_late_count.saturating_add(1);
+            }
+        }
+        if let Some(error) = tx_dma_error {
+            if error == esp_hal::dma::DmaError::Late {
+                tx_dma_late_count = tx_dma_late_count.saturating_add(1);
+            } else {
+                tx_dma_error_count = tx_dma_error_count.saturating_add(1);
+            }
+        }
+
+        if rx_dma_error.is_some() || tx_dma_error.is_some() {
+            let now = Instant::now();
+            let recovery_allowed = last_dma_recovery.is_none_or(|last_recovery| {
+                (now - last_recovery).as_micros() >= DMA_RECOVERY_COOLDOWN_US
+            });
+
+            if recovery_allowed {
+                if let Err(error) = transfer.stop() {
+                    println!("I2S TX DMA stop during recovery failed: {:?}", error);
+                }
+                drop(receiver);
+
+                transfer = match i2s_tx.write_dma_circular(tx_buffer) {
+                    Ok(transfer) => transfer,
+                    Err(error) => {
+                        println!("I2S TX DMA recovery restart failed: {:?}", error);
+                        return;
+                    }
+                };
+                receiver = match i2s_rx.read_dma_circular(rx_buffer) {
+                    Ok(receiver) => receiver,
+                    Err(error) => {
+                        println!("I2S RX DMA recovery restart failed: {:?}", error);
+                        if let Err(stop_error) = transfer.stop() {
+                            println!(
+                                "I2S TX DMA stop after RX recovery failure: {:?}",
+                                stop_error
+                            );
+                        }
+                        return;
+                    }
+                };
+
+                dma_recovery_count = dma_recovery_count.saturating_add(1);
+                last_dma_recovery = Some(now);
+            } else {
+                dma_recovery_throttled_count = dma_recovery_throttled_count.saturating_add(1);
+            }
+        }
+
         // 3. Copy & Push only what fits in TX
-        if tx_frames > 0 && rx_frames_total > 0 {
+        if rx_dma_error.is_none() && tx_dma_error.is_none() && tx_frames > 0 && rx_frames_total > 0 {
             let frames_to_push = tx_frames.min(rx_frames_total);
             let push_len = frames_to_push * 4;
+            let audio_batch_started = Instant::now();
 
             // Direct slice copy avoids manual index math & endianness bugs
             //  buffer[..push_len].copy_from_slice(&buffer_receiver[..push_len]);
@@ -1052,10 +1166,54 @@ pub fn synth_loop() {
                 buffer[base + 2..base + 4].copy_from_slice(&out_r.to_le_bytes());
             }
 
-            if let Err(e) = transfer.push(&buffer[..push_len]) {
-                println!("I2S TX push failed: {:?}", e);
+            if transfer.push(&buffer[..push_len]).is_err() {
+                tx_push_error_count = tx_push_error_count.saturating_add(1);
             }
+            let elapsed_us = (Instant::now() - audio_batch_started)
+                .as_micros()
+                .min(u32::MAX as u64) as u32;
+            max_audio_batch_us = max_audio_batch_us.max(elapsed_us);
         }
         // If tx_frames == 0, we simply loop back. RX was already drained, so no data is lost.
+
+        diagnostic_check_iterations += 1;
+        if diagnostic_check_iterations == 256 {
+            diagnostic_check_iterations = 0;
+            let now = Instant::now();
+            if (now - diagnostics_started).as_micros() >= DMA_DIAGNOSTICS_INTERVAL_US {
+                println!(
+                    "DMA stats/5s: tx_late={} tx_errors={} tx_push_errors={} rx_errors={} rx_late={} dma_recoveries={} recovery_throttled={} midi={} cc={} midi_backlog_max={} midi_drain_max_us={} audio_batch_max_us={} patch_save_restarts={} late_after_restart={}",
+                    tx_dma_late_count,
+                    tx_dma_error_count,
+                    tx_push_error_count,
+                    rx_dma_error_count,
+                    rx_dma_late_count,
+                    dma_recovery_count,
+                    dma_recovery_throttled_count,
+                    midi_message_count,
+                    midi_cc_count,
+                    max_midi_backlog,
+                    max_midi_drain_us,
+                    max_audio_batch_us,
+                    patch_save_dma_restarts,
+                    late_after_patch_save_restart
+                );
+                diagnostics_started = now;
+                tx_dma_late_count = 0;
+                tx_dma_error_count = 0;
+                tx_push_error_count = 0;
+                rx_dma_error_count = 0;
+                rx_dma_late_count = 0;
+                dma_recovery_count = 0;
+                dma_recovery_throttled_count = 0;
+                midi_message_count = 0;
+                midi_cc_count = 0;
+                max_midi_backlog = 0;
+                max_midi_drain_us = 0;
+                max_audio_batch_us = 0;
+                patch_save_dma_restarts = 0;
+                late_after_patch_save_restart = 0;
+            }
+        }
     }
 }

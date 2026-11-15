@@ -20,8 +20,10 @@ use embedded_icon::{
     NewIcon,
     mdi::{
         size24px::{
-            AccessPoint, Blur, ChartBoxOutline, HeatWave, Keyboard, LedStrip, LockPattern, MidiPort,
-            Piano, SawtoothWave, SineWave, SourceBranch, TuneVertical, Wave,
+            AccessPoint, Blur, ChartBoxOutline, HeatWave, Keyboard, LedStrip, LockPattern,
+            MidiPort, Numeric0Box, Numeric1Box, Numeric2Box, Numeric3Box, Numeric4Box, Numeric5Box,
+            Numeric6Box, Numeric7Box, Numeric8Box, Numeric9Box, Piano, SawtoothWave, SineWave,
+            SourceBranch, TuneVertical, Wave,
         },
     },
 };
@@ -102,6 +104,7 @@ const GUI_MENU_OPTIONS: [(&str, GuiMenuIcon); 16] = [
 
 #[derive(Clone, Copy)]
 enum GuiMenuIcon {
+    None,
     Envelope,
     Bitcrunch,
     Flanger,
@@ -117,6 +120,7 @@ enum GuiMenuIcon {
     Led,
     Information,
     Patch,
+    PatchNumber(u8),
 }
 
 impl MenuIcon for GuiMenuIcon {
@@ -125,6 +129,7 @@ impl MenuIcon for GuiMenuIcon {
         D: DrawTarget<Color = BinaryColor>,
     {
         match self {
+            Self::None => Ok(()),
             Self::Envelope => {
                 Image::new(&ChartBoxOutline::new(BinaryColor::Off), position).draw(target)
             }
@@ -151,6 +156,37 @@ impl MenuIcon for GuiMenuIcon {
             Self::Led => Image::new(&LedStrip::new(BinaryColor::Off), position).draw(target),
             Self::Information => Image::new(&Keyboard::new(BinaryColor::Off), position).draw(target),
             Self::Patch => Image::new(&LockPattern::new(BinaryColor::Off), position).draw(target),
+            Self::PatchNumber(0) => {
+                Image::new(&Numeric0Box::new(BinaryColor::Off), position).draw(target)
+            }
+            Self::PatchNumber(1) => {
+                Image::new(&Numeric1Box::new(BinaryColor::Off), position).draw(target)
+            }
+            Self::PatchNumber(2) => {
+                Image::new(&Numeric2Box::new(BinaryColor::Off), position).draw(target)
+            }
+            Self::PatchNumber(3) => {
+                Image::new(&Numeric3Box::new(BinaryColor::Off), position).draw(target)
+            }
+            Self::PatchNumber(4) => {
+                Image::new(&Numeric4Box::new(BinaryColor::Off), position).draw(target)
+            }
+            Self::PatchNumber(5) => {
+                Image::new(&Numeric5Box::new(BinaryColor::Off), position).draw(target)
+            }
+            Self::PatchNumber(6) => {
+                Image::new(&Numeric6Box::new(BinaryColor::Off), position).draw(target)
+            }
+            Self::PatchNumber(7) => {
+                Image::new(&Numeric7Box::new(BinaryColor::Off), position).draw(target)
+            }
+            Self::PatchNumber(8) => {
+                Image::new(&Numeric8Box::new(BinaryColor::Off), position).draw(target)
+            }
+            Self::PatchNumber(9) => {
+                Image::new(&Numeric9Box::new(BinaryColor::Off), position).draw(target)
+            }
+            Self::PatchNumber(_) => Ok(()),
         }
     }
 }
@@ -181,13 +217,22 @@ fn create_patch_menu(
     for index in 0..patch_count {
         let name = read_patch_name(filesystem, index as u8)
             .unwrap_or_else(|| format!("Patch {}", index + 1));
-        let title: String = format!("{} ⇒ {}", index + 1, name.chars().take(18).collect::<String>());
-        menu.add(
-            title,
-            GuiMenuIcon::Patch,
-            NO_MENU_EVENT.clone(),
-            NO_ACTIVITY_EVENT.clone(),
-        );
+        if index < 100 {
+            menu.add_with_icons(
+                name.chars().take(12).collect::<String>(),
+                GuiMenuIcon::PatchNumber((index / 10) as u8),
+                GuiMenuIcon::PatchNumber((index % 10) as u8),
+                NO_MENU_EVENT.clone(),
+                NO_ACTIVITY_EVENT.clone(),
+            );
+        } else {
+            menu.add(
+                format!("{} {}", index, name.chars().take(13).collect::<String>()),
+                GuiMenuIcon::None,
+                NO_MENU_EVENT.clone(),
+                NO_ACTIVITY_EVENT.clone(),
+            );
+        }
     }
     menu
 }
