@@ -6,8 +6,9 @@ use embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice;
 // use embassy_futures::join::join;
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, Timer};
+use embedded_graphics::image::Image;
 use embedded_graphics::Drawable;
-use embedded_graphics::mono_font::{MonoTextStyle, ascii::FONT_6X10};
+use embedded_graphics::mono_font::{MonoTextStyle};
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::{DrawTarget, Point, Size};
 use embedded_graphics::primitives::{
@@ -15,6 +16,15 @@ use embedded_graphics::primitives::{
 };
 use embedded_graphics::text::Text;
 use embedded_graphics_unicodefonts::MONO_6X10;
+use embedded_icon::{
+    NewIcon,
+    mdi::{
+        size24px::{
+            AccessPoint, Blur, ChartBoxOutline, HeatWave, Keyboard, LedStrip, LockPattern, MidiPort,
+            Piano, SawtoothWave, SineWave, SourceBranch, TuneVertical, Wave,
+        },
+    },
+};
 use esp_alloc as _;
 use esp_backtrace as _;
 use esp_hal::peripherals::Peripherals;
@@ -71,32 +81,83 @@ const PATCH_NOTICE_DURATION: Duration = Duration::from_millis(1600);
 const ABOUT_MENU_OPTION_INDEX: usize = 14;
 const ABOUT_TEXT: &str =
     "LttL Hi SQυεΛκY Things Machine v1.0 ♫ §QυεΛΛΛΛκκ Cαη ħαρρεη α⊥ αηψ тıмε! ©'26 HST∞LAB ♥♪♥";
-const GUI_MENU_OPTIONS: [(&str, MenuIcon); 16] = [
-    ("VOICES 1..8", MenuIcon::Voices),
-    ("SOUND MIX", MenuIcon::Mix),
-    ("FX DISTORTION", MenuIcon::Distortion),
-    ("FX DELAY", MenuIcon::Delay),
-    ("FX FLANGER", MenuIcon::Flanger),
-    ("FX BITCRUNCH", MenuIcon::Bitbrunch),
-    ("FILTER", MenuIcon::Filter),
-    ("ENVELOPES 1..8", MenuIcon::Envelope),
-    ("ROUTING", MenuIcon::Routing),
-    ("LFO 1&2", MenuIcon::LFO),
-    ("LFO 3&4", MenuIcon::LFO),
-    ("MIDI", MenuIcon::Midi),
-    ("LED SHOW", MenuIcon::Led),
-    ("PATCHES", MenuIcon::Patch),
-    ("MACHINE INFO", MenuIcon::Information),
-    ("MACHINE MODE", MenuIcon::Piano),
+const GUI_MENU_OPTIONS: [(&str, GuiMenuIcon); 16] = [
+    ("VOICES 1..8", GuiMenuIcon::Voices),
+    ("SOUND MIX", GuiMenuIcon::Mix),
+    ("FX DISTORTION", GuiMenuIcon::Distortion),
+    ("FX DELAY", GuiMenuIcon::Delay),
+    ("FX FLANGER", GuiMenuIcon::Flanger),
+    ("FX BITCRUNCH", GuiMenuIcon::Bitcrunch),
+    ("FILTER", GuiMenuIcon::Filter),
+    ("ENVELOPES 1..8", GuiMenuIcon::Envelope),
+    ("ROUTING", GuiMenuIcon::Routing),
+    ("LFO 1&2", GuiMenuIcon::Lfo),
+    ("LFO 3&4", GuiMenuIcon::Lfo),
+    ("MIDI", GuiMenuIcon::Midi),
+    ("LED SHOW", GuiMenuIcon::Led),
+    ("PATCHES", GuiMenuIcon::Patch),
+    ("MACHINE INFO", GuiMenuIcon::Information),
+    ("MACHINE MODE", GuiMenuIcon::Piano),
 ];
+
+#[derive(Clone, Copy)]
+enum GuiMenuIcon {
+    Envelope,
+    Bitcrunch,
+    Flanger,
+    Delay,
+    Filter,
+    Distortion,
+    Mix,
+    Voices,
+    Piano,
+    Routing,
+    Lfo,
+    Midi,
+    Led,
+    Information,
+    Patch,
+}
+
+impl MenuIcon for GuiMenuIcon {
+    fn draw<D>(&self, target: &mut D, position: Point) -> Result<(), D::Error>
+    where
+        D: DrawTarget<Color = BinaryColor>,
+    {
+        match self {
+            Self::Envelope => {
+                Image::new(&ChartBoxOutline::new(BinaryColor::Off), position).draw(target)
+            }
+            Self::Bitcrunch | Self::Filter => {
+                Image::new(&Wave::new(BinaryColor::Off), position).draw(target)
+            }
+            Self::Flanger => Image::new(&Blur::new(BinaryColor::Off), position).draw(target),
+            Self::Delay => Image::new(&AccessPoint::new(BinaryColor::Off), position).draw(target),
+            Self::Distortion => {
+                Image::new(&HeatWave::new(BinaryColor::Off), position).draw(target)
+            }
+            Self::Mix => {
+                Image::new(&TuneVertical::new(BinaryColor::Off), position).draw(target)
+            }
+            Self::Voices => {
+                Image::new(&SawtoothWave::new(BinaryColor::Off), position).draw(target)
+            }
+            Self::Piano => Image::new(&Piano::new(BinaryColor::Off), position).draw(target),
+            Self::Lfo => Image::new(&SineWave::new(BinaryColor::Off), position).draw(target),
+            Self::Routing => {
+                Image::new(&SourceBranch::new(BinaryColor::Off), position).draw(target)
+            }
+            Self::Midi => Image::new(&MidiPort::new(BinaryColor::Off), position).draw(target),
+            Self::Led => Image::new(&LedStrip::new(BinaryColor::Off), position).draw(target),
+            Self::Information => Image::new(&Keyboard::new(BinaryColor::Off), position).draw(target),
+            Self::Patch => Image::new(&LockPattern::new(BinaryColor::Off), position).draw(target),
+        }
+    }
+}
 const LOGO: &[u8; 512] = include_bytes!("data/logo.img");
 
-fn create_gui_menu() -> Menu {
-    let mut menu = Menu::new(
-        NO_MENU_EVENT.clone(),
-        NO_ACTIVITY_EVENT.clone(),
-        MenuIcon::Sine,
-    );
+fn create_gui_menu() -> Menu<GuiMenuIcon> {
+    let mut menu = Menu::new(NO_MENU_EVENT.clone(), NO_ACTIVITY_EVENT.clone(), None);
     for (title, icon) in GUI_MENU_OPTIONS {
         menu.add(
             title.to_string(),
@@ -112,19 +173,18 @@ fn create_gui_menu() -> Menu {
     menu
 }
 
-fn create_patch_menu(filesystem: &mut WeirdoFileSystem<FlashStorage>, patch_count: usize) -> Menu {
-    let mut menu = Menu::new(
-        NO_MENU_EVENT.clone(),
-        NO_ACTIVITY_EVENT.clone(),
-        MenuIcon::Patch,
-    );
+fn create_patch_menu(
+    filesystem: &mut WeirdoFileSystem<FlashStorage>,
+    patch_count: usize,
+) -> Menu<GuiMenuIcon> {
+    let mut menu = Menu::new(NO_MENU_EVENT.clone(), NO_ACTIVITY_EVENT.clone(), None);
     for index in 0..patch_count {
         let name = read_patch_name(filesystem, index as u8)
             .unwrap_or_else(|| format!("Patch {}", index + 1));
-        let title: String = name.chars().take(18).collect();
+        let title: String = format!("{}", name.chars().take(18).collect::<String>());
         menu.add(
             title,
-            MenuIcon::Patch,
+            GuiMenuIcon::Patch,
             NO_MENU_EVENT.clone(),
             NO_ACTIVITY_EVENT.clone(),
         );
@@ -132,153 +192,6 @@ fn create_patch_menu(filesystem: &mut WeirdoFileSystem<FlashStorage>, patch_coun
     menu
 }
 
-fn draw_screen<D>(
-    display: &mut D,
-    welcome_visible: bool,
-    gui_menu: Option<&Menu>,
-    state: &DisplayState,
-    waveform_names: Option<&[String]>,
-) where
-    D: DrawTarget<Color = BinaryColor>,
-{
-    if welcome_visible {
-        let _ = draw_welcome(display);
-        return;
-    }
-
-    if let Some(menu) = gui_menu {
-        let _ = menu.draw(display);
-        return;
-    }
-
-    match &state.setting {
-        Some(DisplaySetting::Waveform { name, samples }) => {
-            // let _ = EncoderDisplay::new(1, "Waveform", None, Point::new(7, 15)).draw(display);
-            let text_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
-            let _ = Text::new(name, Point::new(7, 15), text_style).draw(display);
-            let _ = draw_waveform(display, samples);
-            let _ = draw_screen_border(display);
-        }
-        Some(DisplaySetting::Controls) => {
-            let _ = draw_controls(
-                display,
-                state.volume,
-                state.keypad_octave_shift,
-                state.cutoff,
-            );
-        }
-        Some(DisplaySetting::Voices) => {
-            let _ = draw_voice_parameters(
-                display,
-                state.voice_parameters,
-                waveform_names,
-                state.voice_waveform_samples.as_ref(),
-            );
-        }
-        Some(DisplaySetting::Mix) => {
-            let _ = draw_mix(display, state.volume, state.mix_parameters);
-        }
-        Some(DisplaySetting::About(about)) => {
-            let _ = about.draw(display);
-        }
-        Some(DisplaySetting::Envelope) => {
-            let _ = draw_envelope(display, &state.envelope_values);
-        }
-        Some(DisplaySetting::Overdrive) => {
-            let _ = draw_overdrive(
-                display,
-                state.overdrive_enabled,
-                state.overdrive_kind,
-                state.overdrive_threshold,
-            );
-        }
-        Some(DisplaySetting::Filter) => {
-            let _ = draw_filter(display, state.filter_parameters);
-        }
-        Some(DisplaySetting::Delay) => {
-            let _ = draw_delay(
-                display,
-                state.delay_enabled,
-                state.delay_time_ms,
-                state.delay_mix_percentage,
-                state.delay_feedback_percentage,
-            );
-        }
-        Some(DisplaySetting::Flanger) => {
-            let _ = draw_flanger(
-                display,
-                state.flanger_enabled,
-                state.flanger_base_delay_ms,
-                state.flanger_depth_ms,
-                state.flanger_rate_hz,
-                state.flanger_mix_percentage,
-            );
-        }
-        Some(DisplaySetting::Bitcrunch) => {
-            let _ = draw_bitcrunch(display, state.bitcrunch_enabled);
-        }
-        Some(DisplaySetting::LedShow {
-            brightness,
-            color_index,
-            enabled,
-        }) => {
-            let _ = draw_led_show(display, *brightness, *color_index, *enabled);
-        }
-        Some(DisplaySetting::Midi {
-            usb_enabled,
-            uart_enabled,
-        }) => {
-            let _ = draw_midi(display, *usb_enabled, *uart_enabled);
-        }
-        Some(DisplaySetting::Fm) => {
-            let carrier_waveform_text = state
-                .fm_carrier_waveform
-                .map(|value| format!("{}", value))
-                .unwrap_or_else(|| "--".to_string());
-            let modulator_waveform_text = state
-                .fm_modulator_waveform
-                .map(|value| format!("{}", value))
-                .unwrap_or_else(|| "--".to_string());
-            let ratio_text = state
-                .fm_ratio
-                .map(|value| format!("{}x", value.max(1)))
-                .unwrap_or_else(|| "--".to_string());
-            let depth_text = state
-                .fm_depth_hz
-                .map(|value| format!("{}", value))
-                .unwrap_or_else(|| "--".to_string());
-            let text_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
-            let _ = Text::new("FM SYNTH", Point::new(7, 16), text_style).draw(display);
-            let _ = EncoderDisplay::new(
-                0,
-                "Carrier",
-                Some(&carrier_waveform_text),
-                Point::new(7, 27),
-            )
-            .draw(display);
-            let _ = EncoderDisplay::new(
-                1,
-                "Mod Wave",
-                Some(&modulator_waveform_text),
-                Point::new(7, 37),
-            )
-            .draw(display);
-            let _ =
-                EncoderDisplay::new(2, "Ratio", Some(&ratio_text), Point::new(7, 47)).draw(display);
-            let _ =
-                EncoderDisplay::new(3, "Depth", Some(&depth_text), Point::new(7, 57)).draw(display);
-            let _ = draw_screen_border(display);
-        }
-        None => {
-            let _ = draw_controls(
-                display,
-                state.volume,
-                state.keypad_octave_shift,
-                state.cutoff,
-            );
-        }
-    }
-}
 
 fn read_patch(filesystem: &mut WeirdoFileSystem<FlashStorage>, index: u8) -> Option<Patch> {
     let key = 100 + index as u32;
@@ -338,21 +251,424 @@ fn read_waveform_samples(
     }
 }
 
-fn draw_screen_border<D>(display: &mut D) -> Result<(), D::Error>
-where
-    D: DrawTarget<Color = BinaryColor>,
-{
-    let line_style = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
-    RoundedRectangle::with_equal_corners(
-        Rectangle::new(Point::new(0, 0), Size::new(128, 64)),
-        Size::new(5, 5),
-    )
-    .draw_styled(&line_style, display)
-}
 
 fn octave_range(octave_shift: i8) -> String {
     let first_octave = octave_shift + 3;
     format!("C{}-G{}", first_octave, first_octave + 1)
+}
+
+
+
+fn envelope_control_value(time_ms: u16) -> u8 {
+    (0..=127)
+        .min_by_key(|value| envelope_time_ms(*value).abs_diff(time_ms))
+        .unwrap_or(0)
+}
+
+fn percentage_bar(value: u8) -> String {
+    let fill_steps = (value.min(100) as usize * 40 + 50) / 100;
+    let fill_levels = [' ', '⢀', '⣀', '⣄', '⣤', '⣴', '⣶', '⣾', '⣿'];
+    let mut bar = String::new();
+    for character_index in 0..5 {
+        let character_fill = fill_steps.saturating_sub(character_index * 8).min(8);
+        bar.push(fill_levels[character_fill]);
+    }
+    bar
+}
+
+fn pan_bar(value: i8) -> String {
+    let bar = percentage_bar(value.clamp(-100, 100).unsigned_abs());
+    if value < 0 {
+        format!("{}│     ", bar.chars().rev().collect::<String>())
+    } else {
+        format!("     │{bar}")
+    }
+}
+
+fn u16_progress_bar(value: u16) -> String {
+    let percentage = (value as u32 * 100 + u16::MAX as u32 / 2) / u16::MAX as u32;
+    percentage_bar(percentage as u8)
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+fn draw_bitcrunch<D>(display: &mut D, enabled: Option<bool>) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let enabled_text = match enabled {
+        Some(true) => "●",
+        Some(false) | None => "○",
+    };
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    Text::new(
+        &format!("■ BITCRUNCH ■{}■", enabled_text),
+        Point::new(7, 16),
+        text_style,
+    )
+    .draw(display)?;
+    EncoderDisplay::new(1, "ON/OFF", None, Point::new(7, 27)).draw(display)?;
+    EncoderDisplay::new(2, "■x■", None, Point::new(7, 37)).draw(display)?;
+    EncoderDisplay::new(3, "■x■", None, Point::new(7, 47)).draw(display)?;
+    EncoderDisplay::new(4, "■x■", None, Point::new(7, 57)).draw(display)?;
+    draw_screen_border(display)
+}
+
+fn draw_controls<D>(
+    display: &mut D,
+    volume: u8,
+    octave_shift: i8,
+    cutoff: u8,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let volume_percent = volume.min(127) as u16 * 100 / 127;
+    let cutoff_percent = cutoff.min(127) as u16 * 100 / 127;
+
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    Text::new("CONTROLS", Point::new(7, 12), text_style).draw(display)?;
+    EncoderDisplay::new(
+        0,
+        "Volume",
+        Some(&percentage_bar(volume_percent as u8)),
+        Point::new(7, 23),
+    )
+    .draw(display)?;
+    EncoderDisplay::new(1, "Waveform", None, Point::new(7, 33)).draw(display)?;
+    EncoderDisplay::new(
+        2,
+        "Octave",
+        Some(&octave_range(octave_shift)),
+        Point::new(7, 43),
+    )
+    .draw(display)?;
+    EncoderDisplay::new(
+        3,
+        "Cutoff",
+        Some(&percentage_bar(cutoff_percent as u8)),
+        Point::new(7, 53),
+    )
+    .draw(display)?;
+    draw_screen_border(display)
+}
+
+fn draw_delay<D>(
+    display: &mut D,
+    enabled: Option<bool>,
+    time_ms: Option<u16>,
+    mix_percentage: Option<u8>,
+    feedback_percentage: Option<u8>,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let enabled_text = match enabled {
+        Some(true) => "●",
+        Some(false) => "○",
+        None => "○",
+    };
+    let time_text = time_ms
+        .map(|value| format!("{}ms", value))
+        .unwrap_or_else(|| "--".to_string());
+    let mix_text = mix_percentage
+        .map(percentage_bar)
+        .unwrap_or_else(|| "--".to_string());
+    let feedback_text = feedback_percentage
+        .map(percentage_bar)
+        .unwrap_or_else(|| "--".to_string());
+
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    Text::new(
+        &format!("■ DELAY ■{}■", enabled_text),
+        Point::new(7, 16),
+        text_style,
+    )
+    .draw(display)?;
+    EncoderDisplay::new(1, "TImE", Some(&time_text), Point::new(7, 27)).draw(display)?;
+    EncoderDisplay::new(2, "MiX", Some(&mix_text), Point::new(7, 37)).draw(display)?;
+    EncoderDisplay::new(3, "FeedBacK", Some(&feedback_text), Point::new(7, 47)).draw(display)?;
+    EncoderDisplay::new(4, "■x■", None, Point::new(7, 57)).draw(display)?;
+    draw_screen_border(display)
+}
+
+fn draw_envelope<D>(display: &mut D, values: &[u8; 4]) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    let attack_ms = envelope_time_ms(values[0]);
+    let decay_ms = envelope_time_ms(values[1]);
+    let release_ms = envelope_time_ms(values[3]);
+    let format_time = |time_ms: u16| {
+        if time_ms < 1000 {
+            format!("{time_ms}ms")
+        } else {
+            format!("{}.{:01}s", time_ms / 1000, time_ms % 1000 / 100)
+        }
+    };
+    let plot_left = 10;
+    let plot_right = 118;
+    let plot_top = 17;
+    let baseline = 39;
+    let sustain_y = baseline - (values[2] as i32 * (baseline - plot_top) / 100);
+
+    let attack = attack_ms as u32;
+    let decay = decay_ms as u32;
+    let release = release_ms as u32;
+    let total_time = attack + decay + release;
+    let segment_minimum_width = 5;
+    let sustain_width = 20;
+    let adjustable_width =
+        (plot_right - plot_left - segment_minimum_width * 3 - sustain_width) as u32;
+    let attack_extra = adjustable_width * attack / total_time;
+    let decay_extra = adjustable_width * decay / total_time;
+    let release_extra = adjustable_width - attack_extra - decay_extra;
+    let attack_width = segment_minimum_width + attack_extra as i32;
+    let decay_width = segment_minimum_width + decay_extra as i32;
+    let release_width = segment_minimum_width + release_extra as i32;
+
+    let attack_end = plot_left + attack_width;
+    let decay_end = attack_end + decay_width;
+    let sustain_end = decay_end + sustain_width;
+    let release_end = sustain_end + release_width;
+    let line_style = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
+    Line::new(
+        Point::new(plot_left, baseline),
+        Point::new(attack_end, plot_top),
+    )
+    .draw_styled(&line_style, display)?;
+    Line::new(
+        Point::new(attack_end, plot_top),
+        Point::new(decay_end, sustain_y),
+    )
+    .draw_styled(&line_style, display)?;
+    Line::new(
+        Point::new(decay_end, sustain_y),
+        Point::new(sustain_end, sustain_y),
+    )
+    .draw_styled(&line_style, display)?;
+    Line::new(
+        Point::new(sustain_end, sustain_y),
+        Point::new(release_end, baseline),
+    )
+    .draw_styled(&line_style, display)?;
+
+    Text::new("■ ADSR ■ ⠁⠃⠇⡇ ■", Point::new(7, 12), text_style).draw(display)?;
+    EncoderDisplay::new(
+        1,
+        "Attack",
+        Some(&format_time(attack_ms)),
+        Point::new(7, 49),
+    )
+    .draw(display)?;
+    EncoderDisplay::new(2, "Decay", Some(&format_time(decay_ms)), Point::new(70, 49))
+        .draw(display)?;
+    EncoderDisplay::new(
+        3,
+        "Sustain",
+        Some(&percentage_bar(values[2])),
+        Point::new(7, 59),
+    )
+    .draw(display)?;
+    EncoderDisplay::new(
+        4,
+        "Release",
+        Some(&format_time(release_ms)),
+        Point::new(70, 59),
+    )
+    .draw(display)?;
+    draw_screen_border(display)
+}
+
+fn draw_filter<D>(display: &mut D, parameters: FilterParameters) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let enabled_text = match parameters.enabled {
+        Some(true) => "●",
+        Some(false) => "○",
+        None => "○",
+    };
+    let cutoff_text = parameters
+        .cutoff
+        .map(u16_progress_bar)
+        .unwrap_or_else(|| "--".to_string());
+    let resonance_text = parameters
+        .resonance
+        .map(u16_progress_bar)
+        .unwrap_or_else(|| "--".to_string());
+    let kind_text = match parameters.kind {
+        Some(0) => "Low-pass",
+        Some(1) => "High-pass",
+        Some(2) => "Band-pass",
+        Some(3) => "Notch",
+        _ => "○",
+    };
+    let slope_text = match parameters.slope {
+        Some(0) => "12dB",
+        Some(1) => "24dB",
+        _ => "○",
+    };
+
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    Text::new(
+        &format!("■ FILTER ■{}■{}■", enabled_text, slope_text),
+        Point::new(7, 16),
+        text_style,
+    )
+    .draw(display)?;
+    EncoderDisplay::new(1, "Cutoff", Some(&cutoff_text), Point::new(7, 27)).draw(display)?;
+    EncoderDisplay::new(2, "Resonance", Some(&resonance_text), Point::new(7, 37)).draw(display)?;
+    EncoderDisplay::new(3, "Kind", Some(kind_text), Point::new(7, 47)).draw(display)?;
+    EncoderDisplay::new(4, "■x■", None, Point::new(7, 57)).draw(display)?;
+
+    draw_screen_border(display)
+}
+
+fn draw_flanger<D>(
+    display: &mut D,
+    enabled: Option<bool>,
+    base_delay_ms: Option<u16>,
+    depth_ms: Option<u16>,
+    rate_hz: Option<u16>,
+    mix_percentage: Option<u8>,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let enabled_text = match enabled {
+        Some(true) => "●",
+        Some(false) | None => "○",
+    };
+    let base_delay_text = base_delay_ms
+        .map(|value| format!("{value}ms"))
+        .unwrap_or_else(|| "--".to_string());
+    let depth_text = depth_ms
+        .map(|value| format!("{value}ms"))
+        .unwrap_or_else(|| "--".to_string());
+    let rate_text = rate_hz
+        .map(|value| format!("{value}Hz"))
+        .unwrap_or_else(|| "--".to_string());
+    let mix_text = mix_percentage
+        .map(percentage_bar)
+        .unwrap_or_else(|| "--".to_string());
+
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    Text::new(
+        &format!("■ FLANGER ■{}■", enabled_text),
+        Point::new(7, 16),
+        text_style,
+    )
+    .draw(display)?;
+    EncoderDisplay::new(1, "Delay", Some(&base_delay_text), Point::new(7, 27)).draw(display)?;
+    EncoderDisplay::new(2, "Depth", Some(&depth_text), Point::new(7, 37)).draw(display)?;
+    EncoderDisplay::new(3, "Rate", Some(&rate_text), Point::new(7, 47)).draw(display)?;
+    EncoderDisplay::new(4, "Mix", Some(&mix_text), Point::new(7, 57)).draw(display)?;
+    draw_screen_border(display)
+}
+
+fn draw_led_show<D>(
+    display: &mut D,
+    brightness: u8,
+    color_index: u8,
+    enabled: bool,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    let brightness_percent = (brightness as u16 * 100 + 127) / 255;
+    Text::new(
+        &format!("■ LED SHOW ■{}■", if enabled { "●" } else { "○" }),
+        Point::new(7, 16),
+        text_style,
+    )
+    .draw(display)?;
+    EncoderDisplay::new(
+        1,
+        "Br",
+        Some(&percentage_bar(brightness_percent as u8)),
+        Point::new(7, 27),
+    )
+    .draw(display)?;
+    EncoderDisplay::new(
+        2,
+        "Cr",
+        Some(LED_COLOR_NAMES[color_index as usize]),
+        Point::new(7, 37),
+    )
+    .draw(display)?;
+    EncoderDisplay::new(3, "■x■", None, Point::new(7, 47)).draw(display)?;
+    EncoderDisplay::new(4, "■x■", None, Point::new(7, 57)).draw(display)?;
+
+    draw_screen_border(display)
+}
+
+fn draw_midi<D>(display: &mut D, usb_enabled: bool, uart_enabled: bool) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    Text::new("■ MIDI ■", Point::new(7, 16), text_style).draw(display)?;
+    Text::new(
+        &format!("⠁⇒ ■USB╸■{}■", if usb_enabled { "●" } else { "○" }),
+        Point::new(7, 27),
+        text_style,
+    )
+    .draw(display)?;
+    Text::new(
+        &format!("⠃⇒ ■UART╸■{}■", if uart_enabled { "●" } else { "○" }),
+        Point::new(7, 37),
+        text_style,
+    )
+    .draw(display)?;
+    draw_screen_border(display)
+}
+
+fn draw_mix<D>(
+    display: &mut D,
+    headphone_volume: u8,
+    parameters: MixParameters,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let headphone_percent = (headphone_volume.min(127) as u16 * 100 / 127) as u8;
+    let main_gain = parameters
+        .main_gain
+        .map(percentage_bar)
+        .unwrap_or_else(|| "--".to_string());
+    let pan = parameters
+        .pan
+        .map(pan_bar)
+        .unwrap_or_else(|| "--".to_string());
+
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    Text::new("■ SOUND MIX ■", Point::new(7, 16), text_style).draw(display)?;
+    EncoderDisplay::new(
+        1,
+        "HP",
+        Some(&percentage_bar(headphone_percent)),
+        Point::new(7, 27),
+    )
+    .draw(display)?;
+    EncoderDisplay::new(2, "Main", Some(&main_gain), Point::new(7, 37)).draw(display)?;
+    EncoderDisplay::new(3, "■x■", None, Point::new(7, 47)).draw(display)?;
+    EncoderDisplay::new(4, "Pan", Some(&pan), Point::new(7, 57)).draw(display)?;
+    draw_screen_border(display)
 }
 
 fn draw_octave_overlay<D>(display: &mut D, octave_shift: i8) -> Result<(), D::Error>
@@ -362,7 +678,7 @@ where
     let bounds = Rectangle::new(Point::new(24, 21), Size::new(80, 24));
     bounds.draw_styled(&PrimitiveStyle::with_fill(BinaryColor::Off), display)?;
     bounds.draw_styled(&PrimitiveStyle::with_stroke(BinaryColor::On, 1), display)?;
-    let text_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
     Text::new(&octave_range(octave_shift), Point::new(34, 37), text_style)
         .draw(display)
         .map(|_| ())
@@ -382,24 +698,72 @@ struct PatchNotice {
     action: PatchNoticeAction,
 }
 
+fn draw_overdrive<D>(
+    display: &mut D,
+    enabled: Option<bool>,
+    kind: Option<u8>,
+    threshold: Option<u16>,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let enabled_text = match enabled {
+        Some(true) => "●",
+        Some(false) => "○",
+        None => "○",
+    };
+    let kind_text = match kind {
+        Some(0) => "Hard",
+        Some(1) => "Soft",
+        Some(2) => "Softer",
+        _ => "--",
+    };
+    let threshold_text = threshold
+        .map(|value| format!("{}", value))
+        .unwrap_or_else(|| "--".to_string());
+
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    Text::new(
+        &format!("■ DISTORTION ■{}■", enabled_text),
+        Point::new(7, 16),
+        text_style,
+    )
+    .draw(display)?;
+    EncoderDisplay::new(1, "Kind", Some(kind_text), Point::new(7, 27)).draw(display)?;
+    EncoderDisplay::new(2, "Threshold", Some(&threshold_text), Point::new(7, 37)).draw(display)?;
+    EncoderDisplay::new(3, "■x■", None, Point::new(7, 47)).draw(display)?;
+    EncoderDisplay::new(4, "■x■", None, Point::new(7, 57)).draw(display)?;
+
+    draw_screen_border(display)
+}
+
 fn draw_patch_notice<D>(display: &mut D, notice: &PatchNotice) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
 {
-    let bounds = Rectangle::new(Point::new(8, 18), Size::new(112, 30));
+    let bounds = Rectangle::new(Point::new(0, 0), Size::new(128, 64));
     bounds.draw_styled(&PrimitiveStyle::with_fill(BinaryColor::Off), display)?;
     bounds.draw_styled(&PrimitiveStyle::with_stroke(BinaryColor::On, 1), display)?;
-
     let message = match notice.action {
-        PatchNoticeAction::Loaded => "PATCH LOADED",
-        PatchNoticeAction::LoadFailed => "LOAD FAILED",
-        PatchNoticeAction::Saving => "PATCH SAVE",
-        PatchNoticeAction::Saved => "PATCH SAVED",
-        PatchNoticeAction::SaveFailed => "SAVE FAILED",
+        PatchNoticeAction::Loaded => "LOADED",
+        PatchNoticeAction::LoadFailed => "FAILED",
+        PatchNoticeAction::Saving => "SAVE",
+        PatchNoticeAction::Saved => "SAVED",
+        PatchNoticeAction::SaveFailed => "FAILED",
     };
-    let text_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
+     let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+   
+
+     Text::new(
+        &format!("■ PATCH ■{}■", message),
+        Point::new(7, 16),
+        text_style,
+    )
+    .draw(display)?;
+
+
+    
     let name: String = notice.name.chars().take(16).collect();
-    Text::new(message, Point::new(15, 30), text_style).draw(display)?;
     Text::new(&name, Point::new(15, 42), text_style).draw(display)?;
     Ok(())
 }
@@ -717,165 +1081,164 @@ impl DisplayState {
     }
 }
 
-fn envelope_control_value(time_ms: u16) -> u8 {
-    (0..=127)
-        .min_by_key(|value| envelope_time_ms(*value).abs_diff(time_ms))
-        .unwrap_or(0)
-}
-
-fn percentage_bar(value: u8) -> String {
-    let fill_steps = (value.min(100) as usize * 40 + 50) / 100;
-    let fill_levels = [' ', '⢀', '⣀', '⣄', '⣤', '⣴', '⣶', '⣾', '⣿'];
-    let mut bar = String::new();
-    for character_index in 0..5 {
-        let character_fill = fill_steps.saturating_sub(character_index * 8).min(8);
-        bar.push(fill_levels[character_fill]);
+fn draw_screen<D>(
+    display: &mut D,
+    welcome_visible: bool,
+    gui_menu: Option<&Menu<GuiMenuIcon>>,
+    state: &DisplayState,
+    waveform_names: Option<&[String]>,
+) where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    if welcome_visible {
+        let _ = draw_welcome(display);
+        return;
     }
-    bar
-}
 
-fn pan_bar(value: i8) -> String {
-    let bar = percentage_bar(value.clamp(-100, 100).unsigned_abs());
-    if value < 0 {
-        format!("{}│     ", bar.chars().rev().collect::<String>())
-    } else {
-        format!("     │{bar}")
+    if let Some(menu) = gui_menu {
+        let _ = menu.draw(display);
+        return;
+    }
+
+    match &state.setting {
+        Some(DisplaySetting::Waveform { name, samples }) => {
+            // let _ = EncoderDisplay::new(1, "Waveform", None, Point::new(7, 15)).draw(display);
+            let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+            let _ = Text::new(name, Point::new(7, 15), text_style).draw(display);
+            let _ = draw_waveform(display, samples);
+            let _ = draw_screen_border(display);
+        }
+        Some(DisplaySetting::Controls) => {
+            let _ = draw_controls(
+                display,
+                state.volume,
+                state.keypad_octave_shift,
+                state.cutoff,
+            );
+        }
+        Some(DisplaySetting::Voices) => {
+            let _ = draw_voice_parameters(
+                display,
+                state.voice_parameters,
+                waveform_names,
+                state.voice_waveform_samples.as_ref(),
+            );
+        }
+        Some(DisplaySetting::Mix) => {
+            let _ = draw_mix(display, state.volume, state.mix_parameters);
+        }
+        Some(DisplaySetting::About(about)) => {
+            let _ = about.draw(display);
+        }
+        Some(DisplaySetting::Envelope) => {
+            let _ = draw_envelope(display, &state.envelope_values);
+        }
+        Some(DisplaySetting::Overdrive) => {
+            let _ = draw_overdrive(
+                display,
+                state.overdrive_enabled,
+                state.overdrive_kind,
+                state.overdrive_threshold,
+            );
+        }
+        Some(DisplaySetting::Filter) => {
+            let _ = draw_filter(display, state.filter_parameters);
+        }
+        Some(DisplaySetting::Delay) => {
+            let _ = draw_delay(
+                display,
+                state.delay_enabled,
+                state.delay_time_ms,
+                state.delay_mix_percentage,
+                state.delay_feedback_percentage,
+            );
+        }
+        Some(DisplaySetting::Flanger) => {
+            let _ = draw_flanger(
+                display,
+                state.flanger_enabled,
+                state.flanger_base_delay_ms,
+                state.flanger_depth_ms,
+                state.flanger_rate_hz,
+                state.flanger_mix_percentage,
+            );
+        }
+        Some(DisplaySetting::Bitcrunch) => {
+            let _ = draw_bitcrunch(display, state.bitcrunch_enabled);
+        }
+        Some(DisplaySetting::LedShow {
+            brightness,
+            color_index,
+            enabled,
+        }) => {
+            let _ = draw_led_show(display, *brightness, *color_index, *enabled);
+        }
+        Some(DisplaySetting::Midi {
+            usb_enabled,
+            uart_enabled,
+        }) => {
+            let _ = draw_midi(display, *usb_enabled, *uart_enabled);
+        }
+        Some(DisplaySetting::Fm) => {
+            let carrier_waveform_text = state
+                .fm_carrier_waveform
+                .map(|value| format!("{}", value))
+                .unwrap_or_else(|| "--".to_string());
+            let modulator_waveform_text = state
+                .fm_modulator_waveform
+                .map(|value| format!("{}", value))
+                .unwrap_or_else(|| "--".to_string());
+            let ratio_text = state
+                .fm_ratio
+                .map(|value| format!("{}x", value.max(1)))
+                .unwrap_or_else(|| "--".to_string());
+            let depth_text = state
+                .fm_depth_hz
+                .map(|value| format!("{}", value))
+                .unwrap_or_else(|| "--".to_string());
+            let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+            let _ = Text::new("FM SYNTH", Point::new(7, 16), text_style).draw(display);
+            let _ = EncoderDisplay::new(
+                0,
+                "Carrier",
+                Some(&carrier_waveform_text),
+                Point::new(7, 27),
+            )
+            .draw(display);
+            let _ = EncoderDisplay::new(
+                1,
+                "Mod Wave",
+                Some(&modulator_waveform_text),
+                Point::new(7, 37),
+            )
+            .draw(display);
+            let _ =
+                EncoderDisplay::new(2, "Ratio", Some(&ratio_text), Point::new(7, 47)).draw(display);
+            let _ =
+                EncoderDisplay::new(3, "Depth", Some(&depth_text), Point::new(7, 57)).draw(display);
+            let _ = draw_screen_border(display);
+        }
+        None => {
+            let _ = draw_controls(
+                display,
+                state.volume,
+                state.keypad_octave_shift,
+                state.cutoff,
+            );
+        }
     }
 }
 
-fn u16_progress_bar(value: u16) -> String {
-    let percentage = (value as u32 * 100 + u16::MAX as u32 / 2) / u16::MAX as u32;
-    percentage_bar(percentage as u8)
-}
-
-fn draw_controls<D>(
-    display: &mut D,
-    volume: u8,
-    octave_shift: i8,
-    cutoff: u8,
-) -> Result<(), D::Error>
+fn draw_screen_border<D>(display: &mut D) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
 {
-    let volume_percent = volume.min(127) as u16 * 100 / 127;
-    let cutoff_percent = cutoff.min(127) as u16 * 100 / 127;
-
-    let text_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
-    Text::new("CONTROLS", Point::new(7, 12), text_style).draw(display)?;
-    EncoderDisplay::new(
-        0,
-        "Volume",
-        Some(&percentage_bar(volume_percent as u8)),
-        Point::new(7, 23),
+    let line_style = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
+    RoundedRectangle::with_equal_corners(
+        Rectangle::new(Point::new(0, 0), Size::new(128, 64)),
+        Size::new(5, 5),
     )
-    .draw(display)?;
-    EncoderDisplay::new(1, "Waveform", None, Point::new(7, 33)).draw(display)?;
-    EncoderDisplay::new(
-        2,
-        "Octave",
-        Some(&octave_range(octave_shift)),
-        Point::new(7, 43),
-    )
-    .draw(display)?;
-    EncoderDisplay::new(
-        3,
-        "Cutoff",
-        Some(&percentage_bar(cutoff_percent as u8)),
-        Point::new(7, 53),
-    )
-    .draw(display)?;
-    draw_screen_border(display)
-}
-
-fn draw_mix<D>(
-    display: &mut D,
-    headphone_volume: u8,
-    parameters: MixParameters,
-) -> Result<(), D::Error>
-where
-    D: DrawTarget<Color = BinaryColor>,
-{
-    let headphone_percent = (headphone_volume.min(127) as u16 * 100 / 127) as u8;
-    let main_gain = parameters
-        .main_gain
-        .map(percentage_bar)
-        .unwrap_or_else(|| "--".to_string());
-    let pan = parameters
-        .pan
-        .map(pan_bar)
-        .unwrap_or_else(|| "--".to_string());
-
-    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
-    Text::new("■ SOUND MIX ■", Point::new(7, 16), text_style).draw(display)?;
-    EncoderDisplay::new(
-        1,
-        "HP",
-        Some(&percentage_bar(headphone_percent)),
-        Point::new(7, 27),
-    )
-    .draw(display)?;
-    EncoderDisplay::new(2, "Main", Some(&main_gain), Point::new(7, 37)).draw(display)?;
-    EncoderDisplay::new(3, "■x■", None, Point::new(7, 47)).draw(display)?;
-    EncoderDisplay::new(4, "Pan", Some(&pan), Point::new(7, 57)).draw(display)?;
-    draw_screen_border(display)
-}
-
-fn draw_led_show<D>(
-    display: &mut D,
-    brightness: u8,
-    color_index: u8,
-    enabled: bool,
-) -> Result<(), D::Error>
-where
-    D: DrawTarget<Color = BinaryColor>,
-{
-    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
-    let brightness_percent = (brightness as u16 * 100 + 127) / 255;
-    Text::new(
-        &format!("■ LED SHOW ■{}■", if enabled { "●" } else { "○" }),
-        Point::new(7, 16),
-        text_style,
-    )
-    .draw(display)?;
-    EncoderDisplay::new(
-        1,
-        "Br",
-        Some(&percentage_bar(brightness_percent as u8)),
-        Point::new(7, 27),
-    )
-    .draw(display)?;
-    EncoderDisplay::new(
-        2,
-        "Cr",
-        Some(LED_COLOR_NAMES[color_index as usize]),
-        Point::new(7, 37),
-    )
-    .draw(display)?;
-    EncoderDisplay::new(3, "■x■", None, Point::new(7, 47)).draw(display)?;
-    EncoderDisplay::new(4, "■x■", None, Point::new(7, 57)).draw(display)?;
-
-    draw_screen_border(display)
-}
-
-fn draw_midi<D>(display: &mut D, usb_enabled: bool, uart_enabled: bool) -> Result<(), D::Error>
-where
-    D: DrawTarget<Color = BinaryColor>,
-{
-    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
-    Text::new("■ MIDI ■", Point::new(7, 16), text_style).draw(display)?;
-    Text::new(
-        &format!("⠁⇒ ■USB╸■{}■", if usb_enabled { "●" } else { "○" }),
-        Point::new(7, 27),
-        text_style,
-    )
-    .draw(display)?;
-    Text::new(
-        &format!("⠃⇒ ■UART╸■{}■", if uart_enabled { "●" } else { "○" }),
-        Point::new(7, 37),
-        text_style,
-    )
-    .draw(display)?;
-    draw_screen_border(display)
+    .draw_styled(&line_style, display)
 }
 
 fn draw_voice_parameters<D>(
@@ -933,297 +1296,6 @@ where
     draw_screen_border(display)
 }
 
-fn draw_welcome<D>(display: &mut D) -> Result<(), D::Error>
-where
-    D: DrawTarget<Color = BinaryColor>,
-{
-    let mut logo_splash = Splash::new(embedded_graphics::image::ImageRaw::new(LOGO, 64));
-
-    logo_splash.draw(display)?;
-
-    let text_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
-    Text::new("lsm", Point::new(8, 45), text_style).draw(display)?;
-    Text::new(&format!("v_{}", VERSION), Point::new(8, 55), text_style).draw(display)?;
-
-    draw_screen_border(display)
-}
-
-fn draw_envelope<D>(display: &mut D, values: &[u8; 4]) -> Result<(), D::Error>
-where
-    D: DrawTarget<Color = BinaryColor>,
-{
-    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
-    let attack_ms = envelope_time_ms(values[0]);
-    let decay_ms = envelope_time_ms(values[1]);
-    let release_ms = envelope_time_ms(values[3]);
-    let format_time = |time_ms: u16| {
-        if time_ms < 1000 {
-            format!("{time_ms}ms")
-        } else {
-            format!("{}.{:01}s", time_ms / 1000, time_ms % 1000 / 100)
-        }
-    };
-    let plot_left = 10;
-    let plot_right = 118;
-    let plot_top = 17;
-    let baseline = 39;
-    let sustain_y = baseline - (values[2] as i32 * (baseline - plot_top) / 100);
-
-    let attack = attack_ms as u32;
-    let decay = decay_ms as u32;
-    let release = release_ms as u32;
-    let total_time = attack + decay + release;
-    let segment_minimum_width = 5;
-    let sustain_width = 20;
-    let adjustable_width =
-        (plot_right - plot_left - segment_minimum_width * 3 - sustain_width) as u32;
-    let attack_extra = adjustable_width * attack / total_time;
-    let decay_extra = adjustable_width * decay / total_time;
-    let release_extra = adjustable_width - attack_extra - decay_extra;
-    let attack_width = segment_minimum_width + attack_extra as i32;
-    let decay_width = segment_minimum_width + decay_extra as i32;
-    let release_width = segment_minimum_width + release_extra as i32;
-
-    let attack_end = plot_left + attack_width;
-    let decay_end = attack_end + decay_width;
-    let sustain_end = decay_end + sustain_width;
-    let release_end = sustain_end + release_width;
-    let line_style = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
-    Line::new(
-        Point::new(plot_left, baseline),
-        Point::new(attack_end, plot_top),
-    )
-    .draw_styled(&line_style, display)?;
-    Line::new(
-        Point::new(attack_end, plot_top),
-        Point::new(decay_end, sustain_y),
-    )
-    .draw_styled(&line_style, display)?;
-    Line::new(
-        Point::new(decay_end, sustain_y),
-        Point::new(sustain_end, sustain_y),
-    )
-    .draw_styled(&line_style, display)?;
-    Line::new(
-        Point::new(sustain_end, sustain_y),
-        Point::new(release_end, baseline),
-    )
-    .draw_styled(&line_style, display)?;
-
-    Text::new("■ ADSR ■ ⠁⠃⠇⡇ ■", Point::new(7, 12), text_style).draw(display)?;
-    EncoderDisplay::new(
-        1,
-        "Attack",
-        Some(&format_time(attack_ms)),
-        Point::new(7, 49),
-    )
-    .draw(display)?;
-    EncoderDisplay::new(2, "Decay", Some(&format_time(decay_ms)), Point::new(70, 49))
-        .draw(display)?;
-    EncoderDisplay::new(
-        3,
-        "Sustain",
-        Some(&percentage_bar(values[2])),
-        Point::new(7, 59),
-    )
-    .draw(display)?;
-    EncoderDisplay::new(
-        4,
-        "Release",
-        Some(&format_time(release_ms)),
-        Point::new(70, 59),
-    )
-    .draw(display)?;
-    draw_screen_border(display)
-}
-
-fn draw_overdrive<D>(
-    display: &mut D,
-    enabled: Option<bool>,
-    kind: Option<u8>,
-    threshold: Option<u16>,
-) -> Result<(), D::Error>
-where
-    D: DrawTarget<Color = BinaryColor>,
-{
-    let enabled_text = match enabled {
-        Some(true) => "●",
-        Some(false) => "○",
-        None => "○",
-    };
-    let kind_text = match kind {
-        Some(0) => "Hard",
-        Some(1) => "Soft",
-        Some(2) => "Softer",
-        _ => "--",
-    };
-    let threshold_text = threshold
-        .map(|value| format!("{}", value))
-        .unwrap_or_else(|| "--".to_string());
-
-    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
-    Text::new(
-        &format!("■ DISTORTION ■{}■", enabled_text),
-        Point::new(7, 16),
-        text_style,
-    )
-    .draw(display)?;
-    EncoderDisplay::new(1, "Kind", Some(kind_text), Point::new(7, 27)).draw(display)?;
-    EncoderDisplay::new(2, "Threshold", Some(&threshold_text), Point::new(7, 37)).draw(display)?;
-    EncoderDisplay::new(3, "■x■", None, Point::new(7, 47)).draw(display)?;
-    EncoderDisplay::new(4, "■x■", None, Point::new(7, 57)).draw(display)?;
-
-    draw_screen_border(display)
-}
-
-fn draw_filter<D>(display: &mut D, parameters: FilterParameters) -> Result<(), D::Error>
-where
-    D: DrawTarget<Color = BinaryColor>,
-{
-    let enabled_text = match parameters.enabled {
-        Some(true) => "●",
-        Some(false) => "○",
-        None => "○",
-    };
-    let cutoff_text = parameters
-        .cutoff
-        .map(u16_progress_bar)
-        .unwrap_or_else(|| "--".to_string());
-    let resonance_text = parameters
-        .resonance
-        .map(u16_progress_bar)
-        .unwrap_or_else(|| "--".to_string());
-    let kind_text = match parameters.kind {
-        Some(0) => "Low-pass",
-        Some(1) => "High-pass",
-        Some(2) => "Band-pass",
-        Some(3) => "Notch",
-        _ => "○",
-    };
-    let slope_text = match parameters.slope {
-        Some(0) => "12dB",
-        Some(1) => "24dB",
-        _ => "○",
-    };
-
-    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
-    Text::new(
-        &format!("■ FILTER ■{}■{}■", enabled_text, slope_text),
-        Point::new(7, 16),
-        text_style,
-    )
-    .draw(display)?;
-    EncoderDisplay::new(1, "Cutoff", Some(&cutoff_text), Point::new(7, 27)).draw(display)?;
-    EncoderDisplay::new(2, "Resonance", Some(&resonance_text), Point::new(7, 37)).draw(display)?;
-    EncoderDisplay::new(3, "Kind", Some(kind_text), Point::new(7, 47)).draw(display)?;
-    EncoderDisplay::new(4, "■x■", None, Point::new(7, 57)).draw(display)?;
-
-    draw_screen_border(display)
-}
-
-fn draw_delay<D>(
-    display: &mut D,
-    enabled: Option<bool>,
-    time_ms: Option<u16>,
-    mix_percentage: Option<u8>,
-    feedback_percentage: Option<u8>,
-) -> Result<(), D::Error>
-where
-    D: DrawTarget<Color = BinaryColor>,
-{
-    let enabled_text = match enabled {
-        Some(true) => "●",
-        Some(false) => "○",
-        None => "○",
-    };
-    let time_text = time_ms
-        .map(|value| format!("{}ms", value))
-        .unwrap_or_else(|| "--".to_string());
-    let mix_text = mix_percentage
-        .map(percentage_bar)
-        .unwrap_or_else(|| "--".to_string());
-    let feedback_text = feedback_percentage
-        .map(percentage_bar)
-        .unwrap_or_else(|| "--".to_string());
-
-    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
-    Text::new(
-        &format!("■ DELAY ■{}■", enabled_text),
-        Point::new(7, 16),
-        text_style,
-    )
-    .draw(display)?;
-    EncoderDisplay::new(1, "TImE", Some(&time_text), Point::new(7, 27)).draw(display)?;
-    EncoderDisplay::new(2, "MiX", Some(&mix_text), Point::new(7, 37)).draw(display)?;
-    EncoderDisplay::new(3, "FeedBacK", Some(&feedback_text), Point::new(7, 47)).draw(display)?;
-    EncoderDisplay::new(4, "■x■", None, Point::new(7, 57)).draw(display)?;
-    draw_screen_border(display)
-}
-
-fn draw_flanger<D>(
-    display: &mut D,
-    enabled: Option<bool>,
-    base_delay_ms: Option<u16>,
-    depth_ms: Option<u16>,
-    rate_hz: Option<u16>,
-    mix_percentage: Option<u8>,
-) -> Result<(), D::Error>
-where
-    D: DrawTarget<Color = BinaryColor>,
-{
-    let enabled_text = match enabled {
-        Some(true) => "●",
-        Some(false) | None => "○",
-    };
-    let base_delay_text = base_delay_ms
-        .map(|value| format!("{value}ms"))
-        .unwrap_or_else(|| "--".to_string());
-    let depth_text = depth_ms
-        .map(|value| format!("{value}ms"))
-        .unwrap_or_else(|| "--".to_string());
-    let rate_text = rate_hz
-        .map(|value| format!("{value}Hz"))
-        .unwrap_or_else(|| "--".to_string());
-    let mix_text = mix_percentage
-        .map(percentage_bar)
-        .unwrap_or_else(|| "--".to_string());
-
-    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
-    Text::new(
-        &format!("■ FLANGER ■{}■", enabled_text),
-        Point::new(7, 16),
-        text_style,
-    )
-    .draw(display)?;
-    EncoderDisplay::new(1, "Delay", Some(&base_delay_text), Point::new(7, 27)).draw(display)?;
-    EncoderDisplay::new(2, "Depth", Some(&depth_text), Point::new(7, 37)).draw(display)?;
-    EncoderDisplay::new(3, "Rate", Some(&rate_text), Point::new(7, 47)).draw(display)?;
-    EncoderDisplay::new(4, "Mix", Some(&mix_text), Point::new(7, 57)).draw(display)?;
-    draw_screen_border(display)
-}
-
-fn draw_bitcrunch<D>(display: &mut D, enabled: Option<bool>) -> Result<(), D::Error>
-where
-    D: DrawTarget<Color = BinaryColor>,
-{
-    let enabled_text = match enabled {
-        Some(true) => "●",
-        Some(false) | None => "○",
-    };
-    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
-    Text::new(
-        &format!("■ BITCRUNCH ■{}■", enabled_text),
-        Point::new(7, 16),
-        text_style,
-    )
-    .draw(display)?;
-    EncoderDisplay::new(1, "ON/OFF", None, Point::new(7, 27)).draw(display)?;
-    EncoderDisplay::new(2, "■x■", None, Point::new(7, 37)).draw(display)?;
-    EncoderDisplay::new(3, "■x■", None, Point::new(7, 47)).draw(display)?;
-    EncoderDisplay::new(4, "■x■", None, Point::new(7, 57)).draw(display)?;
-    draw_screen_border(display)
-}
-
 fn draw_waveform<D>(display: &mut D, samples: &[i16; WAVEFORM_SAMPLE_COUNT]) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
@@ -1270,6 +1342,23 @@ where
 
     Ok(())
 }
+
+fn draw_welcome<D>(display: &mut D) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let mut logo_splash = Splash::new(embedded_graphics::image::ImageRaw::new(LOGO, 64));
+
+    logo_splash.draw(display)?;
+
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    Text::new("lsm", Point::new(8, 45), text_style).draw(display)?;
+    Text::new(&format!("v_{}", VERSION), Point::new(8, 55), text_style).draw(display)?;
+
+    draw_screen_border(display)
+}
+
+
 #[embassy_executor::task]
 pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
     let i2c_dev = I2cDevice::new(i2c_bus);
