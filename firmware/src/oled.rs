@@ -853,7 +853,7 @@ where
         GuiMenuIcon::PatchNumber(notice.patch_index / 10).draw(display, Point::new(5, 19))?;
         GuiMenuIcon::PatchNumber(notice.patch_index % 10).draw(display, Point::new(27, 19))?;
         let name: String = notice.name.chars().take(11).collect();
-        Text::new(&name, Point::new(55, 42), selected_text_style).draw(display)?;
+        Text::new(&name, Point::new(53, 34), selected_text_style).draw(display)?;
     } else {
         let title: String = format!("{} {}", notice.patch_index, notice.name)
             .chars()
