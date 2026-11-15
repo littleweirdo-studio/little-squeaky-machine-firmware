@@ -7,11 +7,11 @@ use embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice;
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, Timer};
 use embedded_graphics::Drawable;
-use embedded_graphics::mono_font::{MonoTextStyle, ascii::FONT_4X6, ascii::FONT_6X10};
+use embedded_graphics::mono_font::{MonoTextStyle, ascii::FONT_6X10};
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::{DrawTarget, Point, Size};
 use embedded_graphics::primitives::{
-    Circle, Line, PrimitiveStyle, Rectangle, RoundedRectangle, StyledDrawable,
+    Line, PrimitiveStyle, Rectangle, RoundedRectangle, StyledDrawable,
 };
 use embedded_graphics::text::Text;
 use embedded_graphics_unicodefonts::MONO_6X10;
@@ -44,17 +44,19 @@ use crate::I2c1Bus;
 use crate::VERSION;
 use crate::led::INITIAL_BRIGHTNESS;
 use crate::mapping::{
-    CHORD_CHANGED_EVENT_IDENTIFIER, CHORD_NAMES, CUTOFF_CHANGED_EVENT_IDENTIFIER,
-    DELAY_CHANGED_EVENT_IDENTIFIER, DELAY_MODE_EVENT_ID, ENCODER_USED_EVENT_IDENTIFIER,
-    ENVELOPE_CHANGED_EVENT_IDENTIFIER, ENVELOPE_MENU_OPTION_INDEX, ENVELOPE_MODE_EVENT_ID,
-    FILTER_CHANGED_EVENT_IDENTIFIER, FILTER_MENU_OPTION_INDEX, FILTER_MODE_EVENT_ID,
-    FM_CHANGED_EVENT_IDENTIFIER, FM_MODE_EVENT_ID, GUI_MENU_BUTTON_EVENT_IDENTIFIER,
-    GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER, GUI_MENU_ROTATION_EVENT_IDENTIFIER,
-    INITIAL_ENVELOPE_VALUES, INITIAL_KEYPAD_OCTAVE_SHIFT, INITIAL_LED_COLOR_INDEX, INITIAL_VOLUME,
-    KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER, LED_COLOR_NAMES, LED_SHOW_CHANGED_EVENT_IDENTIFIER,
-    LED_SHOW_MENU_OPTION_INDEX, MIDI_CHANGED_EVENT_IDENTIFIER, MIDI_MENU_OPTION_INDEX,
-    MIX_CHANGED_EVENT_IDENTIFIER, MIX_MENU_OPTION_INDEX, OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
-    OVERDRIVE_MODE_EVENT_ID, PATCH_SELECTION_EVENT_IDENTIFIER, PATCHES_MENU_OPTION_INDEX,
+    BITCRUNCH_CHANGED_EVENT_IDENTIFIER, BITCRUNCH_MENU_OPTION_INDEX, BITCRUNCH_MODE_EVENT_ID,
+    CUTOFF_CHANGED_EVENT_IDENTIFIER, DELAY_CHANGED_EVENT_IDENTIFIER, DELAY_MODE_EVENT_ID,
+    ENCODER_USED_EVENT_IDENTIFIER, ENVELOPE_CHANGED_EVENT_IDENTIFIER, ENVELOPE_MENU_OPTION_INDEX,
+    ENVELOPE_MODE_EVENT_ID, FILTER_CHANGED_EVENT_IDENTIFIER, FILTER_MENU_OPTION_INDEX,
+    FILTER_MODE_EVENT_ID, FLANGER_CHANGED_EVENT_IDENTIFIER, FLANGER_MENU_OPTION_INDEX,
+    FLANGER_MODE_EVENT_ID, FM_CHANGED_EVENT_IDENTIFIER, FM_MODE_EVENT_ID,
+    GUI_MENU_BUTTON_EVENT_IDENTIFIER, GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER,
+    GUI_MENU_ROTATION_EVENT_IDENTIFIER, INITIAL_ENVELOPE_VALUES, INITIAL_KEYPAD_OCTAVE_SHIFT,
+    INITIAL_LED_COLOR_INDEX, INITIAL_VOLUME, KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER,
+    LED_COLOR_NAMES, LED_SHOW_CHANGED_EVENT_IDENTIFIER, LED_SHOW_MENU_OPTION_INDEX,
+    MIDI_CHANGED_EVENT_IDENTIFIER, MIDI_MENU_OPTION_INDEX, MIX_CHANGED_EVENT_IDENTIFIER,
+    MIX_MENU_OPTION_INDEX, OVERDRIVE_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_MODE_EVENT_ID,
+    PATCH_SAVE_EVENT_IDENTIFIER, PATCH_SELECTION_EVENT_IDENTIFIER, PATCHES_MENU_OPTION_INDEX,
     VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER, VOLUME_CHANGED_EVENT_IDENTIFIER,
     WAVEFORM_CHANGED_EVENT_IDENTIFIER, envelope_time_ms,
 };
@@ -65,6 +67,7 @@ const WAVEFORM_BYTE_COUNT: usize = WAVEFORM_SAMPLE_COUNT * 2;
 const WAVEFORM_NAMES_KEY: u32 = 600;
 const WELCOME_SCREEN_DURATION: Duration = Duration::from_secs(3);
 const OCTAVE_OVERLAY_DURATION: Duration = Duration::from_millis(800);
+const PATCH_NOTICE_DURATION: Duration = Duration::from_millis(1600);
 const ABOUT_MENU_OPTION_INDEX: usize = 14;
 const ABOUT_TEXT: &str =
     "LttL Hi SQυεΛκY Things Machine v1.0 ♫ §QυεΛΛΛΛκκ Cαη ħαρρεη α⊥ αηψ тıмε! ©'26 HST∞LAB ♥♪♥";
@@ -118,18 +121,14 @@ fn create_patch_menu(filesystem: &mut WeirdoFileSystem<FlashStorage>, patch_coun
         MenuIcon::Patch,
     );
     for index in 0..patch_count {
-        let patch_index = index as u8;
-        let name = read_patch_name(filesystem, patch_index)
+        let name = read_patch_name(filesystem, index as u8)
             .unwrap_or_else(|| format!("Patch {}", index + 1));
+        let title: String = name.chars().take(18).collect();
         menu.add(
-            format!("{}", name),
+            title,
             MenuIcon::Patch,
             NO_MENU_EVENT.clone(),
-            Event {
-                event_identifier: GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER,
-                id: 0,
-                value: 0,
-            },
+            NO_ACTIVITY_EVENT.clone(),
         );
     }
     menu
@@ -184,28 +183,6 @@ fn draw_screen<D>(
         Some(DisplaySetting::About(about)) => {
             let _ = about.draw(display);
         }
-        Some(DisplaySetting::Patch {
-            name,
-            index,
-            browsing,
-        }) => {
-            let text_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
-            let _ = Text::new("PATCH SELECT", Point::new(7, 16), text_style).draw(display);
-            let _ = Text::new(name, Point::new(7, 31), text_style).draw(display);
-            let _ = Text::new(
-                &format!("Patch {}", *index as u16 + 1),
-                Point::new(7, 45),
-                text_style,
-            )
-            .draw(display);
-            let footer = if *browsing {
-                "Press 0 to load"
-            } else {
-                "Patch loaded"
-            };
-            let _ = Text::new(footer, Point::new(7, 56), text_style).draw(display);
-            let _ = draw_screen_border(display);
-        }
         Some(DisplaySetting::Envelope) => {
             let _ = draw_envelope(display, &state.envelope_values);
         }
@@ -228,6 +205,19 @@ fn draw_screen<D>(
                 state.delay_mix_percentage,
                 state.delay_feedback_percentage,
             );
+        }
+        Some(DisplaySetting::Flanger) => {
+            let _ = draw_flanger(
+                display,
+                state.flanger_enabled,
+                state.flanger_base_delay_ms,
+                state.flanger_depth_ms,
+                state.flanger_rate_hz,
+                state.flanger_mix_percentage,
+            );
+        }
+        Some(DisplaySetting::Bitcrunch) => {
+            let _ = draw_bitcrunch(display, state.bitcrunch_enabled);
         }
         Some(DisplaySetting::LedShow {
             brightness,
@@ -380,6 +370,40 @@ where
         .map(|_| ())
 }
 
+#[derive(Clone, Copy)]
+enum PatchNoticeAction {
+    Loaded,
+    LoadFailed,
+    Saved,
+    SaveFailed,
+}
+
+struct PatchNotice {
+    name: String,
+    action: PatchNoticeAction,
+}
+
+fn draw_patch_notice<D>(display: &mut D, notice: &PatchNotice) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let bounds = Rectangle::new(Point::new(8, 18), Size::new(112, 30));
+    bounds.draw_styled(&PrimitiveStyle::with_fill(BinaryColor::Off), display)?;
+    bounds.draw_styled(&PrimitiveStyle::with_stroke(BinaryColor::On, 1), display)?;
+
+    let message = match notice.action {
+        PatchNoticeAction::Loaded => "PATCH LOADED",
+        PatchNoticeAction::LoadFailed => "LOAD FAILED",
+        PatchNoticeAction::Saved => "PATCH SAVED",
+        PatchNoticeAction::SaveFailed => "SAVE FAILED",
+    };
+    let text_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
+    let name: String = notice.name.chars().take(16).collect();
+    Text::new(message, Point::new(15, 30), text_style).draw(display)?;
+    Text::new(&name, Point::new(15, 42), text_style).draw(display)?;
+    Ok(())
+}
+
 enum DisplaySetting {
     Waveform {
         name: String,
@@ -389,15 +413,12 @@ enum DisplaySetting {
     Voices,
     Mix,
     About(About),
-    Patch {
-        name: String,
-        index: u8,
-        browsing: bool,
-    },
     Envelope,
     Overdrive,
     Filter,
     Delay,
+    Flanger,
+    Bitcrunch,
     LedShow {
         brightness: u8,
         color_index: u8,
@@ -417,12 +438,12 @@ enum DisplayScreenKind {
     Voices,
     Mix,
     About,
-    Chord,
-    PatchBrowser,
     Envelope,
     Overdrive,
     Filter,
     Delay,
+    Flanger,
+    Bitcrunch,
     LedShow,
     Midi,
     Fm,
@@ -455,7 +476,7 @@ struct FilterParameters {
 struct MenuState {
     gui_open: bool,
     gui_selected_index: usize,
-    patch_active: bool,
+    patch_browsing: bool,
     patch_selected_index: usize,
 }
 
@@ -479,6 +500,14 @@ struct DisplayState {
     delay_time_ms: Option<u16>,
     delay_mix_percentage: Option<u8>,
     delay_feedback_percentage: Option<u8>,
+    flanger_active: bool,
+    flanger_enabled: Option<bool>,
+    flanger_base_delay_ms: Option<u16>,
+    flanger_depth_ms: Option<u16>,
+    flanger_rate_hz: Option<u16>,
+    flanger_mix_percentage: Option<u8>,
+    bitcrunch_active: bool,
+    bitcrunch_enabled: Option<bool>,
     fm_edit_mode: bool,
     fm_carrier_waveform: Option<u8>,
     fm_modulator_waveform: Option<u8>,
@@ -510,6 +539,14 @@ impl DisplayState {
             delay_time_ms: None,
             delay_mix_percentage: None,
             delay_feedback_percentage: None,
+            flanger_active: false,
+            flanger_enabled: None,
+            flanger_base_delay_ms: None,
+            flanger_depth_ms: None,
+            flanger_rate_hz: None,
+            flanger_mix_percentage: None,
+            bitcrunch_active: false,
+            bitcrunch_enabled: None,
             fm_edit_mode: false,
             fm_carrier_waveform: None,
             fm_modulator_waveform: None,
@@ -571,6 +608,12 @@ impl DisplayState {
         self.delay_time_ms = Some(patch.delay_config.delay_time);
         self.delay_mix_percentage = Some(patch.delay_config.mix_percentage);
         self.delay_feedback_percentage = Some(patch.delay_config.feedback_percentage);
+        self.flanger_enabled = Some(patch.flanger_config.enabled);
+        self.flanger_base_delay_ms = Some(patch.flanger_config.base_delay_time_ms);
+        self.flanger_depth_ms = Some(patch.flanger_config.depth_ms);
+        self.flanger_rate_hz = Some(patch.flanger_config.rate_hz);
+        self.flanger_mix_percentage = Some(patch.flanger_config.mix_percentage);
+        self.bitcrunch_enabled = Some(patch.bitcrunch_config.enabled);
         self.fm_carrier_waveform = Some(patch.fm_config.carrier_waveform);
         self.fm_modulator_waveform = Some(patch.fm_config.modulator_waveform);
         self.fm_ratio = Some(patch.fm_config.modulator_ratio);
@@ -669,6 +712,17 @@ impl DisplayState {
                 3 => patch.delay_config.feedback_percentage = value.min(100) as u8,
                 _ => {}
             },
+            FLANGER_CHANGED_EVENT_IDENTIFIER => match event.id {
+                0 => patch.flanger_config.enabled = value != 0,
+                1 => patch.flanger_config.base_delay_time_ms = value,
+                2 => patch.flanger_config.depth_ms = value,
+                3 => patch.flanger_config.rate_hz = value,
+                4 => patch.flanger_config.mix_percentage = value.min(100) as u8,
+                _ => {}
+            },
+            BITCRUNCH_CHANGED_EVENT_IDENTIFIER if event.id == 0 => {
+                patch.bitcrunch_config.enabled = value != 0;
+            }
             FM_CHANGED_EVENT_IDENTIFIER => match event.id {
                 0 => patch.fm_config.carrier_waveform = value.min(u8::MAX as u16) as u8,
                 1 => patch.fm_config.modulator_waveform = value.min(u8::MAX as u16) as u8,
@@ -694,19 +748,16 @@ fn display_screen_kind(setting: Option<&DisplaySetting>) -> DisplayScreenKind {
         Some(DisplaySetting::Voices) => DisplayScreenKind::Voices,
         Some(DisplaySetting::Mix) => DisplayScreenKind::Mix,
         Some(DisplaySetting::About(_)) => DisplayScreenKind::About,
-        Some(DisplaySetting::Patch { .. }) => DisplayScreenKind::PatchBrowser,
         Some(DisplaySetting::Envelope) => DisplayScreenKind::Envelope,
         Some(DisplaySetting::Overdrive) => DisplayScreenKind::Overdrive,
         Some(DisplaySetting::Filter) => DisplayScreenKind::Filter,
         Some(DisplaySetting::Delay) => DisplayScreenKind::Delay,
+        Some(DisplaySetting::Flanger) => DisplayScreenKind::Flanger,
+        Some(DisplaySetting::Bitcrunch) => DisplayScreenKind::Bitcrunch,
         Some(DisplaySetting::LedShow { .. }) => DisplayScreenKind::LedShow,
         Some(DisplaySetting::Midi { .. }) => DisplayScreenKind::Midi,
         Some(DisplaySetting::Fm) => DisplayScreenKind::Fm,
     }
-}
-
-fn is_patch_screen(setting: Option<&DisplaySetting>) -> bool {
-    matches!(setting, Some(DisplaySetting::Patch { .. }))
 }
 
 fn percentage_bar(value: u8) -> String {
@@ -1146,6 +1197,70 @@ where
     draw_screen_border(display)
 }
 
+fn draw_flanger<D>(
+    display: &mut D,
+    enabled: Option<bool>,
+    base_delay_ms: Option<u16>,
+    depth_ms: Option<u16>,
+    rate_hz: Option<u16>,
+    mix_percentage: Option<u8>,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let enabled_text = match enabled {
+        Some(true) => "●",
+        Some(false) | None => "○",
+    };
+    let base_delay_text = base_delay_ms
+        .map(|value| format!("{value}ms"))
+        .unwrap_or_else(|| "--".to_string());
+    let depth_text = depth_ms
+        .map(|value| format!("{value}ms"))
+        .unwrap_or_else(|| "--".to_string());
+    let rate_text = rate_hz
+        .map(|value| format!("{value}Hz"))
+        .unwrap_or_else(|| "--".to_string());
+    let mix_text = mix_percentage
+        .map(percentage_bar)
+        .unwrap_or_else(|| "--".to_string());
+
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    Text::new(
+        &format!("■ FLANGER ■{}■", enabled_text),
+        Point::new(7, 16),
+        text_style,
+    )
+    .draw(display)?;
+    EncoderDisplay::new(1, "Delay", Some(&base_delay_text), Point::new(7, 27)).draw(display)?;
+    EncoderDisplay::new(2, "Depth", Some(&depth_text), Point::new(7, 37)).draw(display)?;
+    EncoderDisplay::new(3, "Rate", Some(&rate_text), Point::new(7, 47)).draw(display)?;
+    EncoderDisplay::new(4, "Mix", Some(&mix_text), Point::new(7, 57)).draw(display)?;
+    draw_screen_border(display)
+}
+
+fn draw_bitcrunch<D>(display: &mut D, enabled: Option<bool>) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let enabled_text = match enabled {
+        Some(true) => "●",
+        Some(false) | None => "○",
+    };
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    Text::new(
+        &format!("■ BITCRUNCH ■{}■", enabled_text),
+        Point::new(7, 16),
+        text_style,
+    )
+    .draw(display)?;
+    EncoderDisplay::new(1, "ON/OFF", None, Point::new(7, 27)).draw(display)?;
+    EncoderDisplay::new(2, "■x■", None, Point::new(7, 37)).draw(display)?;
+    EncoderDisplay::new(3, "■x■", None, Point::new(7, 47)).draw(display)?;
+    EncoderDisplay::new(4, "■x■", None, Point::new(7, 57)).draw(display)?;
+    draw_screen_border(display)
+}
+
 fn draw_waveform<D>(display: &mut D, samples: &[i16; WAVEFORM_SAMPLE_COUNT]) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
@@ -1252,12 +1367,12 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
             None
         }
     };
-    let patch_menu_count = (sound_bank.amount_of_patches as usize).min(u8::MAX as usize + 1);
-    let mut patch_menu = create_patch_menu(&mut filesystem, patch_menu_count);
+    let patch_count = (sound_bank.amount_of_patches as usize).min(u8::MAX as usize + 1);
 
     let mut welcome_visible = true;
     let welcome_deadline = Instant::now() + WELCOME_SCREEN_DURATION;
     let mut gui_menu = create_gui_menu();
+    let mut patch_menu = create_patch_menu(&mut filesystem, patch_count);
     let mut menu_state = MenuState {
         gui_open: true,
         ..MenuState::default()
@@ -1265,11 +1380,22 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
     let mut state = DisplayState::new();
     let mut waveform_bytes = [0u8; WAVEFORM_BYTE_COUNT];
     let mut octave_overlay_deadline = None;
+    let mut patch_notice: Option<PatchNotice> = None;
+    let mut patch_notice_deadline = None;
     let mut screen_transition = false;
     loop {
         if octave_overlay_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             octave_overlay_deadline = None;
         }
+        if patch_notice_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            patch_notice_deadline = None;
+            patch_notice = None;
+        }
+        let visible_menu = if menu_state.patch_browsing {
+            &patch_menu
+        } else {
+            &gui_menu
+        };
         if core::mem::take(&mut screen_transition) {
             for offset in SCREEN_TRANSITION_OFFSETS {
                 let _ = display.clear(BinaryColor::Off);
@@ -1277,14 +1403,13 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                 draw_screen(
                     &mut offset_display,
                     welcome_visible,
-                    if menu_state.patch_active {
-                        Some(&patch_menu)
-                    } else {
-                        menu_state.gui_open.then_some(&gui_menu)
-                    },
+                    menu_state.gui_open.then_some(visible_menu),
                     &state,
                     waveform_names.as_deref(),
                 );
+                if let Some(notice) = patch_notice.as_ref() {
+                    let _ = draw_patch_notice(&mut offset_display, notice);
+                }
                 if octave_overlay_deadline.is_some() {
                     let _ = draw_octave_overlay(&mut offset_display, state.keypad_octave_shift);
                 }
@@ -1296,24 +1421,29 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
             draw_screen(
                 &mut display,
                 welcome_visible,
-                if menu_state.patch_active {
-                    Some(&patch_menu)
-                } else {
-                    menu_state.gui_open.then_some(&gui_menu)
-                },
+                menu_state.gui_open.then_some(visible_menu),
                 &state,
                 waveform_names.as_deref(),
             );
+            if let Some(notice) = patch_notice.as_ref() {
+                let _ = draw_patch_notice(&mut display, notice);
+            }
             if octave_overlay_deadline.is_some() {
                 let _ = draw_octave_overlay(&mut display, state.keypad_octave_shift);
             }
             let _ = display.flush().await;
         }
         let mut events: [Option<Event>; 50] = core::array::from_fn(|_| None);
-        if welcome_visible {
-            let wait_deadline = octave_overlay_deadline
-                .map(|overlay_deadline| overlay_deadline.min(welcome_deadline))
-                .unwrap_or(welcome_deadline);
+        let mut wait_deadline = welcome_visible.then_some(welcome_deadline);
+        for deadline in [octave_overlay_deadline, patch_notice_deadline]
+            .into_iter()
+            .flatten()
+        {
+            if wait_deadline.is_none_or(|current| deadline < current) {
+                wait_deadline = Some(deadline);
+            }
+        }
+        if let Some(wait_deadline) = wait_deadline {
             match select(NAVIGATION_SIGNAL.receive(), Timer::at(wait_deadline)).await {
                 Either::First(event) => events[0] = Some(event),
                 Either::Second(()) => {
@@ -1325,14 +1455,10 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                     if octave_overlay_deadline.is_some_and(|deadline| now >= deadline) {
                         octave_overlay_deadline = None;
                     }
-                    continue;
-                }
-            }
-        } else if let Some(overlay_deadline) = octave_overlay_deadline {
-            match select(NAVIGATION_SIGNAL.receive(), Timer::at(overlay_deadline)).await {
-                Either::First(event) => events[0] = Some(event),
-                Either::Second(()) => {
-                    octave_overlay_deadline = None;
+                    if patch_notice_deadline.is_some_and(|deadline| now >= deadline) {
+                        patch_notice_deadline = None;
+                        patch_notice = None;
+                    }
                     continue;
                 }
             }
@@ -1353,7 +1479,6 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
         let was_welcome_visible = welcome_visible;
         let previous_screen = display_screen_kind(state.setting.as_ref());
         let previous_gui_menu_open = menu_state.gui_open;
-        let previous_patch_menu_active = menu_state.patch_active;
         let mut about_selected = false;
         for event in events[..event_count].iter().flatten() {
             // Any encoder activity dismisses the welcome screen without changing the display mode.
@@ -1362,38 +1487,35 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                 continue;
             }
             match event.event_identifier {
-                // Menu button opens/closes the main menu, or confirms a highlighted patch.
+                // Menu button opens or closes the main menu.
                 GUI_MENU_BUTTON_EVENT_IDENTIFIER => {
-                    if menu_state.patch_active {
-                        patch_menu.select();
+                    menu_state.gui_open = event.value != 0;
+                    if menu_state.gui_open {
+                        welcome_visible = false;
+                        menu_state.patch_browsing = false;
                     } else {
-                        menu_state.gui_open = event.value != 0;
-                        if menu_state.gui_open {
-                            welcome_visible = false;
-                        } else {
-                            gui_menu.select();
-                            about_selected =
-                                menu_state.gui_selected_index == ABOUT_MENU_OPTION_INDEX;
-                        }
+                        gui_menu.select();
+                        about_selected = menu_state.gui_selected_index == ABOUT_MENU_OPTION_INDEX;
                     }
                 }
-                // Rotation moves the selection in whichever menu is currently active.
+                // Rotation scrolls the active patch list or main menu.
                 GUI_MENU_ROTATION_EVENT_IDENTIFIER => {
-                    if menu_state.patch_active {
-                        if patch_menu_count > 0 {
-                            menu_state.patch_selected_index = if event.value == 1 {
-                                if menu_state.patch_selected_index == 0 {
-                                    patch_menu_count - 1
+                    if menu_state.gui_open {
+                        if menu_state.patch_browsing {
+                            if patch_count > 0 {
+                                menu_state.patch_selected_index = if event.value == 1 {
+                                    if menu_state.patch_selected_index == 0 {
+                                        patch_count - 1
+                                    } else {
+                                        menu_state.patch_selected_index - 1
+                                    }
                                 } else {
-                                    menu_state.patch_selected_index - 1
-                                }
-                            } else {
-                                (menu_state.patch_selected_index + 1) % patch_menu_count
-                            };
-                            let _ = patch_menu.set_selected_index(menu_state.patch_selected_index);
-                        }
-                    } else if menu_state.gui_open {
-                        if event.value == 1 {
+                                    (menu_state.patch_selected_index + 1) % patch_count
+                                };
+                                let _ =
+                                    patch_menu.set_selected_index(menu_state.patch_selected_index);
+                            }
+                        } else if event.value == 1 {
                             gui_menu.prev();
                             menu_state.gui_selected_index = if menu_state.gui_selected_index == 0 {
                                 GUI_MENU_OPTIONS.len() - 1
@@ -1407,63 +1529,63 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         }
                     }
                 }
-                // A main-menu selection changes screens or enters the patch browser.
+                // A main-menu selection changes screens or starts patch selection.
                 GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER => {
-                    if menu_state.patch_active {
-                        esp_println::println!("unexpected patch menu selection event {}", event.id);
+                    if event.id as usize >= GUI_MENU_OPTIONS.len()
+                        || !gui_menu.set_selected_index(event.id as usize)
+                    {
+                        esp_println::println!("selected menu index {} is out of range", event.id);
                     } else {
-                        if event.id as usize >= GUI_MENU_OPTIONS.len()
-                            || !gui_menu.set_selected_index(event.id as usize)
-                        {
-                            esp_println::println!(
-                                "selected menu index {} is out of range",
-                                event.id
-                            );
-                        } else {
-                            menu_state.gui_selected_index = event.id as usize;
-                            about_selected |=
-                                menu_state.gui_selected_index == ABOUT_MENU_OPTION_INDEX;
-                            match menu_state.gui_selected_index {
-                                0 => state.setting = Some(DisplaySetting::Voices),
-                                MIX_MENU_OPTION_INDEX => state.setting = Some(DisplaySetting::Mix),
-                                FILTER_MENU_OPTION_INDEX => {
-                                    state.setting = Some(DisplaySetting::Filter)
-                                }
-                                ENVELOPE_MENU_OPTION_INDEX => {
-                                    state.setting = Some(DisplaySetting::Envelope)
-                                }
-                                LED_SHOW_MENU_OPTION_INDEX => {
-                                    state.setting = Some(DisplaySetting::LedShow {
-                                        brightness: INITIAL_BRIGHTNESS,
-                                        color_index: INITIAL_LED_COLOR_INDEX,
-                                        enabled: true,
-                                    })
-                                }
-                                MIDI_MENU_OPTION_INDEX => {
-                                    state.setting = Some(DisplaySetting::Midi {
-                                        usb_enabled: crate::USB_MIDI_ENABLED
-                                            .load(core::sync::atomic::Ordering::Acquire),
-                                        uart_enabled: crate::UART_MIDI_ENABLED
-                                            .load(core::sync::atomic::Ordering::Acquire),
-                                    })
-                                }
-                                PATCHES_MENU_OPTION_INDEX => {
-                                    if event.value == u16::MAX || patch_menu_count == 0 {
-                                        esp_println::println!(
-                                            "synth patch selection unavailable: no patches found"
-                                        );
-                                        state.setting = Some(DisplaySetting::Controls);
-                                    } else {
-                                        menu_state.patch_selected_index =
-                                            (event.value as usize).min(patch_menu_count - 1);
-                                        let _ = patch_menu
-                                            .set_selected_index(menu_state.patch_selected_index);
-                                        menu_state.patch_active = true;
-                                    }
-                                }
-                                ABOUT_MENU_OPTION_INDEX => {}
-                                _ => state.setting = Some(DisplaySetting::Controls),
+                        menu_state.gui_selected_index = event.id as usize;
+                        about_selected |= menu_state.gui_selected_index == ABOUT_MENU_OPTION_INDEX;
+                        match menu_state.gui_selected_index {
+                            0 => state.setting = Some(DisplaySetting::Voices),
+                            MIX_MENU_OPTION_INDEX => state.setting = Some(DisplaySetting::Mix),
+                            FILTER_MENU_OPTION_INDEX => {
+                                state.setting = Some(DisplaySetting::Filter)
                             }
+                            ENVELOPE_MENU_OPTION_INDEX => {
+                                state.setting = Some(DisplaySetting::Envelope)
+                            }
+                            FLANGER_MENU_OPTION_INDEX => {
+                                state.setting = Some(DisplaySetting::Flanger)
+                            }
+                            BITCRUNCH_MENU_OPTION_INDEX => {
+                                state.setting = Some(DisplaySetting::Bitcrunch)
+                            }
+                            LED_SHOW_MENU_OPTION_INDEX => {
+                                state.setting = Some(DisplaySetting::LedShow {
+                                    brightness: INITIAL_BRIGHTNESS,
+                                    color_index: INITIAL_LED_COLOR_INDEX,
+                                    enabled: true,
+                                })
+                            }
+                            MIDI_MENU_OPTION_INDEX => {
+                                state.setting = Some(DisplaySetting::Midi {
+                                    usb_enabled: crate::USB_MIDI_ENABLED
+                                        .load(core::sync::atomic::Ordering::Acquire),
+                                    uart_enabled: crate::UART_MIDI_ENABLED
+                                        .load(core::sync::atomic::Ordering::Acquire),
+                                })
+                            }
+                            PATCHES_MENU_OPTION_INDEX => {
+                                if event.value == u16::MAX || patch_count == 0 {
+                                    esp_println::println!(
+                                        "synth patch selection unavailable: no patches found"
+                                    );
+                                    menu_state.patch_browsing = false;
+                                } else {
+                                    menu_state.patch_selected_index =
+                                        (event.value as usize).min(patch_count - 1);
+                                    let _ = patch_menu
+                                        .set_selected_index(menu_state.patch_selected_index);
+                                    menu_state.patch_browsing = true;
+                                }
+                                menu_state.gui_open = true;
+                                state.setting = Some(DisplaySetting::Controls);
+                            }
+                            ABOUT_MENU_OPTION_INDEX => {}
+                            _ => state.setting = Some(DisplaySetting::Controls),
                         }
                     }
                 }
@@ -1541,7 +1663,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         }
                     }
                 }
-                // Patch value 1 previews while browsing; value 2 confirms and hydrates patch settings.
+                // Patch value 2 loads the selected patch and reports the result.
                 PATCH_SELECTION_EVENT_IDENTIFIER => {
                     if event.id as u16 >= sound_bank.amount_of_patches {
                         esp_println::println!(
@@ -1550,30 +1672,19 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         );
                         continue;
                     }
-                    if event.value != 1 && event.value != 2 {
+                    if event.value != 2 {
                         esp_println::println!("invalid patch selection state {}", event.value);
                         continue;
                     }
 
                     welcome_visible = false;
-                    if event.value == 2 {
-                        menu_state.patch_active = false;
-                    }
-                    let patch = if event.value == 2 {
-                        read_patch(&mut filesystem, event.id)
-                    } else {
-                        None
-                    };
+                    menu_state.patch_browsing = false;
+                    let patch = read_patch(&mut filesystem, event.id);
+                    let patch_loaded = patch.is_some();
                     let name = patch
                         .as_ref()
                         .map(|patch| patch.name.clone())
-                        .or_else(|| {
-                            if event.value == 1 {
-                                read_patch_name(&mut filesystem, event.id)
-                            } else {
-                                None
-                            }
-                        })
+                        .or_else(|| read_patch_name(&mut filesystem, event.id))
                         .unwrap_or_else(|| format!("Patch {}", event.id as u16 + 1));
                     if let Some(patch) = patch {
                         state.load_patch(patch);
@@ -1582,26 +1693,42 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                                 read_waveform_samples(&mut filesystem, index, &mut waveform_bytes)
                             });
                     }
-                    state.setting = Some(DisplaySetting::Patch {
+                    patch_notice = Some(PatchNotice {
                         name,
-                        index: event.id,
-                        browsing: event.value == 1,
+                        action: if patch_loaded {
+                            PatchNoticeAction::Loaded
+                        } else {
+                            PatchNoticeAction::LoadFailed
+                        },
                     });
+                    patch_notice_deadline = Some(Instant::now() + PATCH_NOTICE_DURATION);
+                    state.setting = Some(DisplaySetting::Controls);
+                }
+                PATCH_SAVE_EVENT_IDENTIFIER => {
+                    menu_state.patch_browsing = false;
+                    let name = read_patch_name(&mut filesystem, event.id)
+                        .unwrap_or_else(|| format!("Patch {}", event.id as u16 + 1));
+                    patch_notice = Some(PatchNotice {
+                        name,
+                        action: if event.value != 0 {
+                            PatchNoticeAction::Saved
+                        } else {
+                            PatchNoticeAction::SaveFailed
+                        },
+                    });
+                    patch_notice_deadline = Some(Instant::now() + PATCH_NOTICE_DURATION);
+                    state.setting = Some(DisplaySetting::Controls);
                 }
                 // Global controls keep their own display values; chord and octave events are overlays.
                 VOLUME_CHANGED_EVENT_IDENTIFIER => {
                     state.volume = event.value.min(127) as u8;
-                    if !matches!(state.setting, Some(DisplaySetting::Mix))
-                        && !is_patch_screen(state.setting.as_ref())
-                    {
+                    if !matches!(state.setting, Some(DisplaySetting::Mix)) {
                         state.setting = Some(DisplaySetting::Controls);
                     }
                 }
                 CUTOFF_CHANGED_EVENT_IDENTIFIER => {
                     state.cutoff = event.value.min(127) as u8;
-                    if !is_patch_screen(state.setting.as_ref()) {
-                        state.setting = Some(DisplaySetting::Controls);
-                    }
+                    state.setting = Some(DisplaySetting::Controls);
                 }
                 KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER => {
                     state.keypad_octave_shift = event.value as u8 as i8;
@@ -1731,6 +1858,66 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                     }
                     _ => {}
                 },
+                // Flanger mode toggles the screen; IDs 0-4 update enable, delay, depth, rate, and mix.
+                FLANGER_CHANGED_EVENT_IDENTIFIER => match event.id {
+                    FLANGER_MODE_EVENT_ID => {
+                        state.flanger_active = event.value != 0;
+                        state.setting = if state.flanger_active {
+                            Some(DisplaySetting::Flanger)
+                        } else {
+                            None
+                        };
+                    }
+                    0 => {
+                        state.flanger_enabled = Some(event.value != 0);
+                        if state.flanger_active {
+                            state.setting = Some(DisplaySetting::Flanger);
+                        }
+                    }
+                    1 => {
+                        state.flanger_base_delay_ms = Some(event.value);
+                        if state.flanger_active {
+                            state.setting = Some(DisplaySetting::Flanger);
+                        }
+                    }
+                    2 => {
+                        state.flanger_depth_ms = Some(event.value);
+                        if state.flanger_active {
+                            state.setting = Some(DisplaySetting::Flanger);
+                        }
+                    }
+                    3 => {
+                        state.flanger_rate_hz = Some(event.value);
+                        if state.flanger_active {
+                            state.setting = Some(DisplaySetting::Flanger);
+                        }
+                    }
+                    4 => {
+                        state.flanger_mix_percentage = Some(event.value.min(100) as u8);
+                        if state.flanger_active {
+                            state.setting = Some(DisplaySetting::Flanger);
+                        }
+                    }
+                    _ => {}
+                },
+                // Bitcrunch mode shows its screen; event 0 updates its enabled state.
+                BITCRUNCH_CHANGED_EVENT_IDENTIFIER => match event.id {
+                    BITCRUNCH_MODE_EVENT_ID => {
+                        state.bitcrunch_active = event.value != 0;
+                        state.setting = if state.bitcrunch_active {
+                            Some(DisplaySetting::Bitcrunch)
+                        } else {
+                            None
+                        };
+                    }
+                    0 => {
+                        state.bitcrunch_enabled = Some(event.value != 0);
+                        if state.bitcrunch_active {
+                            state.setting = Some(DisplaySetting::Bitcrunch);
+                        }
+                    }
+                    _ => {}
+                },
                 // FM mode toggles the screen; IDs 0-3 update carrier, modulator, ratio, and depth.
                 FM_CHANGED_EVENT_IDENTIFIER => match event.id {
                     FM_MODE_EVENT_ID => {
@@ -1779,7 +1966,6 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
         }
         screen_transition = (was_welcome_visible != welcome_visible)
             || previous_screen != display_screen_kind(state.setting.as_ref())
-            || previous_gui_menu_open != menu_state.gui_open
-            || previous_patch_menu_active != menu_state.patch_active;
+            || previous_gui_menu_open != menu_state.gui_open;
     }
 }

@@ -23,6 +23,7 @@ pub const CHORD_CHANGED_EVENT_IDENTIFIER: u8 = 248;
 pub const KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER: u8 = 243;
 pub const ENCODER_USED_EVENT_IDENTIFIER: u8 = 242;
 pub const PATCH_SELECTION_EVENT_IDENTIFIER: u8 = 241;
+pub const PATCH_SAVE_EVENT_IDENTIFIER: u8 = 229;
 pub const GUI_MENU_BUTTON_EVENT_IDENTIFIER: u8 = 240;
 pub const GUI_MENU_ROTATION_EVENT_IDENTIFIER: u8 = 239;
 pub const GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER: u8 = 238;
@@ -37,6 +38,8 @@ pub const VOICE_NOISE_CONTROL: u8 = 106;
 pub const VOICE_GAIN_CONTROL: u8 = 107;
 pub const VOICE_STATUS_CONTROL: u8 = 108;
 pub const PATCHES_MENU_OPTION_INDEX: usize = 13;
+pub const PATCH_SAVE_INDEX_HIGH_CONTROL: u8 = 98;
+pub const PATCH_SAVE_CONTROL: u8 = 99;
 pub const LED_SHOW_MENU_OPTION_INDEX: usize = 12;
 pub const LED_SHOW_CHANGED_EVENT_IDENTIFIER: u8 = 234;
 pub const MIX_CHANGED_EVENT_IDENTIFIER: u8 = 233;
@@ -72,6 +75,8 @@ pub const INITIAL_LED_COLOR_INDEX: u8 = 17;
 pub const ENVELOPE_MENU_OPTION_INDEX: usize = 7;
 pub const OVERDRIVE_MENU_OPTION_INDEX: usize = 2;
 pub const DELAY_MENU_OPTION_INDEX: usize = 3;
+pub const FLANGER_MENU_OPTION_INDEX: usize = 4;
+pub const BITCRUNCH_MENU_OPTION_INDEX: usize = 5;
 pub const FILTER_MENU_OPTION_INDEX: usize = 6;
 pub const CHORD_NAMES: [&str; 8] = [
     "Major",
@@ -113,6 +118,17 @@ fn led_color(index: u8) -> RGB8 {
     LED_COLORS[index as usize]
 }
 
+fn handle_flanger_submenu(event: &Event) -> Option<(u8, u8)> {
+    let value = (event.value == encoder::ENCODER_CLOCKWISE) as u8;
+    match event.id {
+        0 => Some((FLANGER_BASE_DELAY_CONTROL, value)),
+        1 => Some((FLANGER_DEPTH_CONTROL, value)),
+        2 => Some((FLANGER_RATE_CONTROL, value)),
+        3 => Some((FLANGER_MIX_CONTROL, value)),
+        _ => None,
+    }
+}
+
 fn menu_action_key_is_active(
     key_id: u8,
     gui_menu_open: bool,
@@ -122,9 +138,15 @@ fn menu_action_key_is_active(
     filter_menu_active: bool,
     overdrive_menu_active: bool,
     delay_menu_active: bool,
+    flanger_menu_active: bool,
+    bitcrunch_menu_active: bool,
     midi_menu_active: bool,
 ) -> bool {
-    if gui_menu_open || patch_selection_mode || !menu_option_selected {
+    if patch_selection_mode {
+        return matches!(key_id, FM_KEY_ID | 1);
+    }
+
+    if gui_menu_open || !menu_option_selected {
         return false;
     }
 
@@ -132,7 +154,11 @@ fn menu_action_key_is_active(
         key_id == FM_KEY_ID
     } else if filter_menu_active {
         matches!(key_id, FILTER_ENABLE_KEY_ID | FILTER_SLOPE_KEY_ID)
-    } else if overdrive_menu_active || delay_menu_active {
+    } else if overdrive_menu_active
+        || delay_menu_active
+        || flanger_menu_active
+        || bitcrunch_menu_active
+    {
         key_id == FM_KEY_ID
     } else if midi_menu_active {
         matches!(key_id, MIDI_USB_KEY_ID | MIDI_UART_KEY_ID)
@@ -257,6 +283,18 @@ pub const DELAY_TIME_CONTROL: u8 = 115;
 pub const DELAY_MIX_CONTROL: u8 = 116;
 pub const DELAY_FEEDBACK_CONTROL: u8 = 117;
 pub const DELAY_STATUS_CONTROL: u8 = 118;
+pub const FLANGER_CHANGED_EVENT_IDENTIFIER: u8 = 231;
+pub const FLANGER_MODE_EVENT_ID: u8 = 8;
+pub const FLANGER_ENABLE_CONTROL: u8 = 90;
+pub const FLANGER_BASE_DELAY_CONTROL: u8 = 91;
+pub const FLANGER_DEPTH_CONTROL: u8 = 92;
+pub const FLANGER_RATE_CONTROL: u8 = 93;
+pub const FLANGER_MIX_CONTROL: u8 = 94;
+pub const FLANGER_STATUS_CONTROL: u8 = 95;
+pub const BITCRUNCH_ENABLE_CONTROL: u8 = 96;
+pub const BITCRUNCH_STATUS_CONTROL: u8 = 97;
+pub const BITCRUNCH_CHANGED_EVENT_IDENTIFIER: u8 = 230;
+pub const BITCRUNCH_MODE_EVENT_ID: u8 = 9;
 const KEYPAD_OCTAVE_UP_KEY_ID: u8 = ENVELOPE_KEY_ID;
 //
 pub const FM_CHANGED_EVENT_IDENTIFIER: u8 = 236;
@@ -383,10 +421,13 @@ pub async fn mapping_task() {
         .unwrap_or(0)
         .min(u8::MAX as usize + 1);
     let mut patch_selection_mode = false;
+    let mut suppress_key_release = None;
     let mut menu_option_selected = false;
     let mut voice_parameters_active = false;
     let mut overdrive_menu_active = false;
     let mut delay_menu_active = false;
+    let mut flanger_menu_active = false;
+    let mut bitcrunch_menu_active = false;
     let mut filter_menu_active = false;
     let mut mix_menu_active = false;
     let mut led_show_menu_active = false;
@@ -418,14 +459,24 @@ pub async fn mapping_task() {
             );
         };
         match event.event_identifier {
-            // Hardware menu button: toggles the GUI menu or confirms a highlighted patch.
+            // Hardware menu button: toggles the GUI menu or exits patch selection.
             keyboard_input::GPIO0_MENU_BUTTON_PRESSED => {
                 if patch_selection_mode {
+                    patch_selection_mode = false;
+                    menu_option_selected = false;
+                    suppress_key_release = Some(event.id);
+                    gui_menu_open = true;
+                    LED_MESSAGE_CHANNEL
+                        .send(LedMessage {
+                            color: colors::BLACK,
+                            id: PATCH_KEY_LED_ID,
+                        })
+                        .await;
                     NAVIGATION_SIGNAL
                         .send(Event {
                             event_identifier: GUI_MENU_BUTTON_EVENT_IDENTIFIER,
                             id: 0,
-                            value: 2,
+                            value: 1,
                         })
                         .await;
                 } else {
@@ -472,8 +523,28 @@ pub async fn mapping_task() {
                                 })
                                 .await;
                         }
+                        if flanger_menu_active {
+                            NAVIGATION_SIGNAL
+                                .send(Event {
+                                    event_identifier: FLANGER_CHANGED_EVENT_IDENTIFIER,
+                                    id: FLANGER_MODE_EVENT_ID,
+                                    value: 0,
+                                })
+                                .await;
+                        }
+                        if bitcrunch_menu_active {
+                            NAVIGATION_SIGNAL
+                                .send(Event {
+                                    event_identifier: BITCRUNCH_CHANGED_EVENT_IDENTIFIER,
+                                    id: BITCRUNCH_MODE_EVENT_ID,
+                                    value: 0,
+                                })
+                                .await;
+                        }
                         overdrive_menu_active = false;
                         delay_menu_active = false;
+                        flanger_menu_active = false;
+                        bitcrunch_menu_active = false;
                         filter_menu_active = false;
                     }
                     LED_MESSAGE_CHANNEL
@@ -497,36 +568,7 @@ pub async fn mapping_task() {
             }
             // GUI selection: activates the highlighted menu option or commits a patch choice.
             GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER => {
-                if patch_selection_mode {
-                    if event.id as usize >= patch_count {
-                        println!("selected patch index {} is out of range", event.id);
-                    } else {
-                        selected_patch = event.id;
-                        sender
-                            .publish(midi_msg::MidiMsg::ChannelVoice {
-                                channel: Channel::Ch1,
-                                msg: midi_msg::ChannelVoiceMsg::ProgramChange {
-                                    program: selected_patch,
-                                },
-                            })
-                            .await;
-                        patch_selection_mode = false;
-                        LED_MESSAGE_CHANNEL
-                            .send(LedMessage {
-                                color: colors::BLACK,
-                                id: PATCH_KEY_LED_ID,
-                            })
-                            .await;
-                        NAVIGATION_SIGNAL
-                            .send(Event {
-                                event_identifier: PATCH_SELECTION_EVENT_IDENTIFIER,
-                                id: selected_patch,
-                                value: 2,
-                            })
-                            .await;
-                    }
-                } else {
-                    menu_option_selected = true;
+                menu_option_selected = true;
                     voice_parameters_active = event.id == 0;
                     mix_menu_active = event.id as usize == MIX_MENU_OPTION_INDEX;
                     let selecting_envelope = event.id as usize == ENVELOPE_MENU_OPTION_INDEX;
@@ -568,17 +610,44 @@ pub async fn mapping_task() {
                             })
                             .await;
                     }
+                    if flanger_menu_active && event.id as usize != FLANGER_MENU_OPTION_INDEX {
+                        NAVIGATION_SIGNAL
+                            .send(Event {
+                                event_identifier: FLANGER_CHANGED_EVENT_IDENTIFIER,
+                                id: FLANGER_MODE_EVENT_ID,
+                                value: 0,
+                            })
+                            .await;
+                    }
+                    if bitcrunch_menu_active && event.id as usize != BITCRUNCH_MENU_OPTION_INDEX {
+                        NAVIGATION_SIGNAL
+                            .send(Event {
+                                event_identifier: BITCRUNCH_CHANGED_EVENT_IDENTIFIER,
+                                id: BITCRUNCH_MODE_EVENT_ID,
+                                value: 0,
+                            })
+                            .await;
+                    }
                     overdrive_menu_active = event.id as usize == OVERDRIVE_MENU_OPTION_INDEX;
                     delay_menu_active = event.id as usize == DELAY_MENU_OPTION_INDEX;
+                    flanger_menu_active = event.id as usize == FLANGER_MENU_OPTION_INDEX;
+                    bitcrunch_menu_active = event.id as usize == BITCRUNCH_MENU_OPTION_INDEX;
                     filter_menu_active = event.id as usize == FILTER_MENU_OPTION_INDEX;
                     led_show_menu_active = event.id as usize == LED_SHOW_MENU_OPTION_INDEX;
                     midi_menu_active = event.id as usize == MIDI_MENU_OPTION_INDEX;
                     if event.id as usize == PATCHES_MENU_OPTION_INDEX && patch_count > 0 {
                         patch_selection_mode = true;
+                        gui_menu_open = true;
+                        LED_MESSAGE_CHANNEL
+                            .send(LedMessage {
+                                color: colors::BLACK,
+                                id: PATCH_KEY_LED_ID,
+                            })
+                            .await;
                         LED_MESSAGE_CHANNEL
                             .send(LedMessage {
                                 color: colors::BLUE,
-                                id: PATCH_KEY_LED_ID,
+                                id: GPIO0_MENU_LED_ID,
                             })
                             .await;
                     }
@@ -673,6 +742,46 @@ pub async fn mapping_task() {
                             })
                             .await;
                     }
+                    if flanger_menu_active {
+                        NAVIGATION_SIGNAL
+                            .send(Event {
+                                event_identifier: FLANGER_CHANGED_EVENT_IDENTIFIER,
+                                id: FLANGER_MODE_EVENT_ID,
+                                value: 1,
+                            })
+                            .await;
+                        sender
+                            .publish(midi_msg::MidiMsg::ChannelVoice {
+                                channel: Channel::Ch1,
+                                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                    control: midi_msg::ControlChange::CC {
+                                        control: FLANGER_STATUS_CONTROL,
+                                        value: 0,
+                                    },
+                                },
+                            })
+                            .await;
+                    }
+                    if bitcrunch_menu_active {
+                        NAVIGATION_SIGNAL
+                            .send(Event {
+                                event_identifier: BITCRUNCH_CHANGED_EVENT_IDENTIFIER,
+                                id: BITCRUNCH_MODE_EVENT_ID,
+                                value: 1,
+                            })
+                            .await;
+                        sender
+                            .publish(midi_msg::MidiMsg::ChannelVoice {
+                                channel: Channel::Ch1,
+                                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                    control: midi_msg::ControlChange::CC {
+                                        control: BITCRUNCH_STATUS_CONTROL,
+                                        value: 0,
+                                    },
+                                },
+                            })
+                            .await;
+                    }
                     if led_show_menu_active {
                         LED_POWER_CHANNEL.send(leds_enabled).await;
                         set_encoder_led_color(note_led_color).await;
@@ -688,7 +797,6 @@ pub async fn mapping_task() {
                                     value,
                                 })
                                 .await;
-                        }
                     }
                     if filter_menu_active {
                         NAVIGATION_SIGNAL
@@ -887,18 +995,7 @@ pub async fn mapping_task() {
                         value: event.value,
                     })
                     .await;
-                if gui_menu_open {
-                    if event.id == 3 {
-                        NAVIGATION_SIGNAL
-                            .send(Event {
-                                event_identifier: GUI_MENU_ROTATION_EVENT_IDENTIFIER,
-                                id: event.id,
-                                value: event.value,
-                            })
-                            .await;
-                    }
-                    continue;
-                } else if patch_selection_mode {
+                if patch_selection_mode {
                     if event.id == 3 && patch_count > 0 {
                         selected_patch = if event.value == encoder::ENCODER_CLOCKWISE {
                             if selected_patch == 0 {
@@ -917,6 +1014,18 @@ pub async fn mapping_task() {
                             })
                             .await;
                     }
+                    continue;
+                } else if gui_menu_open {
+                    if event.id == 3 {
+                        NAVIGATION_SIGNAL
+                            .send(Event {
+                                event_identifier: GUI_MENU_ROTATION_EVENT_IDENTIFIER,
+                                id: event.id,
+                                value: event.value,
+                            })
+                            .await;
+                    }
+                    continue;
                 } else if led_show_menu_active {
                     match event.id {
                         0 => {
@@ -1038,6 +1147,19 @@ pub async fn mapping_task() {
                             })
                             .await;
                     }
+                } else if flanger_menu_active {
+                    if let Some((control, value)) = handle_flanger_submenu(&event) {
+                        sender
+                            .publish(midi_msg::MidiMsg::ChannelVoice {
+                                channel: Channel::Ch1,
+                                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                    control: midi_msg::ControlChange::CC { control, value },
+                                },
+                            })
+                            .await;
+                    }
+                } else if bitcrunch_menu_active {
+                    // Bitcrunch has no encoder-adjustable parameters.
                 } else if filter_menu_active {
                     if let Some((control, value)) = handle_filter_submenu(&event) {
                         sender
@@ -1214,6 +1336,72 @@ pub async fn mapping_task() {
             }
             // Key press: handles octave shifts, mode/effect toggles, and note-on or sequencer actions.
             keyboard_input::KEYPAD_EVENT_DOWN => {
+                if patch_selection_mode && !seq_active && synth_active {
+                    match event.id {
+                        FM_KEY_ID => {
+                            sender
+                                .publish(midi_msg::MidiMsg::ChannelVoice {
+                                    channel: Channel::Ch1,
+                                    msg: midi_msg::ChannelVoiceMsg::ProgramChange {
+                                        program: selected_patch,
+                                    },
+                                })
+                                .await;
+                            NAVIGATION_SIGNAL
+                                .send(Event {
+                                    event_identifier: PATCH_SELECTION_EVENT_IDENTIFIER,
+                                    id: selected_patch,
+                                    value: 2,
+                                })
+                                .await;
+                            patch_selection_mode = false;
+                            menu_option_selected = false;
+                            suppress_key_release = Some(event.id);
+                            LED_MESSAGE_CHANNEL
+                                .send(LedMessage {
+                                    color: colors::BLACK,
+                                    id: PATCH_KEY_LED_ID,
+                                })
+                                .await;
+                            continue;
+                        }
+                        1 => {
+                            sender
+                                .publish(midi_msg::MidiMsg::ChannelVoice {
+                                    channel: Channel::Ch1,
+                                    msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                        control: midi_msg::ControlChange::CC {
+                                            control: PATCH_SAVE_INDEX_HIGH_CONTROL,
+                                            value: selected_patch >> 7,
+                                        },
+                                    },
+                                })
+                                .await;
+                            sender
+                                .publish(midi_msg::MidiMsg::ChannelVoice {
+                                    channel: Channel::Ch1,
+                                    msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                        control: midi_msg::ControlChange::CC {
+                                            control: PATCH_SAVE_CONTROL,
+                                            value: selected_patch & 0x7F,
+                                        },
+                                    },
+                                })
+                                .await;
+                            patch_selection_mode = false;
+                            menu_option_selected = false;
+                            LED_MESSAGE_CHANNEL
+                                .send(LedMessage {
+                                    color: colors::BLACK,
+                                    id: PATCH_KEY_LED_ID,
+                                })
+                                .await;
+                            continue;
+                        }
+                        _ => {}
+                    }
+                }
+
                 if matches!(
                     event.id,
                     KEYPAD_OCTAVE_DOWN_KEY_ID | KEYPAD_OCTAVE_UP_KEY_ID
@@ -1250,6 +1438,8 @@ pub async fn mapping_task() {
                         filter_menu_active,
                         overdrive_menu_active,
                         delay_menu_active,
+                        flanger_menu_active,
+                        bitcrunch_menu_active,
                         midi_menu_active,
                     )
                 {
@@ -1604,6 +1794,40 @@ pub async fn mapping_task() {
                         })
                         .await;
                 } else if event.id == FM_KEY_ID
+                    && flanger_menu_active
+                    && !voice_parameters_active
+                    && !seq_active
+                    && synth_active
+                {
+                    sender
+                        .publish(midi_msg::MidiMsg::ChannelVoice {
+                            channel: Channel::Ch1,
+                            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                control: midi_msg::ControlChange::CC {
+                                    control: FLANGER_ENABLE_CONTROL,
+                                    value: 0,
+                                },
+                            },
+                        })
+                        .await;
+                } else if event.id == FM_KEY_ID
+                    && bitcrunch_menu_active
+                    && !voice_parameters_active
+                    && !seq_active
+                    && synth_active
+                {
+                    sender
+                        .publish(midi_msg::MidiMsg::ChannelVoice {
+                            channel: Channel::Ch1,
+                            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                control: midi_msg::ControlChange::CC {
+                                    control: BITCRUNCH_ENABLE_CONTROL,
+                                    value: 0,
+                                },
+                            },
+                        })
+                        .await;
+                } else if event.id == FM_KEY_ID
                     && !voice_parameters_active
                     && !seq_active
                     && synth_active
@@ -1864,6 +2088,9 @@ pub async fn mapping_task() {
                             led_remap = FM_KEY_LED_ID;
                         }
                     }
+                    if bitcrunch_menu_active && event.id == FM_KEY_ID {
+                        led_remap = 99;
+                    }
                     if led_remap != 99 {
                         LED_MESSAGE_CHANNEL
                             .send(LedMessage {
@@ -1919,6 +2146,10 @@ pub async fn mapping_task() {
 
             // Key release: sends note-off and clears the corresponding key/effect LED.
             keyboard_input::KEYPAD_EVENT_UP => {
+                if suppress_key_release == Some(event.id) {
+                    suppress_key_release = None;
+                    continue;
+                }
                 if REMAP_MIDI[event.id as usize] == 99
                     && !menu_action_key_is_active(
                         event.id,
@@ -1929,6 +2160,8 @@ pub async fn mapping_task() {
                         filter_menu_active,
                         overdrive_menu_active,
                         delay_menu_active,
+                        flanger_menu_active,
+                        bitcrunch_menu_active,
                         midi_menu_active,
                     )
                 {
@@ -1954,6 +2187,13 @@ pub async fn mapping_task() {
                 }
                 if led_show_menu_active && event.id == FM_KEY_ID {
                     remap = 99;
+                    led_remap = 99;
+                }
+                if flanger_menu_active && event.id == FM_KEY_ID {
+                    remap = 99;
+                    led_remap = 99;
+                }
+                if bitcrunch_menu_active && event.id == FM_KEY_ID {
                     led_remap = 99;
                 }
                 if voice_parameters_active && remap == 99 {
@@ -1985,6 +2225,8 @@ pub async fn mapping_task() {
                     && !voice_parameters_active
                     && !filter_menu_active
                     && !led_show_menu_active
+                    && !flanger_menu_active
+                    && !bitcrunch_menu_active
                 {
                     led_remap = FM_KEY_LED_ID;
                 }

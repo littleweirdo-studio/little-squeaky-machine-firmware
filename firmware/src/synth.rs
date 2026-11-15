@@ -42,17 +42,21 @@ use crate::{
     MIDI_MESSAGE_CHANNEL, MIX_INPUT,
     led::{LED_MESSAGE_CHANNEL, LedMessage},
     mapping::{
+        BITCRUNCH_CHANGED_EVENT_IDENTIFIER, BITCRUNCH_ENABLE_CONTROL, BITCRUNCH_STATUS_CONTROL,
         DELAY_CHANGED_EVENT_IDENTIFIER, DELAY_ENABLE_CONTROL, DELAY_FEEDBACK_CONTROL,
         DELAY_MIX_CONTROL, DELAY_STATUS_CONTROL, DELAY_TIME_CONTROL,
         FILTER_CHANGED_EVENT_IDENTIFIER, FILTER_CUTOFF_CONTROL, FILTER_ENABLE_CONTROL,
         FILTER_KIND_CONTROL, FILTER_RESONANCE_CONTROL, FILTER_SLOPE_CONTROL, FILTER_STATUS_CONTROL,
+        FLANGER_BASE_DELAY_CONTROL, FLANGER_CHANGED_EVENT_IDENTIFIER, FLANGER_DEPTH_CONTROL,
+        FLANGER_ENABLE_CONTROL, FLANGER_MIX_CONTROL, FLANGER_RATE_CONTROL, FLANGER_STATUS_CONTROL,
         FM_CARRIER_WAVEFORM_CONTROL, FM_CHANGED_EVENT_IDENTIFIER, FM_DEPTH_CONTROL, FM_KEY_LED_ID,
         FM_RATIO_CONTROL, FM_STATUS_CONTROL, FM_WAVEFORM_CONTROL, MIX_CHANGED_EVENT_IDENTIFIER,
         MIX_GAIN_CONTROL, MIX_PAN_CONTROL, MIX_REFRESH_CONTROL, OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
         OVERDRIVE_ENABLE_CONTROL, OVERDRIVE_KIND_CONTROL, OVERDRIVE_STATUS_CONTROL,
-        OVERDRIVE_THRESHOLD_CONTROL, VOICE_GAIN_CONTROL, VOICE_GLIDE_CONTROL, VOICE_NOISE_CONTROL,
-        VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER, VOICE_STATUS_CONTROL, VOICE_WAVEFORM_CONTROL,
-        envelope_time_ms,
+        OVERDRIVE_THRESHOLD_CONTROL, PATCH_SAVE_CONTROL, PATCH_SAVE_EVENT_IDENTIFIER,
+        PATCH_SAVE_INDEX_HIGH_CONTROL, VOICE_GAIN_CONTROL, VOICE_GLIDE_CONTROL,
+        VOICE_NOISE_CONTROL, VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER, VOICE_STATUS_CONTROL,
+        VOICE_WAVEFORM_CONTROL, envelope_time_ms,
     },
 };
 
@@ -218,6 +222,172 @@ fn notify_delay_setting(synth: &mut Synth, id: u8) {
         .is_err()
     {
         println!("delay display event dropped: navigation queue full");
+    }
+}
+
+fn notify_flanger_settings(synth: &mut Synth) {
+    let (enabled, base_delay, depth, rate, mix) = synth.control().flanger_settings();
+    notify_key1_led(enabled);
+    for (id, value) in [
+        (0, enabled as u16),
+        (1, base_delay),
+        (2, depth),
+        (3, rate),
+        (4, mix as u16),
+    ] {
+        if NAVIGATION_SIGNAL
+            .try_send(Event {
+                event_identifier: FLANGER_CHANGED_EVENT_IDENTIFIER,
+                id,
+                value,
+            })
+            .is_err()
+        {
+            println!("flanger display event dropped: navigation queue full");
+        }
+    }
+}
+
+fn notify_flanger_setting(synth: &mut Synth, id: u8) {
+    let (enabled, base_delay, depth, rate, mix) = synth.control().flanger_settings();
+    if id == 0 {
+        notify_key1_led(enabled);
+    }
+    let value = match id {
+        0 => enabled as u16,
+        1 => base_delay,
+        2 => depth,
+        3 => rate,
+        4 => mix as u16,
+        _ => return,
+    };
+
+    if NAVIGATION_SIGNAL
+        .try_send(Event {
+            event_identifier: FLANGER_CHANGED_EVENT_IDENTIFIER,
+            id,
+            value,
+        })
+        .is_err()
+    {
+        println!("flanger display event dropped: navigation queue full");
+    }
+}
+
+fn notify_bitcrunch_setting(synth: &mut Synth) {
+    let enabled = synth.control().bitcrunch_enabled();
+    notify_key1_led(enabled);
+    if NAVIGATION_SIGNAL
+        .try_send(Event {
+            event_identifier: BITCRUNCH_CHANGED_EVENT_IDENTIFIER,
+            id: 0,
+            value: enabled as u16,
+        })
+        .is_err()
+    {
+        println!("bitcrunch display event dropped: navigation queue full");
+    }
+}
+
+fn save_patch_to_flash(
+    synth: &mut Synth,
+    filesystem: &mut WeirdoFileSystem<FlashStorage>,
+    patch_index: u16,
+    patch_count: u16,
+    buffer: &mut [u8],
+) -> bool {
+    if patch_index >= patch_count {
+        println!("patch save rejected: index {} is out of range", patch_index);
+        return false;
+    }
+
+    let key = 100 + patch_index as u32;
+    let patch_size = match filesystem.size_of_key_value(key) {
+        Ok(size) if size > 0 => size as usize,
+        Ok(_) => {
+            println!("patch save rejected: patch {} is missing", patch_index);
+            return false;
+        }
+        Err(error) => {
+            println!(
+                "patch save failed to locate patch {}: {:?}",
+                patch_index, error
+            );
+            return false;
+        }
+    };
+    if patch_size > buffer.len() {
+        println!(
+            "patch save failed: patch {} is too large to read",
+            patch_index
+        );
+        return false;
+    }
+
+    let bytes_read = match filesystem.read_key_value(key, buffer) {
+        Ok(size) => size as usize,
+        Err(error) => {
+            println!(
+                "patch save failed to read patch {}: {:?}",
+                patch_index, error
+            );
+            return false;
+        }
+    };
+    let target_patch = match postcard::from_bytes::<Patch>(&buffer[..bytes_read]) {
+        Ok(patch) => patch,
+        Err(error) => {
+            println!(
+                "patch save failed to decode patch {}: {:?}",
+                patch_index, error
+            );
+            return false;
+        }
+    };
+
+    let mut patch = synth.control().get_current_patch();
+    patch.name = target_patch.name;
+    let serialized = match postcard::to_slice(&patch, buffer) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            println!(
+                "patch save failed to serialize patch {}: {:?}",
+                patch_index, error
+            );
+            return false;
+        }
+    };
+    if let Err(error) = filesystem.replace_key_value(key, serialized) {
+        println!(
+            "patch save failed to replace patch {}: {:?}",
+            patch_index, error
+        );
+        return false;
+    }
+
+    if !synth
+        .control()
+        .replace_stored_patch(patch_index as u8, patch)
+    {
+        println!(
+            "patch save failed to update in-memory patch {}",
+            patch_index
+        );
+        return false;
+    }
+    true
+}
+
+fn notify_patch_save_result(patch_index: u16, succeeded: bool) {
+    if NAVIGATION_SIGNAL
+        .try_send(Event {
+            event_identifier: PATCH_SAVE_EVENT_IDENTIFIER,
+            id: patch_index as u8,
+            value: succeeded as u16,
+        })
+        .is_err()
+    {
+        println!("patch save display event dropped: navigation queue full");
     }
 }
 
@@ -413,10 +583,11 @@ pub fn synth_loop() {
 
     esp_println::println!("-:= > \n{}-:= >", esp_alloc::HEAP.stats());
 
-    let mut synth: synth::Synth =
-        Synth::new(SAMPLE_RATE as u16, 0, Arc::clone(&patches), Arc::clone(&wt));
+    let mut synth: synth::Synth = Synth::new(SAMPLE_RATE as u16, 0, patches, Arc::clone(&wt));
     let initial_patch = synth.control().get_current_patch();
     let mut mix_pan = initial_patch.mixer_config.balance;
+    let mut patch_save_index_high = 0u8;
+    let mut patch_save_buffer = [0u8; 512];
     notify_mix_settings(&mut synth, mix_pan);
 
     // let mut sampler: sampler::Sampler = sampler::Sampler::new(
@@ -632,6 +803,71 @@ pub fn synth_loop() {
                                     if control == DELAY_STATUS_CONTROL =>
                                 {
                                     notify_delay_settings(&mut synth);
+                                }
+                                midi_msg::ControlChange::CC { control, .. }
+                                    if control == FLANGER_ENABLE_CONTROL =>
+                                {
+                                    synth.control().toggle_flanger();
+                                    notify_flanger_setting(&mut synth, 0);
+                                }
+                                midi_msg::ControlChange::CC { control, value }
+                                    if control == FLANGER_BASE_DELAY_CONTROL =>
+                                {
+                                    synth.control().adjust_flanger_base_delay(value != 0);
+                                    notify_flanger_setting(&mut synth, 1);
+                                }
+                                midi_msg::ControlChange::CC { control, value }
+                                    if control == FLANGER_DEPTH_CONTROL =>
+                                {
+                                    synth.control().adjust_flanger_depth(value != 0);
+                                    notify_flanger_setting(&mut synth, 2);
+                                }
+                                midi_msg::ControlChange::CC { control, value }
+                                    if control == FLANGER_RATE_CONTROL =>
+                                {
+                                    synth.control().adjust_flanger_rate(value != 0);
+                                    notify_flanger_setting(&mut synth, 3);
+                                }
+                                midi_msg::ControlChange::CC { control, value }
+                                    if control == FLANGER_MIX_CONTROL =>
+                                {
+                                    synth.control().adjust_flanger_mix(value != 0);
+                                    notify_flanger_setting(&mut synth, 4);
+                                }
+                                midi_msg::ControlChange::CC { control, .. }
+                                    if control == FLANGER_STATUS_CONTROL =>
+                                {
+                                    notify_flanger_settings(&mut synth);
+                                }
+                                midi_msg::ControlChange::CC { control, value }
+                                    if control == PATCH_SAVE_INDEX_HIGH_CONTROL =>
+                                {
+                                    patch_save_index_high = value & 1;
+                                }
+                                midi_msg::ControlChange::CC { control, value }
+                                    if control == PATCH_SAVE_CONTROL =>
+                                {
+                                    let patch_index = ((patch_save_index_high as u16) << 7)
+                                        | (value & 0x7F) as u16;
+                                    let saved = save_patch_to_flash(
+                                        &mut synth,
+                                        &mut filesystem,
+                                        patch_index,
+                                        sound_bank.amount_of_patches,
+                                        &mut patch_save_buffer,
+                                    );
+                                    notify_patch_save_result(patch_index, saved);
+                                }
+                                midi_msg::ControlChange::CC { control, .. }
+                                    if control == BITCRUNCH_ENABLE_CONTROL =>
+                                {
+                                    synth.control().toggle_bitcrunch();
+                                    notify_bitcrunch_setting(&mut synth);
+                                }
+                                midi_msg::ControlChange::CC { control, .. }
+                                    if control == BITCRUNCH_STATUS_CONTROL =>
+                                {
+                                    notify_bitcrunch_setting(&mut synth);
                                 }
                                 midi_msg::ControlChange::CC { control, value }
                                     if control == FM_CARRIER_WAVEFORM_CONTROL =>

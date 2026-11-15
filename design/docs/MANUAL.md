@@ -95,10 +95,29 @@ Select **FX DELAY** in the main menu (`M`) to display these values on the screen
 
 ### Effect flanger
 
-```text
+Select **FX FLANGER** in the main menu (`M`). Encoders 1 through 4 adjust base delay, depth, rate, and mix, respectively. Press keypad key 1 to toggle the flanger on or off.
+
+```ruby
                │ DELAY           │ DEPTH                 │ RATE            │ MIX
                │                 │     ╭────────────╮    │                 │
 │              │                 │     │  FLANGER   │    │                 │                 │
+│             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
+│             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
+│             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
+│            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
+│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
+│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
+               │ ON/OFF
+```
+
+### Effect bitcrunch
+
+Select **FX BITCRUNCH** in the main menu (`M`). Press keypad key 1 to toggle bitcrunch on or off; the encoders are unused.
+
+```ruby
+               │ X               │ X                     │ X               │ X
+               │                 │     ╭────────────╮    │                 │
+│              │                 │     │  BITCRUNCH │    │                 │                 │
 │             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
 │             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
 │             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
@@ -129,7 +148,7 @@ Select **FILTER** in the main menu (`M`). Encoders 1, 2, and 3 adjust cutoff, re
 
 ### Envelope 1..8 
 
-```text
+```ruby
                │ ATTACK          │ DECAY                 │ SUSTAIN         │ RELEASE
                │                 │     ╭────────────╮    │                 │
 │              │                 │     │ ENVELOPE   │    │                 │                 │
@@ -144,7 +163,7 @@ Select **FILTER** in the main menu (`M`). Encoders 1, 2, and 3 adjust cutoff, re
 ### Routing
 
 ```text
-               │ LFO→FILTER     │ LFO→FREQ             │ E2: FREQ AMOUNT│ E3: LFO→BALANCE
+               │ LFO→FILTER      │ LFO→FREQ                │ E2: FREQ AMOUNT │ E3: LFO→BALANCE
                │                 │     ╭────────────╮      │                 │
 │              │                 │     │  ROUTING   │      │                 │           │
 │             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
@@ -219,8 +238,10 @@ Select **MIDI** in the main menu. Press keypad key 1 to toggle MIDI over USB, or
 
 ### Patch
 
-```text
-               │ SELECT LOAD     │ SELECT SAVE           │ X               │ X
+Open **PATCHES** from the main menu. The main menu stays visible while encoder 1 scrolls through patches; a brief overlay shows the selected patch name. Press keypad key 1 to load the selected patch or key 2 to save the current synth settings to that patch slot in flash. A brief overlay confirms the result, then you can continue navigating the main menu. The slot keeps its existing name.
+
+```ruby
+               │ SCROLL PATCHES  │ X                     │ X               │ X
                │                 │     ╭────────────╮    │                 │
 │              │                 │     │   PATCH    │    │                 │           │
 │             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
