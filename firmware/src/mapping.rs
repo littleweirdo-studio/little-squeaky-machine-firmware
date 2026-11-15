@@ -23,6 +23,7 @@ pub const CHORD_CHANGED_EVENT_IDENTIFIER: u8 = 248;
 pub const KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER: u8 = 243;
 pub const ENCODER_USED_EVENT_IDENTIFIER: u8 = 242;
 pub const PATCH_SELECTION_EVENT_IDENTIFIER: u8 = 241;
+pub const PATCH_SAVE_STARTED_EVENT_IDENTIFIER: u8 = 228;
 pub const PATCH_SAVE_EVENT_IDENTIFIER: u8 = 229;
 pub const GUI_MENU_BUTTON_EVENT_IDENTIFIER: u8 = 240;
 pub const GUI_MENU_ROTATION_EVENT_IDENTIFIER: u8 = 239;
@@ -143,7 +144,7 @@ fn menu_action_key_is_active(
     midi_menu_active: bool,
 ) -> bool {
     if patch_selection_mode {
-        return matches!(key_id, FM_KEY_ID | 1);
+        return matches!(key_id, FM_KEY_ID | PATCH_SAVE_KEY_ID);
     }
 
     if gui_menu_open || !menu_option_selected {
@@ -305,6 +306,7 @@ pub const FM_STATUS_CONTROL: u8 = 122;
 pub const FM_CARRIER_WAVEFORM_CONTROL: u8 = 123;
 pub const FM_MODE_EVENT_ID: u8 = 6;
 pub const FM_KEY_ID: u8 = 0;
+pub const PATCH_SAVE_KEY_ID: u8 = FILTER_SLOPE_KEY_ID;
 pub const FM_KEY_LED_ID: u8 = 2;
 //
 pub const FILTER_CHANGED_EVENT_IDENTIFIER: u8 = 237;
@@ -1365,7 +1367,14 @@ pub async fn mapping_task() {
                                 .await;
                             continue;
                         }
-                        1 => {
+                        PATCH_SAVE_KEY_ID => {
+                            NAVIGATION_SIGNAL
+                                .send(Event {
+                                    event_identifier: PATCH_SAVE_STARTED_EVENT_IDENTIFIER,
+                                    id: selected_patch,
+                                    value: 0,
+                                })
+                                .await;
                             sender
                                 .publish(midi_msg::MidiMsg::ChannelVoice {
                                     channel: Channel::Ch1,
@@ -1390,6 +1399,7 @@ pub async fn mapping_task() {
                                 .await;
                             patch_selection_mode = false;
                             menu_option_selected = false;
+                            suppress_key_release = Some(event.id);
                             LED_MESSAGE_CHANNEL
                                 .send(LedMessage {
                                     color: colors::BLACK,

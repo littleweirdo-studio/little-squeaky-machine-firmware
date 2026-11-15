@@ -31,7 +31,6 @@ use little_weirdo_filesystem::WeirdoFileSystem;
 use little_weirdo_gui::about::About;
 use little_weirdo_gui::{
     DrawItem, Event, NAVIGATION_SIGNAL, NO_ACTIVITY_EVENT, NO_MENU_EVENT, Navigatable,
-    display::VerticalOffsetTarget,
     encoder_display::EncoderDisplay,
     menu::{Menu, MenuIcon},
     splash::Splash,
@@ -56,7 +55,8 @@ use crate::mapping::{
     LED_COLOR_NAMES, LED_SHOW_CHANGED_EVENT_IDENTIFIER, LED_SHOW_MENU_OPTION_INDEX,
     MIDI_CHANGED_EVENT_IDENTIFIER, MIDI_MENU_OPTION_INDEX, MIX_CHANGED_EVENT_IDENTIFIER,
     MIX_MENU_OPTION_INDEX, OVERDRIVE_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_MODE_EVENT_ID,
-    PATCH_SAVE_EVENT_IDENTIFIER, PATCH_SELECTION_EVENT_IDENTIFIER, PATCHES_MENU_OPTION_INDEX,
+    PATCH_SAVE_EVENT_IDENTIFIER, PATCH_SAVE_STARTED_EVENT_IDENTIFIER,
+    PATCH_SELECTION_EVENT_IDENTIFIER, PATCHES_MENU_OPTION_INDEX,
     VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER, VOLUME_CHANGED_EVENT_IDENTIFIER,
     WAVEFORM_CHANGED_EVENT_IDENTIFIER, envelope_time_ms,
 };
@@ -71,8 +71,6 @@ const PATCH_NOTICE_DURATION: Duration = Duration::from_millis(1600);
 const ABOUT_MENU_OPTION_INDEX: usize = 14;
 const ABOUT_TEXT: &str =
     "LttL Hi SQυεΛκY Things Machine v1.0 ♫ §QυεΛΛΛΛκκ Cαη ħαρρεη α⊥ αηψ тıмε! ©'26 HST∞LAB ♥♪♥";
-const SCREEN_TRANSITION_OFFSETS: [i32; 8] = [-64, -48, -32, -16, -6, 1, -2, 0];
-const SCREEN_TRANSITION_FRAME_DURATION: Duration = Duration::from_millis(18);
 const GUI_MENU_OPTIONS: [(&str, MenuIcon); 16] = [
     ("VOICES 1..8", MenuIcon::Voices),
     ("SOUND MIX", MenuIcon::Mix),
@@ -374,6 +372,7 @@ where
 enum PatchNoticeAction {
     Loaded,
     LoadFailed,
+    Saving,
     Saved,
     SaveFailed,
 }
@@ -394,6 +393,7 @@ where
     let message = match notice.action {
         PatchNoticeAction::Loaded => "PATCH LOADED",
         PatchNoticeAction::LoadFailed => "LOAD FAILED",
+        PatchNoticeAction::Saving => "PATCH SAVE",
         PatchNoticeAction::Saved => "PATCH SAVED",
         PatchNoticeAction::SaveFailed => "SAVE FAILED",
     };
@@ -428,24 +428,6 @@ enum DisplaySetting {
         usb_enabled: bool,
         uart_enabled: bool,
     },
-    Fm,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum DisplayScreenKind {
-    Waveform,
-    Controls,
-    Voices,
-    Mix,
-    About,
-    Envelope,
-    Overdrive,
-    Filter,
-    Delay,
-    Flanger,
-    Bitcrunch,
-    LedShow,
-    Midi,
     Fm,
 }
 
@@ -739,25 +721,6 @@ fn envelope_control_value(time_ms: u16) -> u8 {
     (0..=127)
         .min_by_key(|value| envelope_time_ms(*value).abs_diff(time_ms))
         .unwrap_or(0)
-}
-
-fn display_screen_kind(setting: Option<&DisplaySetting>) -> DisplayScreenKind {
-    match setting {
-        Some(DisplaySetting::Waveform { .. }) => DisplayScreenKind::Waveform,
-        Some(DisplaySetting::Controls) | None => DisplayScreenKind::Controls,
-        Some(DisplaySetting::Voices) => DisplayScreenKind::Voices,
-        Some(DisplaySetting::Mix) => DisplayScreenKind::Mix,
-        Some(DisplaySetting::About(_)) => DisplayScreenKind::About,
-        Some(DisplaySetting::Envelope) => DisplayScreenKind::Envelope,
-        Some(DisplaySetting::Overdrive) => DisplayScreenKind::Overdrive,
-        Some(DisplaySetting::Filter) => DisplayScreenKind::Filter,
-        Some(DisplaySetting::Delay) => DisplayScreenKind::Delay,
-        Some(DisplaySetting::Flanger) => DisplayScreenKind::Flanger,
-        Some(DisplaySetting::Bitcrunch) => DisplayScreenKind::Bitcrunch,
-        Some(DisplaySetting::LedShow { .. }) => DisplayScreenKind::LedShow,
-        Some(DisplaySetting::Midi { .. }) => DisplayScreenKind::Midi,
-        Some(DisplaySetting::Fm) => DisplayScreenKind::Fm,
-    }
 }
 
 fn percentage_bar(value: u8) -> String {
@@ -1382,7 +1345,6 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
     let mut octave_overlay_deadline = None;
     let mut patch_notice: Option<PatchNotice> = None;
     let mut patch_notice_deadline = None;
-    let mut screen_transition = false;
     loop {
         if octave_overlay_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             octave_overlay_deadline = None;
@@ -1396,43 +1358,21 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
         } else {
             &gui_menu
         };
-        if core::mem::take(&mut screen_transition) {
-            for offset in SCREEN_TRANSITION_OFFSETS {
-                let _ = display.clear(BinaryColor::Off);
-                let mut offset_display = VerticalOffsetTarget::new(&mut display, offset);
-                draw_screen(
-                    &mut offset_display,
-                    welcome_visible,
-                    menu_state.gui_open.then_some(visible_menu),
-                    &state,
-                    waveform_names.as_deref(),
-                );
-                if let Some(notice) = patch_notice.as_ref() {
-                    let _ = draw_patch_notice(&mut offset_display, notice);
-                }
-                if octave_overlay_deadline.is_some() {
-                    let _ = draw_octave_overlay(&mut offset_display, state.keypad_octave_shift);
-                }
-                let _ = display.flush().await;
-                Timer::after(SCREEN_TRANSITION_FRAME_DURATION).await;
-            }
-        } else {
-            let _ = display.clear(BinaryColor::Off);
-            draw_screen(
-                &mut display,
-                welcome_visible,
-                menu_state.gui_open.then_some(visible_menu),
-                &state,
-                waveform_names.as_deref(),
-            );
-            if let Some(notice) = patch_notice.as_ref() {
-                let _ = draw_patch_notice(&mut display, notice);
-            }
-            if octave_overlay_deadline.is_some() {
-                let _ = draw_octave_overlay(&mut display, state.keypad_octave_shift);
-            }
-            let _ = display.flush().await;
+        let _ = display.clear(BinaryColor::Off);
+        draw_screen(
+            &mut display,
+            welcome_visible,
+            menu_state.gui_open.then_some(visible_menu),
+            &state,
+            waveform_names.as_deref(),
+        );
+        if let Some(notice) = patch_notice.as_ref() {
+            let _ = draw_patch_notice(&mut display, notice);
         }
+        if octave_overlay_deadline.is_some() {
+            let _ = draw_octave_overlay(&mut display, state.keypad_octave_shift);
+        }
+        let _ = display.flush().await;
         let mut events: [Option<Event>; 50] = core::array::from_fn(|_| None);
         let mut wait_deadline = welcome_visible.then_some(welcome_deadline);
         for deadline in [octave_overlay_deadline, patch_notice_deadline]
@@ -1450,7 +1390,6 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                     let now = Instant::now();
                     if now >= welcome_deadline {
                         welcome_visible = false;
-                        screen_transition = true;
                     }
                     if octave_overlay_deadline.is_some_and(|deadline| now >= deadline) {
                         octave_overlay_deadline = None;
@@ -1476,9 +1415,6 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
             }
         }
 
-        let was_welcome_visible = welcome_visible;
-        let previous_screen = display_screen_kind(state.setting.as_ref());
-        let previous_gui_menu_open = menu_state.gui_open;
         let mut about_selected = false;
         for event in events[..event_count].iter().flatten() {
             // Any encoder activity dismisses the welcome screen without changing the display mode.
@@ -1700,6 +1636,17 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         } else {
                             PatchNoticeAction::LoadFailed
                         },
+                    });
+                    patch_notice_deadline = Some(Instant::now() + PATCH_NOTICE_DURATION);
+                    state.setting = Some(DisplaySetting::Controls);
+                }
+                PATCH_SAVE_STARTED_EVENT_IDENTIFIER => {
+                    menu_state.patch_browsing = false;
+                    let name = read_patch_name(&mut filesystem, event.id)
+                        .unwrap_or_else(|| format!("Patch {}", event.id as u16 + 1));
+                    patch_notice = Some(PatchNotice {
+                        name,
+                        action: PatchNoticeAction::Saving,
                     });
                     patch_notice_deadline = Some(Instant::now() + PATCH_NOTICE_DURATION);
                     state.setting = Some(DisplaySetting::Controls);
@@ -1964,8 +1911,5 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                 NO_MENU_EVENT.clone(),
             )));
         }
-        screen_transition = (was_welcome_visible != welcome_visible)
-            || previous_screen != display_screen_kind(state.setting.as_ref())
-            || previous_gui_menu_open != menu_state.gui_open;
     }
 }
