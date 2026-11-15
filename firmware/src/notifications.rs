@@ -222,18 +222,24 @@ pub(super) fn notify_flanger_setting(synth: &mut Synth, id: u8) {
     }
 }
 
-pub(super) fn notify_bitcrunch_setting(synth: &mut Synth) {
-    let enabled = synth.control().bitcrunch_enabled();
+pub(super) fn notify_bitcrunch_settings(synth: &mut Synth) {
+    let (enabled, quantize_step, sample_hold_interval) = synth.control().bitcrunch_settings();
     notify_key1_led(enabled);
-    if NAVIGATION_SIGNAL
-        .try_send(Event {
-            event_identifier: BITCRUNCH_CHANGED_EVENT_IDENTIFIER,
-            id: 0,
-            value: enabled as u16,
-        })
-        .is_err()
-    {
-        println!("bitcrunch display event dropped: navigation queue full");
+    for (id, value) in [
+        (0, enabled as u16),
+        (1, quantize_step),
+        (2, sample_hold_interval as u16),
+    ] {
+        if NAVIGATION_SIGNAL
+            .try_send(Event {
+                event_identifier: BITCRUNCH_CHANGED_EVENT_IDENTIFIER,
+                id,
+                value,
+            })
+            .is_err()
+        {
+            println!("bitcrunch display event dropped: navigation queue full");
+        }
     }
 }
 

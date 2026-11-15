@@ -55,16 +55,18 @@ use crate::I2c1Bus;
 use crate::VERSION;
 use crate::led::INITIAL_BRIGHTNESS;
 use crate::mapping::{
-    BITCRUNCH_CHANGED_EVENT_IDENTIFIER, BITCRUNCH_MENU_OPTION_INDEX, BITCRUNCH_MODE_EVENT_ID,
+    ABOUT_MENU_OPTION_INDEX, BITCRUNCH_CHANGED_EVENT_IDENTIFIER, BITCRUNCH_MENU_OPTION_INDEX,
+    BITCRUNCH_MODE_EVENT_ID,
     CUTOFF_CHANGED_EVENT_IDENTIFIER, DELAY_CHANGED_EVENT_IDENTIFIER, DELAY_MODE_EVENT_ID,
     ENCODER_USED_EVENT_IDENTIFIER, ENVELOPE_CHANGED_EVENT_IDENTIFIER, ENVELOPE_MENU_OPTION_INDEX,
     ENVELOPE_MODE_EVENT_ID, FILTER_CHANGED_EVENT_IDENTIFIER, FILTER_MENU_OPTION_INDEX,
     FILTER_MODE_EVENT_ID, FLANGER_CHANGED_EVENT_IDENTIFIER, FLANGER_MENU_OPTION_INDEX,
     FLANGER_MODE_EVENT_ID, FM_CHANGED_EVENT_IDENTIFIER, FM_MODE_EVENT_ID,
     GUI_MENU_BUTTON_EVENT_IDENTIFIER, GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER,
-    GUI_MENU_ROTATION_EVENT_IDENTIFIER, INITIAL_ENVELOPE_VALUES, INITIAL_KEYPAD_OCTAVE_SHIFT,
-    INITIAL_LED_COLOR_INDEX, INITIAL_VOLUME, KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER,
-    LED_COLOR_NAMES, LED_SHOW_CHANGED_EVENT_IDENTIFIER, LED_SHOW_MENU_OPTION_INDEX,
+    GUI_MENU_OPTIONS, GUI_MENU_ROTATION_EVENT_IDENTIFIER, GuiMenuOption,
+    INITIAL_ENVELOPE_VALUES, INITIAL_KEYPAD_OCTAVE_SHIFT, INITIAL_LED_COLOR_INDEX,
+    INITIAL_VOLUME, KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER, LED_COLOR_NAMES,
+    LED_SHOW_CHANGED_EVENT_IDENTIFIER, LED_SHOW_MENU_OPTION_INDEX,
     MIDI_CHANGED_EVENT_IDENTIFIER, MIDI_MENU_OPTION_INDEX, MIX_CHANGED_EVENT_IDENTIFIER,
     MIX_MENU_OPTION_INDEX, OVERDRIVE_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_MODE_EVENT_ID,
     PATCH_SAVE_EVENT_IDENTIFIER, PATCH_SAVE_STARTED_EVENT_IDENTIFIER,
@@ -80,27 +82,8 @@ const WAVEFORM_NAMES_KEY: u32 = 600;
 const WELCOME_SCREEN_DURATION: Duration = Duration::from_secs(3);
 const OCTAVE_OVERLAY_DURATION: Duration = Duration::from_millis(800);
 const PATCH_NOTICE_DURATION: Duration = Duration::from_millis(1600);
-const ABOUT_MENU_OPTION_INDEX: usize = 14;
 const ABOUT_TEXT: &str =
     "LttL Hi SQυεΛκY Things Machine v1.0 ♫ §QυεΛΛΛΛκκ Cαη ħαρρεη α⊥ αηψ тıмε! ©'26 HST∞LAB ♥♪♥";
-const GUI_MENU_OPTIONS: [(&str, GuiMenuIcon); 16] = [
-    ("VOICES 1..8", GuiMenuIcon::Voices),
-    ("SOUND MIX", GuiMenuIcon::Mix),
-    ("FX DISTORTION", GuiMenuIcon::Distortion),
-    ("FX DELAY", GuiMenuIcon::Delay),
-    ("FX FLANGER", GuiMenuIcon::Flanger),
-    ("FX BITCRUNCH", GuiMenuIcon::Bitcrunch),
-    ("FILTER", GuiMenuIcon::Filter),
-    ("ENVELOPES 1..8", GuiMenuIcon::Envelope),
-    ("ROUTING", GuiMenuIcon::Routing),
-    ("LFO 1&2", GuiMenuIcon::Lfo),
-    ("LFO 3&4", GuiMenuIcon::Lfo),
-    ("MIDI", GuiMenuIcon::Midi),
-    ("LED SHOW", GuiMenuIcon::Led),
-    ("PATCHES", GuiMenuIcon::Patch),
-    ("MACHINE INFO", GuiMenuIcon::Information),
-    ("MACHINE MODE", GuiMenuIcon::Piano),
-];
 
 #[derive(Clone, Copy)]
 enum GuiMenuIcon {
@@ -192,11 +175,33 @@ impl MenuIcon for GuiMenuIcon {
 }
 const LOGO: &[u8; 512] = include_bytes!("data/logo.img");
 
+fn gui_menu_item(option: GuiMenuOption) -> (&'static str, GuiMenuIcon) {
+    match option {
+        GuiMenuOption::Voices => ("VOICES 1..8", GuiMenuIcon::Voices),
+        GuiMenuOption::Filter => ("FILTER", GuiMenuIcon::Filter),
+        GuiMenuOption::Envelope => ("ENVELOPES 1..8", GuiMenuIcon::Envelope),
+        GuiMenuOption::Mix => ("SOUND MIX", GuiMenuIcon::Mix),
+        GuiMenuOption::Distortion => ("FX DISTORTION", GuiMenuIcon::Distortion),
+        GuiMenuOption::Delay => ("FX DELAY", GuiMenuIcon::Delay),
+        GuiMenuOption::Flanger => ("FX FLANGER", GuiMenuIcon::Flanger),
+        GuiMenuOption::Bitcrunch => ("FX BITCRUNCH", GuiMenuIcon::Bitcrunch),
+        GuiMenuOption::Routing => ("ROUTING", GuiMenuIcon::Routing),
+        GuiMenuOption::Lfo1 => ("LFO 1&2", GuiMenuIcon::Lfo),
+        GuiMenuOption::Lfo2 => ("LFO 3&4", GuiMenuIcon::Lfo),
+        GuiMenuOption::LedShow => ("LED SHOW", GuiMenuIcon::Led),
+        GuiMenuOption::About => ("MACHINE INFO", GuiMenuIcon::Information),
+        GuiMenuOption::MachineMode => ("MACHINE MODE", GuiMenuIcon::Piano),
+        GuiMenuOption::Midi => ("MIDI", GuiMenuIcon::Midi),
+        GuiMenuOption::Patches => ("PATCHES", GuiMenuIcon::Patch),
+    }
+}
+
 fn create_gui_menu() -> Menu<GuiMenuIcon> {
     let mut menu = Menu::new(NO_MENU_EVENT.clone(), NO_ACTIVITY_EVENT.clone(), None);
-    for (title, icon) in GUI_MENU_OPTIONS {
+    for &option in GUI_MENU_OPTIONS {
+        let (title, icon) = gui_menu_item(option);
         menu.add(
-            title.to_string(),
+            title.into(),
             icon,
             NO_MENU_EVENT.clone(),
             Event {
@@ -349,7 +354,12 @@ fn u16_progress_bar(value: u16) -> String {
 
 
 
-fn draw_bitcrunch<D>(display: &mut D, enabled: Option<bool>) -> Result<(), D::Error>
+fn draw_bitcrunch<D>(
+    display: &mut D,
+    enabled: Option<bool>,
+    quantize_step: Option<u16>,
+    sample_hold_interval: Option<u8>,
+) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
 {
@@ -364,8 +374,26 @@ where
         text_style,
     )
     .draw(display)?;
-    EncoderDisplay::new(1, "ON/OFF", None, Point::new(7, 27)).draw(display)?;
-    EncoderDisplay::new(2, "■x■", None, Point::new(7, 37)).draw(display)?;
+    let quantize_step = quantize_step
+        .map(|value| format!("{}", value))
+        .unwrap_or_else(|| "--".to_string());
+    let sample_hold_interval = sample_hold_interval
+        .map(|value| format!("{}", value))
+        .unwrap_or_else(|| "--".to_string());
+    EncoderDisplay::new(
+        1,
+        "",
+        Some(&format!("Quantize {}", quantize_step)),
+        Point::new(7, 27),
+    )
+    .draw(display)?;
+    EncoderDisplay::new(
+        2,
+        "",
+        Some(&format!("Hold Int {}", sample_hold_interval)),
+        Point::new(7, 37),
+    )
+    .draw(display)?;
     EncoderDisplay::new(3, "■x■", None, Point::new(7, 47)).draw(display)?;
     EncoderDisplay::new(4, "■x■", None, Point::new(7, 57)).draw(display)?;
     draw_screen_border(display)
@@ -799,21 +827,40 @@ where
     };
     let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
     Text::new(
-        &format!("■ PATCH ■{}■", message),
-        Point::new(7, 16),
+        &format!("■ PATCH ■"),
+        Point::new(5, 10),
         text_style,
     )
     .draw(display)?;
 
-    let (name_x, name_length) = if notice.patch_index < 100 {
-        GuiMenuIcon::PatchNumber(notice.patch_index / 10).draw(display, Point::new(7, 30))?;
-        GuiMenuIcon::PatchNumber(notice.patch_index % 10).draw(display, Point::new(21, 30))?;
-        (35, 15)
+     Text::new(
+        &format!(" {} ■", message),
+        Point::new(5, 58),
+        text_style,
+    )
+    .draw(display)?;
+
+    RoundedRectangle::with_equal_corners(
+        Rectangle::new(Point::new(0, 16), Size::new(128, 30)),
+        Size::new(8, 8),
+    )
+    .draw_styled(
+        &PrimitiveStyle::with_fill(BinaryColor::On),
+        display,
+    )?;
+    let selected_text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::Off);
+    if notice.patch_index < 100 {
+        GuiMenuIcon::PatchNumber(notice.patch_index / 10).draw(display, Point::new(5, 19))?;
+        GuiMenuIcon::PatchNumber(notice.patch_index % 10).draw(display, Point::new(27, 19))?;
+        let name: String = notice.name.chars().take(11).collect();
+        Text::new(&name, Point::new(55, 42), selected_text_style).draw(display)?;
     } else {
-        (15, 18)
-    };
-    let name: String = notice.name.chars().take(name_length).collect();
-    Text::new(&name, Point::new(name_x, 42), text_style).draw(display)?;
+        let title: String = format!("{} {}", notice.patch_index, notice.name)
+            .chars()
+            .take(20)
+            .collect();
+        Text::new(&title, Point::new(8, 34), selected_text_style).draw(display)?;
+    }
     Ok(())
 }
 
@@ -903,6 +950,8 @@ struct DisplayState {
     flanger_mix_percentage: Option<u8>,
     bitcrunch_active: bool,
     bitcrunch_enabled: Option<bool>,
+    bitcrunch_quantize_step: Option<u16>,
+    bitcrunch_sample_hold_interval: Option<u8>,
     fm_edit_mode: bool,
     fm_carrier_waveform: Option<u8>,
     fm_modulator_waveform: Option<u8>,
@@ -942,6 +991,8 @@ impl DisplayState {
             flanger_mix_percentage: None,
             bitcrunch_active: false,
             bitcrunch_enabled: None,
+            bitcrunch_quantize_step: None,
+            bitcrunch_sample_hold_interval: None,
             fm_edit_mode: false,
             fm_carrier_waveform: None,
             fm_modulator_waveform: None,
@@ -1009,6 +1060,8 @@ impl DisplayState {
         self.flanger_rate_hz = Some(patch.flanger_config.rate_hz);
         self.flanger_mix_percentage = Some(patch.flanger_config.mix_percentage);
         self.bitcrunch_enabled = Some(patch.bitcrunch_config.enabled);
+        self.bitcrunch_quantize_step = Some(patch.bitcrunch_config.quantize_step);
+        self.bitcrunch_sample_hold_interval = Some(patch.bitcrunch_config.sample_hold_interval);
         self.fm_carrier_waveform = Some(patch.fm_config.carrier_waveform);
         self.fm_modulator_waveform = Some(patch.fm_config.modulator_waveform);
         self.fm_ratio = Some(patch.fm_config.modulator_ratio);
@@ -1115,9 +1168,12 @@ impl DisplayState {
                 4 => patch.flanger_config.mix_percentage = value.min(100) as u8,
                 _ => {}
             },
-            BITCRUNCH_CHANGED_EVENT_IDENTIFIER if event.id == 0 => {
-                patch.bitcrunch_config.enabled = value != 0;
-            }
+            BITCRUNCH_CHANGED_EVENT_IDENTIFIER => match event.id {
+                0 => patch.bitcrunch_config.enabled = value != 0,
+                1 => patch.bitcrunch_config.quantize_step = value,
+                2 => patch.bitcrunch_config.sample_hold_interval = value.min(u8::MAX as u16) as u8,
+                _ => {}
+            },
             FM_CHANGED_EVENT_IDENTIFIER => match event.id {
                 0 => patch.fm_config.carrier_waveform = value.min(u8::MAX as u16) as u8,
                 1 => patch.fm_config.modulator_waveform = value.min(u8::MAX as u16) as u8,
@@ -1213,7 +1269,12 @@ fn draw_screen<D>(
             );
         }
         Some(DisplaySetting::Bitcrunch) => {
-            let _ = draw_bitcrunch(display, state.bitcrunch_enabled);
+            let _ = draw_bitcrunch(
+                display,
+                state.bitcrunch_enabled,
+                state.bitcrunch_quantize_step,
+                state.bitcrunch_sample_hold_interval,
+            );
         }
         Some(DisplaySetting::LedShow {
             brightness,
@@ -1990,7 +2051,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                     }
                     _ => {}
                 },
-                // Bitcrunch mode shows its screen; event 0 updates its enabled state.
+                // Bitcrunch mode shows its screen; IDs 0-2 update enabled and parameters.
                 BITCRUNCH_CHANGED_EVENT_IDENTIFIER => match event.id {
                     BITCRUNCH_MODE_EVENT_ID => {
                         state.bitcrunch_active = event.value != 0;
@@ -2002,6 +2063,19 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                     }
                     0 => {
                         state.bitcrunch_enabled = Some(event.value != 0);
+                        if state.bitcrunch_active {
+                            state.setting = Some(DisplaySetting::Bitcrunch);
+                        }
+                    }
+                    1 => {
+                        state.bitcrunch_quantize_step = Some(event.value);
+                        if state.bitcrunch_active {
+                            state.setting = Some(DisplaySetting::Bitcrunch);
+                        }
+                    }
+                    2 => {
+                        state.bitcrunch_sample_hold_interval =
+                            Some(event.value.min(u8::MAX as u16) as u8);
                         if state.bitcrunch_active {
                             state.setting = Some(DisplaySetting::Bitcrunch);
                         }

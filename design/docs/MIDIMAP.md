@@ -35,6 +35,8 @@ These are the numbered `CC { control, value }` mappings handled by the synth.
 
 | CC (decimal) | CC (hex) | Function | Behavior |
 | ---: | ---: | --- | --- |
+| 85 | `0x55` | Bitcrunch quantize step | Step among 8, 16, 32, 64, 128, 256, 512, and 1024 |
+| 86 | `0x56` | Bitcrunch sample-hold interval | Step among 1–10 |
 | 90 | `0x5A` | Flanger enable | Toggle flanger |
 | 91 | `0x5B` | Flanger base delay | Step down/up |
 | 92 | `0x5C` | Flanger depth | Step down/up |

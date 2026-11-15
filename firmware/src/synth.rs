@@ -36,7 +36,7 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use crate::notifications::{
-    notify_bitcrunch_setting, notify_delay_setting, notify_delay_settings, notify_filter_setting,
+    notify_bitcrunch_settings, notify_delay_setting, notify_delay_settings, notify_filter_setting,
     notify_filter_settings, notify_flanger_setting, notify_flanger_settings, notify_fm_setting,
     notify_fm_settings, notify_mix_settings, notify_overdrive_setting, notify_overdrive_settings,
     notify_patch_save_result, notify_voice_parameters,
@@ -47,7 +47,8 @@ use crate::{
     PATCH_SAVE_DMA_RESUME_CHANNEL, PATCH_SAVE_DMA_RESUMED_CHANNEL, PATCH_SAVE_REQUEST_CHANNEL,
     PATCH_SAVE_RESULT_CHANNEL,
     mapping::{
-        BITCRUNCH_ENABLE_CONTROL, BITCRUNCH_STATUS_CONTROL, DELAY_ENABLE_CONTROL,
+        BITCRUNCH_ENABLE_CONTROL, BITCRUNCH_QUANTIZE_STEP_CONTROL,
+        BITCRUNCH_SAMPLE_HOLD_INTERVAL_CONTROL, BITCRUNCH_STATUS_CONTROL, DELAY_ENABLE_CONTROL,
         DELAY_FEEDBACK_CONTROL, DELAY_MIX_CONTROL, DELAY_STATUS_CONTROL, DELAY_TIME_CONTROL,
         FILTER_CUTOFF_CONTROL, FILTER_ENABLE_CONTROL, FILTER_KIND_CONTROL,
         FILTER_RESONANCE_CONTROL, FILTER_SLOPE_CONTROL, FILTER_STATUS_CONTROL,
@@ -79,6 +80,34 @@ pub struct PatchSaveRequest {
 pub struct PatchSaveResult {
     pub patch_index: u16,
     pub patch: Option<Patch>,
+}
+
+const BITCRUNCH_QUANTIZE_STEPS: [u16; 8] = [8, 16, 32, 64, 128, 256, 512, 1024];
+
+fn step_bitcrunch_quantize_step(current: u16, increase: bool) -> u16 {
+    let mut index = 0;
+    for candidate in 1..BITCRUNCH_QUANTIZE_STEPS.len() {
+        if current.abs_diff(BITCRUNCH_QUANTIZE_STEPS[candidate])
+            < current.abs_diff(BITCRUNCH_QUANTIZE_STEPS[index])
+        {
+            index = candidate;
+        }
+    }
+
+    let next = if increase {
+        (index + 1).min(BITCRUNCH_QUANTIZE_STEPS.len() - 1)
+    } else {
+        index.saturating_sub(1)
+    };
+    BITCRUNCH_QUANTIZE_STEPS[next]
+}
+
+fn step_bitcrunch_sample_hold_interval(current: u8, increase: bool) -> u8 {
+    if increase {
+        current.clamp(1, 10).saturating_add(1).min(10)
+    } else {
+        current.clamp(1, 10).saturating_sub(1).max(1)
+    }
 }
 
 fn apply_mix_pan(left: i16, right: i16, pan: i8) -> [i16; 2] {
@@ -553,12 +582,30 @@ pub fn synth_loop() {
                                     if control == BITCRUNCH_ENABLE_CONTROL =>
                                 {
                                     synth.control().toggle_bitcrunch();
-                                    notify_bitcrunch_setting(&mut synth);
+                                    notify_bitcrunch_settings(&mut synth);
                                 }
                                 midi_msg::ControlChange::CC { control, .. }
                                     if control == BITCRUNCH_STATUS_CONTROL =>
                                 {
-                                    notify_bitcrunch_setting(&mut synth);
+                                    notify_bitcrunch_settings(&mut synth);
+                                }
+                                midi_msg::ControlChange::CC { control, value }
+                                    if control == BITCRUNCH_QUANTIZE_STEP_CONTROL =>
+                                {
+                                    let (_, current, _) = synth.control().bitcrunch_settings();
+                                    synth.control().set_bitcrunch_quantize_step(
+                                        step_bitcrunch_quantize_step(current, value != 0),
+                                    );
+                                    notify_bitcrunch_settings(&mut synth);
+                                }
+                                midi_msg::ControlChange::CC { control, value }
+                                    if control == BITCRUNCH_SAMPLE_HOLD_INTERVAL_CONTROL =>
+                                {
+                                    let (_, _, current) = synth.control().bitcrunch_settings();
+                                    synth.control().set_bitcrunch_sample_hold_interval(
+                                        step_bitcrunch_sample_hold_interval(current, value != 0),
+                                    );
+                                    notify_bitcrunch_settings(&mut synth);
                                 }
                                 midi_msg::ControlChange::CC { control, value }
                                     if control == FM_CARRIER_WAVEFORM_CONTROL =>

@@ -34,8 +34,62 @@ pub const PATCH_SAVE_EVENT_IDENTIFIER: u8 = 229;
 pub const GUI_MENU_BUTTON_EVENT_IDENTIFIER: u8 = 240;
 pub const GUI_MENU_ROTATION_EVENT_IDENTIFIER: u8 = 239;
 pub const GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER: u8 = 238;
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum GuiMenuOption {
+    Voices,
+    Filter,
+    Envelope,
+    Mix,
+    Distortion,
+    Delay,
+    Flanger,
+    Bitcrunch,
+    Routing,
+    Lfo1,
+    Lfo2,
+    LedShow,
+    About,
+    MachineMode,
+    Midi,
+    Patches,
+}
+
+// Keep this order as the source of truth for both menu display and event routing.
+pub const GUI_MENU_OPTIONS: &[GuiMenuOption] = &[
+    GuiMenuOption::Voices,
+    GuiMenuOption::Filter,
+    GuiMenuOption::Envelope,
+    GuiMenuOption::Mix,
+    GuiMenuOption::Distortion,
+    GuiMenuOption::Delay,
+    GuiMenuOption::Flanger,
+    GuiMenuOption::Bitcrunch,
+    GuiMenuOption::Routing,
+    GuiMenuOption::Lfo1,
+    GuiMenuOption::Lfo2,
+    GuiMenuOption::LedShow,
+    GuiMenuOption::About,
+    GuiMenuOption::MachineMode,
+    GuiMenuOption::Midi,
+    GuiMenuOption::Patches,
+];
+
+const fn gui_menu_option_index(option: GuiMenuOption) -> usize {
+    let mut index = 0;
+    while index < GUI_MENU_OPTIONS.len() {
+        if GUI_MENU_OPTIONS[index] as u8 == option as u8 {
+            return index;
+        }
+        index += 1;
+    }
+    GUI_MENU_OPTIONS.len()
+}
+
+pub const ABOUT_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::About);
+pub const MIDI_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Midi);
+pub const PATCHES_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Patches);
 pub const MIDI_CHANGED_EVENT_IDENTIFIER: u8 = 232;
-pub const MIDI_MENU_OPTION_INDEX: usize = 11;
 pub const MIDI_USB_KEY_ID: u8 = FM_KEY_ID;
 pub const MIDI_UART_KEY_ID: u8 = FILTER_SLOPE_KEY_ID;
 pub const VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER: u8 = 235;
@@ -44,13 +98,12 @@ pub const VOICE_GLIDE_CONTROL: u8 = 105;
 pub const VOICE_NOISE_CONTROL: u8 = 106;
 pub const VOICE_GAIN_CONTROL: u8 = 107;
 pub const VOICE_STATUS_CONTROL: u8 = 108;
-pub const PATCHES_MENU_OPTION_INDEX: usize = 13;
 pub const PATCH_SAVE_INDEX_HIGH_CONTROL: u8 = 98;
 pub const PATCH_SAVE_CONTROL: u8 = 99;
-pub const LED_SHOW_MENU_OPTION_INDEX: usize = 12;
+pub const LED_SHOW_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::LedShow);
 pub const LED_SHOW_CHANGED_EVENT_IDENTIFIER: u8 = 234;
 pub const MIX_CHANGED_EVENT_IDENTIFIER: u8 = 233;
-pub const MIX_MENU_OPTION_INDEX: usize = 1;
+pub const MIX_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Mix);
 pub const MIX_GAIN_CONTROL: u8 = 100;
 pub const MIX_PAN_CONTROL: u8 = 101;
 pub const MIX_REFRESH_CONTROL: u8 = 102;
@@ -79,12 +132,12 @@ pub const LED_COLOR_NAMES: [&str; 22] = [
     "Warm white",
 ];
 pub const INITIAL_LED_COLOR_INDEX: u8 = 17;
-pub const ENVELOPE_MENU_OPTION_INDEX: usize = 7;
-pub const OVERDRIVE_MENU_OPTION_INDEX: usize = 2;
-pub const DELAY_MENU_OPTION_INDEX: usize = 3;
-pub const FLANGER_MENU_OPTION_INDEX: usize = 4;
-pub const BITCRUNCH_MENU_OPTION_INDEX: usize = 5;
-pub const FILTER_MENU_OPTION_INDEX: usize = 6;
+pub const ENVELOPE_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Envelope);
+pub const OVERDRIVE_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Distortion);
+pub const DELAY_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Delay);
+pub const FLANGER_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Flanger);
+pub const BITCRUNCH_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Bitcrunch);
+pub const FILTER_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Filter);
 pub const CHORD_NAMES: [&str; 8] = [
     "Major",
     "Minor",
@@ -132,6 +185,15 @@ fn handle_flanger_submenu(event: &Event) -> Option<(u8, u8)> {
         1 => Some((FLANGER_DEPTH_CONTROL, value)),
         2 => Some((FLANGER_RATE_CONTROL, value)),
         3 => Some((FLANGER_MIX_CONTROL, value)),
+        _ => None,
+    }
+}
+
+fn handle_bitcrunch_submenu(event: &Event) -> Option<(u8, u8)> {
+    let value = (event.value == encoder::ENCODER_CLOCKWISE) as u8;
+    match event.id {
+        0 => Some((BITCRUNCH_QUANTIZE_STEP_CONTROL, value)),
+        1 => Some((BITCRUNCH_SAMPLE_HOLD_INTERVAL_CONTROL, value)),
         _ => None,
     }
 }
@@ -378,6 +440,8 @@ pub const FLANGER_MIX_CONTROL: u8 = 94;
 pub const FLANGER_STATUS_CONTROL: u8 = 95;
 pub const BITCRUNCH_ENABLE_CONTROL: u8 = 96;
 pub const BITCRUNCH_STATUS_CONTROL: u8 = 97;
+pub const BITCRUNCH_QUANTIZE_STEP_CONTROL: u8 = 85;
+pub const BITCRUNCH_SAMPLE_HOLD_INTERVAL_CONTROL: u8 = 86;
 pub const BITCRUNCH_CHANGED_EVENT_IDENTIFIER: u8 = 230;
 pub const BITCRUNCH_MODE_EVENT_ID: u8 = 9;
 const KEYPAD_OCTAVE_UP_KEY_ID: u8 = ENVELOPE_KEY_ID;
@@ -1294,7 +1358,16 @@ pub async fn mapping_task() {
                             .await;
                     }
                 } else if bitcrunch_menu_active {
-                    // Bitcrunch has no encoder-adjustable parameters.
+                    if let Some((control, value)) = handle_bitcrunch_submenu(&event) {
+                        sender
+                            .publish(midi_msg::MidiMsg::ChannelVoice {
+                                channel: Channel::Ch1,
+                                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                    control: midi_msg::ControlChange::CC { control, value },
+                                },
+                            })
+                            .await;
+                    }
                 } else if filter_menu_active {
                     if let Some((control, value)) = handle_filter_submenu(&event) {
                         sender
