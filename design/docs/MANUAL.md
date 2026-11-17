@@ -162,10 +162,18 @@ Select **FILTER** in the main menu (`M`). Encoders 1, 2, and 3 adjust cutoff, re
 
 ### Routing
 
-```text
-               │ LFO→FILTER      │ LFO→FREQ                │ E2: FREQ AMOUNT │ E3: LFO→BALANCE
-               │                 │     ╭────────────╮      │                 │
-│              │                 │     │  ROUTING   │      │                 │           │
+Select **ROUTING** in the main menu. Encoders 1, 2, and 4 select Off or LFO 1–4
+for filter, frequency, and balance. Encoder 3 adjusts the frequency modulation
+amount from 0 to 300 Hz, shown as a percentage bar.
+Filter modulation is inactive while the filter is off; frequency modulation is
+independent of the filter setting.
+When an LFO is routed to balance, it controls panning instead of the manual mix
+balance; selecting Off restores the manual balance.
+
+```ruby
+               │ LFO→FILTER      │ LFO→FREQ              │ FREQ AMOUNT     │ LFO→BALANCE
+               │                 │     ╭────────────╮    │                 │
+│              │                 │     │  ROUTING   │    │                 │                 │
 │             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
 │             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
 │             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
@@ -174,12 +182,17 @@ Select **FILTER** in the main menu (`M`). Encoders 1, 2, and 3 adjust cutoff, re
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
 ```
 
-### LFO 0/1 config
+### LFO 1&2 config
+
+Select **LFO 1&2** in the main menu. Encoders 1 and 3 select the waveform for
+LFO 1 and LFO 2; encoders 2 and 4 adjust their cycle times in 0.01-second steps.
+The range is 0.01–655.35 seconds; zero stops the LFO and is displayed as Off.
+The display shows both waveforms and their cycle times.
 
 ```text
-               │ LFO 0 WAVE      │ LFO 0 CYCLE TIME     │ E2: LFO 1 WAVE │ E3: LFO 1 CYCLE
+               │ LFO 1 WAVE      │ LFO 1 CYCLE TIME     │ LFO 2 WAVE      │ LFO 2 CYCLE
                │                 │     ╭────────────╮      │                 │
-│              │                 │     │  LFO 0/1   │      │                 │           │
+│              │                 │     │  LFO 1&2   │      │                 │           │
 │             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
 │             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
 │             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
@@ -188,12 +201,17 @@ Select **FILTER** in the main menu (`M`). Encoders 1, 2, and 3 adjust cutoff, re
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
 ```
 
-### LFO 2/3 config
+### LFO 3&4 config
+
+Select **LFO 3&4** in the main menu. Encoders 1 and 3 select the waveform for
+LFO 3 and LFO 4; encoders 2 and 4 adjust their cycle times in 0.01-second steps.
+The range is 0.01–655.35 seconds; zero stops the LFO and is displayed as Off.
+The display shows both waveforms and their cycle times.
 
 ```text
-               │ LFO 2 WAVE      │ LFO 2 CYCLE TIME     │ E2: LFO 3 WAVE │ E3: LFO 3 CYCLE
+               │ LFO 3 WAVE      │ LFO 3 CYCLE TIME     │ LFO 4 WAVE      │ LFO 4 CYCLE
                │                 │     ╭────────────╮      │                 │
-│              │                 │     │  LFO 2/3   │      │                 │           │
+│              │                 │     │  LFO 3&4   │      │                 │           │
 │             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
 │             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
 │             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │

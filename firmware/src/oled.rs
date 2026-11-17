@@ -67,10 +67,12 @@ use crate::mapping::{
     INITIAL_ENVELOPE_VALUES, INITIAL_KEYPAD_OCTAVE_SHIFT, INITIAL_LED_COLOR_INDEX,
     INITIAL_VOLUME, KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER, LED_COLOR_NAMES,
     LED_SHOW_CHANGED_EVENT_IDENTIFIER, LED_SHOW_MENU_OPTION_INDEX,
+    LFO1_MENU_OPTION_INDEX, LFO2_MENU_OPTION_INDEX, LFO_CHANGED_EVENT_IDENTIFIER,
     MIDI_CHANGED_EVENT_IDENTIFIER, MIDI_MENU_OPTION_INDEX, MIX_CHANGED_EVENT_IDENTIFIER,
     MIX_MENU_OPTION_INDEX, OVERDRIVE_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_MODE_EVENT_ID,
     PATCH_SAVE_EVENT_IDENTIFIER, PATCH_SAVE_STARTED_EVENT_IDENTIFIER,
     PATCH_SELECTION_EVENT_IDENTIFIER, PATCHES_MENU_OPTION_INDEX,
+    ROUTING_CHANGED_EVENT_IDENTIFIER, ROUTING_MENU_OPTION_INDEX,
     VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER, VOLUME_CHANGED_EVENT_IDENTIFIER,
     WAVEFORM_CHANGED_EVENT_IDENTIFIER, envelope_time_ms,
 };
@@ -324,6 +326,22 @@ fn percentage_bar(value: u8) -> String {
         bar.push(fill_levels[character_fill]);
     }
     bar
+}
+
+fn routing_amount_bar(amount: u16) -> String {
+    percentage_bar((amount.min(300) / 3) as u8)
+}
+
+#[cfg(test)]
+mod routing_display_tests {
+    use super::routing_amount_bar;
+
+    #[test]
+    fn amount_bar_represents_zero_half_and_full_range() {
+        assert_eq!(routing_amount_bar(0), "     ");
+        assert_eq!(routing_amount_bar(150), "⣿⣿⣤  ");
+        assert_eq!(routing_amount_bar(300), "⣿⣿⣿⣿⣿");
+    }
 }
 
 fn pan_bar(value: i8) -> String {
@@ -611,6 +629,31 @@ where
     draw_screen_border(display)
 }
 
+fn draw_routing<D>(display: &mut D, values: &[Option<u16>; 4]) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    Text::new("■ ROUTING ■", Point::new(7, 16), style).draw(display)?;
+    for (index, label) in ["Filter", "Freq", "Amount", "Balance"].iter().enumerate() {
+        let value = match (index, values[index]) {
+            (_, None) => "--".to_string(),
+            (2, Some(amount)) => routing_amount_bar(amount),
+            (_, Some(0)) => "Off".to_string(),
+            (_, Some(source @ 1..=4)) => format!("LFO {}", source),
+            _ => "?".to_string(),
+        };
+        EncoderDisplay::new(
+            index as u8 + 1,
+            label,
+            Some(&format!("{label} {value}")),
+            Point::new(7, 27 + index as i32 * 10),
+        )
+        .draw(display)?;
+    }
+    draw_screen_border(display)
+}
+
 fn draw_flanger<D>(
     display: &mut D,
     enabled: Option<bool>,
@@ -871,11 +914,13 @@ enum DisplaySetting {
     },
     Controls,
     Voices,
+    LfoPair { first: usize },
     Mix,
     About(About),
     Envelope,
     Overdrive,
     Filter,
+    Routing,
     Delay,
     Flanger,
     Bitcrunch,
@@ -930,6 +975,10 @@ struct DisplayState {
     voice_parameters: VoiceParameters,
     mix_parameters: MixParameters,
     filter_parameters: FilterParameters,
+    routing_values: [Option<u16>; 4],
+    lfo_waveforms: [Option<u8>; 4],
+    lfo_times: [Option<u16>; 4],
+    lfo_waveform_samples: [Option<[i16; WAVEFORM_SAMPLE_COUNT]>; 2],
     envelope_values: [u8; 4],
     envelope_edit_mode: bool,
     filter_active: bool,
@@ -971,6 +1020,10 @@ impl DisplayState {
             voice_parameters: VoiceParameters::default(),
             mix_parameters: MixParameters::default(),
             filter_parameters: FilterParameters::default(),
+            routing_values: [None; 4],
+            lfo_waveforms: [None; 4],
+            lfo_times: [None; 4],
+            lfo_waveform_samples: [None; 2],
             envelope_values: INITIAL_ENVELOPE_VALUES,
             envelope_edit_mode: false,
             filter_active: false,
@@ -1034,6 +1087,18 @@ impl DisplayState {
             }),
         };
         self.cutoff = (filter.cutoff_frequency as u32 * 127 / u16::MAX as u32) as u8;
+        let routing = patch.routering_config;
+        self.routing_values = [
+            Some((routing.lfo_to_filter as i16 + 1) as u16),
+            Some((routing.lfo_to_freq as i16 + 1) as u16),
+            Some(routing.lfo_to_freq_amount),
+            Some((routing.lfo_to_balance as i16 + 1) as u16),
+        ];
+        for index in 0..4 {
+            self.lfo_waveforms[index] = Some(patch.lfos[index].soundbank_index);
+            self.lfo_times[index] = Some(patch.lfos[index].time);
+        }
+        self.lfo_waveform_samples = [None; 2];
 
         let envelope = patch.envelops[0];
         self.envelope_values = [
@@ -1107,6 +1172,20 @@ impl DisplayState {
             MIX_CHANGED_EVENT_IDENTIFIER => match event.id {
                 1 => patch.mixer_config.gain_main = value.min(100) as u8,
                 3 => patch.mixer_config.balance = (value as i16 as i8).clamp(-100, 100),
+                _ => {}
+            },
+            ROUTING_CHANGED_EVENT_IDENTIFIER => match event.id {
+                0 if value <= 4 => patch.routering_config.lfo_to_filter = value as i8 - 1,
+                1 if value <= 4 => patch.routering_config.lfo_to_freq = value as i8 - 1,
+                2 => patch.routering_config.lfo_to_freq_amount = value,
+                3 if value <= 4 => patch.routering_config.lfo_to_balance = value as i8 - 1,
+                _ => {}
+            },
+            LFO_CHANGED_EVENT_IDENTIFIER => match event.id {
+                0 | 2 | 4 | 6 if value <= u8::MAX as u16 => {
+                    patch.lfos[(event.id / 2) as usize].soundbank_index = value as u8;
+                }
+                1 | 3 | 5 | 7 => patch.lfos[(event.id / 2) as usize].time = value,
                 _ => {}
             },
             ENVELOPE_CHANGED_EVENT_IDENTIFIER if event.id < 4 => {
@@ -1229,6 +1308,9 @@ fn draw_screen<D>(
                 state.voice_waveform_samples.as_ref(),
             );
         }
+        Some(DisplaySetting::LfoPair { first }) => {
+            let _ = draw_lfo_pair(display, state, *first);
+        }
         Some(DisplaySetting::Mix) => {
             let _ = draw_mix(display, state.volume, state.mix_parameters);
         }
@@ -1248,6 +1330,9 @@ fn draw_screen<D>(
         }
         Some(DisplaySetting::Filter) => {
             let _ = draw_filter(display, state.filter_parameters);
+        }
+        Some(DisplaySetting::Routing) => {
+            let _ = draw_routing(display, &state.routing_values);
         }
         Some(DisplaySetting::Delay) => {
             let _ = draw_delay(
@@ -1403,6 +1488,70 @@ where
     EncoderDisplay::new(2, "Gl", Some(&glide_time), Point::new(64, 49)).draw(display)?;
     EncoderDisplay::new(3, "Ns", Some(noise), Point::new(7, 59)).draw(display)?;
     EncoderDisplay::new(4, "Gn", Some(&gain), Point::new(64, 59)).draw(display)?;
+    draw_screen_border(display)
+}
+
+fn lfo_time_text(time: Option<u16>) -> String {
+    match time {
+        None => "--".to_string(),
+        Some(0) => "Off".to_string(),
+        Some(time) => format!("{}.{:02}s", time / 100, time % 100),
+    }
+}
+
+#[cfg(test)]
+mod lfo_display_tests {
+    use super::lfo_time_text;
+
+    #[test]
+    fn cycle_time_is_shown_in_seconds_and_zero_is_off() {
+        assert_eq!(lfo_time_text(None), "--");
+        assert_eq!(lfo_time_text(Some(0)), "Off");
+        assert_eq!(lfo_time_text(Some(1)), "0.01s");
+        assert_eq!(lfo_time_text(Some(150)), "1.50s");
+        assert_eq!(lfo_time_text(Some(u16::MAX)), "655.35s");
+    }
+}
+
+fn draw_lfo_pair<D>(
+    display: &mut D,
+    state: &DisplayState,
+    first: usize,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    Text::new(
+        &format!("■ LFO {}   LFO {} ■", first + 1, first + 2),
+        Point::new(7, 12),
+        style,
+    )
+    .draw(display)?;
+    for (index, left) in [7, 67].into_iter().enumerate() {
+        if let Some(samples) = &state.lfo_waveform_samples[index] {
+            draw_waveform_in_area(display, samples, left, 50, 26, 8)?;
+        } else {
+            Text::new("--", Point::new(left + 18, 30), style).draw(display)?;
+        }
+        let time_encoder = if index == 0 { "⠃" } else { "⡇" };
+        Text::new(
+            &format!("{time_encoder}{}", lfo_time_text(state.lfo_times[first + index])),
+            Point::new(left, 46),
+            style,
+        )
+        .draw(display)?;
+        let waveform_encoder = if index == 0 { "⠁" } else { "⠇" };
+        let waveform = state.lfo_waveforms[first + index]
+            .map(|value| format!("#{value}"))
+            .unwrap_or_else(|| "--".to_string());
+        Text::new(
+            &format!("{waveform_encoder}{waveform}"),
+            Point::new(left, 58),
+            style,
+        )
+        .draw(display)?;
+    }
     draw_screen_border(display)
 }
 
@@ -1679,6 +1828,18 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                             FILTER_MENU_OPTION_INDEX => {
                                 state.setting = Some(DisplaySetting::Filter)
                             }
+                            LFO1_MENU_OPTION_INDEX | LFO2_MENU_OPTION_INDEX => {
+                                let first = if menu_state.gui_selected_index == LFO1_MENU_OPTION_INDEX {
+                                    0
+                                } else {
+                                    2
+                                };
+                                state.lfo_waveform_samples = [None; 2];
+                                state.setting = Some(DisplaySetting::LfoPair { first });
+                            }
+                            ROUTING_MENU_OPTION_INDEX => {
+                                state.setting = Some(DisplaySetting::Routing)
+                            }
                             ENVELOPE_MENU_OPTION_INDEX => {
                                 state.setting = Some(DisplaySetting::Envelope)
                             }
@@ -1697,10 +1858,8 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                             }
                             MIDI_MENU_OPTION_INDEX => {
                                 state.setting = Some(DisplaySetting::Midi {
-                                    usb_enabled: crate::USB_MIDI_DEVICE_ENABLED
-                                        && crate::USB_MIDI_ENABLED.load(
-                                            core::sync::atomic::Ordering::Acquire,
-                                        ),
+                                    usb_enabled: crate::USB_MIDI_ENABLED
+                                        .load(core::sync::atomic::Ordering::Acquire),
                                     uart_enabled: crate::UART_MIDI_ENABLED
                                         .load(core::sync::atomic::Ordering::Acquire),
                                 })
@@ -1726,6 +1885,28 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         }
                     }
                 }
+                ROUTING_CHANGED_EVENT_IDENTIFIER => {
+                    if let Some(value) = state.routing_values.get_mut(event.id as usize) {
+                        *value = Some(event.value);
+                    } else {
+                        esp_println::println!("unknown routing parameter index {}", event.id);
+                    }
+                }
+                LFO_CHANGED_EVENT_IDENTIFIER => match event.id {
+                    0 | 2 | 4 | 6 if event.value <= u8::MAX as u16 => {
+                        let index = (event.id / 2) as usize;
+                        let waveform = event.value as u8;
+                        state.lfo_waveforms[index] = Some(waveform);
+                        if let Some(DisplaySetting::LfoPair { first }) = &state.setting {
+                            if index >= *first && index < *first + 2 {
+                                state.lfo_waveform_samples[index - *first] =
+                                    read_waveform_samples(&mut filesystem, waveform, &mut waveform_bytes);
+                            }
+                        }
+                    }
+                    1 | 3 | 5 | 7 => state.lfo_times[(event.id / 2) as usize] = Some(event.value),
+                    _ => esp_println::println!("invalid LFO display event {}: {}", event.id, event.value),
+                },
                 // LED-show and MIDI events update settings displayed on their respective screens.
                 LED_SHOW_CHANGED_EVENT_IDENTIFIER => {
                     if let Some(DisplaySetting::LedShow {

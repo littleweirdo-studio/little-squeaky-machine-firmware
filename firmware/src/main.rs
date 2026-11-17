@@ -87,7 +87,6 @@ static PATCH_SAVE_DMA_RESUMED_CHANNEL: Channel<CriticalSectionRawMutex, bool, 1>
 static mut APP_CORE_STACK: Stack<250_000> = Stack::new();
 
 pub static USB_MIDI_ENABLED: AtomicBool = AtomicBool::new(false);
-pub const USB_MIDI_DEVICE_ENABLED: bool = false;
 pub static UART_MIDI_ENABLED: AtomicBool = AtomicBool::new(false);
 pub static MIDI_RX_ACTIVITY_MS: AtomicU32 = AtomicU32::new(0);
 pub static MIDI_TX_ACTIVITY_MS: AtomicU32 = AtomicU32::new(0);
@@ -158,11 +157,8 @@ async fn main(spawner: Spawner) {
         })
         .unwrap();
 
-    // Set USB_MIDI_DEVICE_ENABLED to true to start the USB MIDI device.
     Timer::after(Duration::from_millis(10)).await;
-    if USB_MIDI_DEVICE_ENABLED {
-        spawner.spawn(midi_usb_task().unwrap());
-    }
+    //spawner.spawn(midi_usb_task().unwrap());
     Timer::after(Duration::from_millis(10)).await;
     spawner.spawn(midi_uart_task().unwrap());
 

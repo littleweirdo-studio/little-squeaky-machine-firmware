@@ -1,7 +1,7 @@
 use esp_println::println;
 use little_weirdo::{
     effects::filter::FilterSlope,
-    synth::{Synth, noise::NoiseKind},
+    synth::{Synth, noise::NoiseKind, router::RoutingConfiguration, waveform_oscillator::WaveformLFOConfig},
 };
 use little_weirdo_gui::{Event, NAVIGATION_SIGNAL};
 use smart_leds::colors;
@@ -11,11 +11,68 @@ use crate::{
     mapping::{
         BITCRUNCH_CHANGED_EVENT_IDENTIFIER, DELAY_CHANGED_EVENT_IDENTIFIER,
         FILTER_CHANGED_EVENT_IDENTIFIER, FLANGER_CHANGED_EVENT_IDENTIFIER,
-        FM_CHANGED_EVENT_IDENTIFIER, FM_KEY_LED_ID, MIX_CHANGED_EVENT_IDENTIFIER,
+        FM_CHANGED_EVENT_IDENTIFIER, FM_KEY_LED_ID, LFO_CHANGED_EVENT_IDENTIFIER, MIX_CHANGED_EVENT_IDENTIFIER,
         OVERDRIVE_CHANGED_EVENT_IDENTIFIER, PATCH_SAVE_EVENT_IDENTIFIER,
-        VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
+        ROUTING_CHANGED_EVENT_IDENTIFIER, VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
     },
 };
+
+pub(super) fn notify_lfo_setting(config: WaveformLFOConfig, id: u8) {
+    let value = match id {
+        0 | 2 | 4 | 6 => config.soundbank_index as u16,
+        1 | 3 | 5 | 7 => config.time,
+        _ => return,
+    };
+    if NAVIGATION_SIGNAL
+        .try_send(Event {
+            event_identifier: LFO_CHANGED_EVENT_IDENTIFIER,
+            id,
+            value,
+        })
+        .is_err()
+    {
+        println!("LFO display event dropped: navigation queue full");
+    }
+}
+
+pub(super) fn notify_lfo_settings(synth: &mut Synth, pair: u8) {
+    let lfos = synth.control().get_current_patch().lfos;
+    for (id, config) in lfos.iter().enumerate().skip(pair as usize * 2).take(2) {
+        notify_lfo_setting(*config, id as u8 * 2);
+        notify_lfo_setting(*config, id as u8 * 2 + 1);
+    }
+}
+
+fn send_routing_setting(routing: RoutingConfiguration, id: u8) {
+    let value = match id {
+        0 => (routing.lfo_to_filter as i16 + 1) as u16,
+        1 => (routing.lfo_to_freq as i16 + 1) as u16,
+        2 => routing.lfo_to_freq_amount,
+        3 => (routing.lfo_to_balance as i16 + 1) as u16,
+        _ => return,
+    };
+    if NAVIGATION_SIGNAL
+        .try_send(Event {
+            event_identifier: ROUTING_CHANGED_EVENT_IDENTIFIER,
+            id,
+            value,
+        })
+        .is_err()
+    {
+        println!("routing display event dropped: navigation queue full");
+    }
+}
+
+pub(super) fn notify_routing_setting(synth: &mut Synth, id: u8) {
+    send_routing_setting(synth.control().get_current_patch().routering_config, id);
+}
+
+pub(super) fn notify_routing_settings(synth: &mut Synth) {
+    let routing = synth.control().get_current_patch().routering_config;
+    for id in 0..4 {
+        send_routing_setting(routing, id);
+    }
+}
 
 fn notify_key1_led(enabled: bool) {
     if LED_MESSAGE_CHANNEL

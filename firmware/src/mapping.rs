@@ -30,6 +30,8 @@ pub const KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER: u8 = 243;
 pub const ENCODER_USED_EVENT_IDENTIFIER: u8 = 242;
 pub const PATCH_SELECTION_EVENT_IDENTIFIER: u8 = 241;
 pub const PATCH_SAVE_STARTED_EVENT_IDENTIFIER: u8 = 228;
+pub const ROUTING_CHANGED_EVENT_IDENTIFIER: u8 = 227;
+pub const LFO_CHANGED_EVENT_IDENTIFIER: u8 = 226;
 pub const PATCH_SAVE_EVENT_IDENTIFIER: u8 = 229;
 pub const GUI_MENU_BUTTON_EVENT_IDENTIFIER: u8 = 240;
 pub const GUI_MENU_ROTATION_EVENT_IDENTIFIER: u8 = 239;
@@ -138,6 +140,23 @@ pub const DELAY_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::
 pub const FLANGER_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Flanger);
 pub const BITCRUNCH_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Bitcrunch);
 pub const FILTER_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Filter);
+pub const ROUTING_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Routing);
+pub const LFO1_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Lfo1);
+pub const LFO2_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Lfo2);
+pub const LFO1_WAVEFORM_CONTROL: u8 = 70;
+pub const LFO1_TIME_CONTROL: u8 = 71;
+pub const LFO2_WAVEFORM_CONTROL: u8 = 72;
+pub const LFO2_TIME_CONTROL: u8 = 73;
+pub const LFO_STATUS_CONTROL: u8 = 74;
+pub const LFO3_WAVEFORM_CONTROL: u8 = 75;
+pub const LFO3_TIME_CONTROL: u8 = 76;
+pub const LFO4_WAVEFORM_CONTROL: u8 = 77;
+pub const LFO4_TIME_CONTROL: u8 = 78;
+pub const ROUTING_FILTER_CONTROL: u8 = 80;
+pub const ROUTING_FREQ_CONTROL: u8 = 81;
+pub const ROUTING_AMOUNT_CONTROL: u8 = 82;
+pub const ROUTING_BALANCE_CONTROL: u8 = 83;
+pub const ROUTING_STATUS_CONTROL: u8 = 84;
 pub const CHORD_NAMES: [&str; 8] = [
     "Major",
     "Minor",
@@ -195,6 +214,45 @@ fn handle_bitcrunch_submenu(event: &Event) -> Option<(u8, u8)> {
         0 => Some((BITCRUNCH_QUANTIZE_STEP_CONTROL, value)),
         1 => Some((BITCRUNCH_SAMPLE_HOLD_INTERVAL_CONTROL, value)),
         _ => None,
+    }
+}
+
+fn lfo_menu_control(pair: u8, encoder: u8) -> Option<u8> {
+    match (pair, encoder) {
+        (0, 0) => Some(LFO1_WAVEFORM_CONTROL),
+        (0, 1) => Some(LFO1_TIME_CONTROL),
+        (0, 2) => Some(LFO2_WAVEFORM_CONTROL),
+        (0, 3) => Some(LFO2_TIME_CONTROL),
+        (1, 0) => Some(LFO3_WAVEFORM_CONTROL),
+        (1, 1) => Some(LFO3_TIME_CONTROL),
+        (1, 2) => Some(LFO4_WAVEFORM_CONTROL),
+        (1, 3) => Some(LFO4_TIME_CONTROL),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod lfo_menu_tests {
+    use super::*;
+
+    #[test]
+    fn encoders_target_the_selected_lfo_pair() {
+        assert_eq!(
+            (0..4).map(|id| lfo_menu_control(0, id)).collect::<alloc::vec::Vec<_>>(),
+            [
+                Some(LFO1_WAVEFORM_CONTROL), Some(LFO1_TIME_CONTROL),
+                Some(LFO2_WAVEFORM_CONTROL), Some(LFO2_TIME_CONTROL),
+            ]
+        );
+        assert_eq!(
+            (0..4).map(|id| lfo_menu_control(1, id)).collect::<alloc::vec::Vec<_>>(),
+            [
+                Some(LFO3_WAVEFORM_CONTROL), Some(LFO3_TIME_CONTROL),
+                Some(LFO4_WAVEFORM_CONTROL), Some(LFO4_TIME_CONTROL),
+            ]
+        );
+        assert_eq!(lfo_menu_control(2, 0), None);
+        assert_eq!(lfo_menu_control(1, 4), None);
     }
 }
 
@@ -585,6 +643,8 @@ pub async fn mapping_task() {
     let mut flanger_menu_active = false;
     let mut bitcrunch_menu_active = false;
     let mut filter_menu_active = false;
+    let mut routing_menu_active = false;
+    let mut lfo_menu_pair: Option<u8> = None;
     let mut mix_menu_active = false;
     let mut led_show_menu_active = false;
     let mut midi_menu_active = false;
@@ -684,6 +744,8 @@ pub async fn mapping_task() {
                         led_show_menu_active = false;
                         envelope_menu_active = false;
                         mix_menu_active = false;
+                        routing_menu_active = false;
+                        lfo_menu_pair = None;
                         midi_menu_active = false;
                         if envelope_edit_mode {
                             envelope_edit_mode = false;
@@ -832,6 +894,12 @@ pub async fn mapping_task() {
                     flanger_menu_active = event.id as usize == FLANGER_MENU_OPTION_INDEX;
                     bitcrunch_menu_active = event.id as usize == BITCRUNCH_MENU_OPTION_INDEX;
                     filter_menu_active = event.id as usize == FILTER_MENU_OPTION_INDEX;
+                    routing_menu_active = event.id as usize == ROUTING_MENU_OPTION_INDEX;
+                    lfo_menu_pair = match event.id as usize {
+                        LFO1_MENU_OPTION_INDEX => Some(0),
+                        LFO2_MENU_OPTION_INDEX => Some(1),
+                        _ => None,
+                    };
                     led_show_menu_active = event.id as usize == LED_SHOW_MENU_OPTION_INDEX;
                     midi_menu_active = event.id as usize == MIDI_MENU_OPTION_INDEX;
                     if event.id as usize == PATCHES_MENU_OPTION_INDEX && patch_count > 0 {
@@ -896,6 +964,32 @@ pub async fn mapping_task() {
                                     control: midi_msg::ControlChange::CC {
                                         control: MIX_REFRESH_CONTROL,
                                         value: 0,
+                                    },
+                                },
+                            })
+                            .await;
+                    }
+                    if routing_menu_active {
+                        sender
+                            .publish(midi_msg::MidiMsg::ChannelVoice {
+                                channel: Channel::Ch1,
+                                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                    control: midi_msg::ControlChange::CC {
+                                        control: ROUTING_STATUS_CONTROL,
+                                        value: 0,
+                                    },
+                                },
+                            })
+                            .await;
+                    }
+                    if let Some(pair) = lfo_menu_pair {
+                        sender
+                            .publish(midi_msg::MidiMsg::ChannelVoice {
+                                channel: Channel::Ch1,
+                                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                    control: midi_msg::ControlChange::CC {
+                                        control: LFO_STATUS_CONTROL,
+                                        value: pair,
                                     },
                                 },
                             })
@@ -1305,6 +1399,40 @@ pub async fn mapping_task() {
                         }
                         _ => {}
                     }
+                } else if let Some(pair) = lfo_menu_pair {
+                    let Some(control) = lfo_menu_control(pair, event.id) else {
+                        continue;
+                    };
+                    sender
+                        .publish(midi_msg::MidiMsg::ChannelVoice {
+                            channel: Channel::Ch1,
+                            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                control: midi_msg::ControlChange::CC {
+                                    control,
+                                    value: (event.value == encoder::ENCODER_CLOCKWISE) as u8,
+                                },
+                            },
+                        })
+                        .await;
+                } else if routing_menu_active {
+                    let control = match event.id {
+                        0 => ROUTING_FILTER_CONTROL,
+                        1 => ROUTING_FREQ_CONTROL,
+                        2 => ROUTING_AMOUNT_CONTROL,
+                        3 => ROUTING_BALANCE_CONTROL,
+                        _ => continue,
+                    };
+                    sender
+                        .publish(midi_msg::MidiMsg::ChannelVoice {
+                            channel: Channel::Ch1,
+                            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                control: midi_msg::ControlChange::CC {
+                                    control,
+                                    value: (event.value == encoder::ENCODER_CLOCKWISE) as u8,
+                                },
+                            },
+                        })
+                        .await;
                 } else if voice_parameters_active {
                     let control = match event.id {
                         0 => VOICE_WAVEFORM_CONTROL,
@@ -1675,9 +1803,8 @@ pub async fn mapping_task() {
                     && matches!(event.id, MIDI_USB_KEY_ID | MIDI_UART_KEY_ID)
                 {
                     let (enabled, option_id) = if event.id == MIDI_USB_KEY_ID {
-                        let enabled = crate::USB_MIDI_DEVICE_ENABLED
-                            && !crate::USB_MIDI_ENABLED
-                                .load(core::sync::atomic::Ordering::Acquire);
+                        let enabled = !crate::USB_MIDI_ENABLED
+                            .load(core::sync::atomic::Ordering::Acquire);
                         crate::USB_MIDI_ENABLED
                             .store(enabled, core::sync::atomic::Ordering::Release);
                         (enabled, 0)

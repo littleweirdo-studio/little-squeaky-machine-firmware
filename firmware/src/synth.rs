@@ -38,8 +38,8 @@ use serde::Serialize;
 use crate::notifications::{
     notify_bitcrunch_settings, notify_delay_setting, notify_delay_settings, notify_filter_setting,
     notify_filter_settings, notify_flanger_setting, notify_flanger_settings, notify_fm_setting,
-    notify_fm_settings, notify_mix_settings, notify_overdrive_setting, notify_overdrive_settings,
-    notify_patch_save_result, notify_voice_parameters,
+    notify_fm_settings, notify_lfo_setting, notify_lfo_settings, notify_mix_settings, notify_overdrive_setting, notify_overdrive_settings,
+    notify_patch_save_result, notify_routing_setting, notify_routing_settings, notify_voice_parameters,
 };
 
 use crate::{
@@ -56,12 +56,141 @@ use crate::{
         FLANGER_MIX_CONTROL, FLANGER_RATE_CONTROL, FLANGER_STATUS_CONTROL,
         FM_CARRIER_WAVEFORM_CONTROL, FM_DEPTH_CONTROL, FM_RATIO_CONTROL, FM_STATUS_CONTROL,
         FM_WAVEFORM_CONTROL, MIX_GAIN_CONTROL, MIX_PAN_CONTROL, MIX_REFRESH_CONTROL,
+        LFO1_TIME_CONTROL, LFO1_WAVEFORM_CONTROL, LFO2_TIME_CONTROL, LFO2_WAVEFORM_CONTROL,
+        LFO3_TIME_CONTROL, LFO3_WAVEFORM_CONTROL, LFO4_TIME_CONTROL, LFO4_WAVEFORM_CONTROL,
+        LFO_STATUS_CONTROL,
         OVERDRIVE_ENABLE_CONTROL, OVERDRIVE_KIND_CONTROL, OVERDRIVE_STATUS_CONTROL,
         OVERDRIVE_THRESHOLD_CONTROL, PATCH_SAVE_CONTROL, PATCH_SAVE_INDEX_HIGH_CONTROL,
+        ROUTING_AMOUNT_CONTROL, ROUTING_BALANCE_CONTROL, ROUTING_FILTER_CONTROL,
+        ROUTING_FREQ_CONTROL, ROUTING_STATUS_CONTROL,
         VOICE_GAIN_CONTROL, VOICE_GLIDE_CONTROL, VOICE_NOISE_CONTROL, VOICE_STATUS_CONTROL,
         VOICE_WAVEFORM_CONTROL, envelope_time_ms,
     },
 };
+
+fn lfo_control_index(control: u8) -> Option<u8> {
+    match control {
+        LFO1_WAVEFORM_CONTROL => Some(0),
+        LFO1_TIME_CONTROL => Some(1),
+        LFO2_WAVEFORM_CONTROL => Some(2),
+        LFO2_TIME_CONTROL => Some(3),
+        LFO3_WAVEFORM_CONTROL => Some(4),
+        LFO3_TIME_CONTROL => Some(5),
+        LFO4_WAVEFORM_CONTROL => Some(6),
+        LFO4_TIME_CONTROL => Some(7),
+        _ => None,
+    }
+}
+
+fn step_lfo_time(time: u16, clockwise: bool) -> u16 {
+    if clockwise {
+        time.saturating_add(1)
+    } else {
+        time.saturating_sub(1)
+    }
+}
+
+fn step_lfo_waveform(waveform: u8, count: usize, clockwise: bool) -> Option<u8> {
+    let count = count.min(u8::MAX as usize + 1);
+    if count == 0 {
+        return None;
+    }
+    let current = waveform as usize % count;
+    Some(if clockwise {
+        ((current + 1) % count) as u8
+    } else {
+        ((current + count - 1) % count) as u8
+    })
+}
+
+#[cfg(test)]
+mod lfo_tests {
+    use super::{
+        lfo_control_index, step_lfo_time, step_lfo_waveform, LFO1_TIME_CONTROL,
+        LFO1_WAVEFORM_CONTROL, LFO2_TIME_CONTROL, LFO2_WAVEFORM_CONTROL, LFO3_TIME_CONTROL,
+        LFO3_WAVEFORM_CONTROL, LFO4_TIME_CONTROL, LFO4_WAVEFORM_CONTROL, LFO_STATUS_CONTROL,
+    };
+
+    #[test]
+    fn controls_target_the_correct_lfo_and_parameter() {
+        for (index, control) in [
+            LFO1_WAVEFORM_CONTROL, LFO1_TIME_CONTROL, LFO2_WAVEFORM_CONTROL, LFO2_TIME_CONTROL,
+            LFO3_WAVEFORM_CONTROL, LFO3_TIME_CONTROL, LFO4_WAVEFORM_CONTROL, LFO4_TIME_CONTROL,
+        ].into_iter().enumerate() {
+            assert_eq!(lfo_control_index(control), Some(index as u8));
+        }
+        assert_eq!(lfo_control_index(LFO_STATUS_CONTROL), None);
+    }
+
+    #[test]
+    fn cycle_time_steps_and_saturates_at_both_ends() {
+        assert_eq!(step_lfo_time(0, false), 0);
+        assert_eq!(step_lfo_time(0, true), 1);
+        assert_eq!(step_lfo_time(500, true), 501);
+        assert_eq!(step_lfo_time(u16::MAX, true), u16::MAX);
+        assert_eq!(step_lfo_time(u16::MAX, false), u16::MAX - 1);
+    }
+
+    #[test]
+    fn waveform_selection_wraps_and_handles_empty_soundbanks() {
+        assert_eq!(step_lfo_waveform(0, 0, true), None);
+        assert_eq!(step_lfo_waveform(0, 3, false), Some(2));
+        assert_eq!(step_lfo_waveform(2, 3, true), Some(0));
+        assert_eq!(step_lfo_waveform(255, 256, true), Some(0));
+        assert_eq!(step_lfo_waveform(0, 256, false), Some(255));
+    }
+}
+
+fn step_lfo_source(source: i8, clockwise: bool) -> i8 {
+    let source = source.clamp(-1, 3);
+    if clockwise {
+        if source == 3 { -1 } else { source + 1 }
+    } else if source == -1 {
+        3
+    } else {
+        source - 1
+    }
+}
+
+fn step_lfo_amount(amount: u16, clockwise: bool) -> u16 {
+    let amount = amount.min(300);
+    if clockwise {
+        amount.saturating_add(3).min(300)
+    } else {
+        amount.saturating_sub(3)
+    }
+}
+
+#[cfg(test)]
+mod routing_tests {
+    use super::{step_lfo_amount, step_lfo_source};
+
+    #[test]
+    fn source_cycles_through_off_and_all_lfos() {
+        let mut source = -1;
+        for expected in [0, 1, 2, 3, -1] {
+            source = step_lfo_source(source, true);
+            assert_eq!(source, expected);
+        }
+        for expected in [3, 2, 1, 0, -1] {
+            source = step_lfo_source(source, false);
+            assert_eq!(source, expected);
+        }
+    }
+
+    #[test]
+    fn amount_covers_zero_to_three_hundred_hz() {
+        let mut amount = 0;
+        assert_eq!(step_lfo_amount(amount, false), 0);
+        for percentage in 1..=100 {
+            amount = step_lfo_amount(amount, true);
+            assert_eq!(amount, percentage * 3);
+        }
+        assert_eq!(step_lfo_amount(amount, true), 300);
+        assert_eq!(step_lfo_amount(amount, false), 297);
+        assert_eq!(step_lfo_amount(1, false), 0);
+    }
+}
 
 #[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
 pub struct SoundBank {
@@ -110,7 +239,14 @@ fn step_bitcrunch_sample_hold_interval(current: u8, increase: bool) -> u8 {
     }
 }
 
-fn apply_mix_pan(left: i16, right: i16, pan: i8) -> [i16; 2] {
+fn balance_lfo_active(source: i8) -> bool {
+    matches!(source, 0..=3)
+}
+
+fn apply_mix_pan(left: i16, right: i16, pan: i8, lfo_active: bool) -> [i16; 2] {
+    if lfo_active {
+        return [left, right];
+    }
     // Replace the synth's balance stage using its full-level output channel.
     let mono = if (left as i32).abs() >= (right as i32).abs() {
         left
@@ -123,6 +259,27 @@ fn apply_mix_pan(left: i16, right: i16, pan: i8) -> [i16; 2] {
         math::percentage(mono, left_percentage),
         math::percentage(mono, right_percentage),
     ]
+}
+
+#[cfg(test)]
+mod balance_tests {
+    use super::{apply_mix_pan, balance_lfo_active};
+
+    #[test]
+    fn routed_lfo_preserves_stereo_and_off_restores_manual_pan() {
+        let synth_output = [1200, 300];
+        for source in 0..=3 {
+            assert_eq!(
+                apply_mix_pan(synth_output[0], synth_output[1], -50, balance_lfo_active(source)),
+                synth_output
+            );
+        }
+        assert_eq!(
+            apply_mix_pan(synth_output[0], synth_output[1], -50, balance_lfo_active(-1)),
+            [1200, 600]
+        );
+        assert_eq!(apply_mix_pan(-300, -1200, 50, false), [-600, -1200]);
+    }
 }
 
 pub fn synth_loop() {
@@ -216,6 +373,7 @@ pub fn synth_loop() {
     let mut synth: synth::Synth = Synth::new(SAMPLE_RATE as u16, 0, patches, Arc::clone(&wt));
     let initial_patch = synth.control().get_current_patch();
     let mut mix_pan = initial_patch.mixer_config.balance;
+    let mut lfo_balance_active = balance_lfo_active(initial_patch.routering_config.lfo_to_balance);
     let mut patch_save_index_high = 0u8;
     notify_mix_settings(&mut synth, mix_pan);
 
@@ -385,7 +543,10 @@ pub fn synth_loop() {
                         Channel::Ch2 | Channel::Ch1 => match msg {
                             midi_msg::ChannelVoiceMsg::ProgramChange { program } => {
                                 synth.load_patch(program);
-                                mix_pan = synth.control().get_current_patch().mixer_config.balance;
+                                let patch = synth.control().get_current_patch();
+                                mix_pan = patch.mixer_config.balance;
+                                lfo_balance_active =
+                                    balance_lfo_active(patch.routering_config.lfo_to_balance);
                                 notify_mix_settings(&mut synth, mix_pan);
                             }
                             midi_msg::ChannelVoiceMsg::NoteOn { note, velocity } => {
@@ -436,6 +597,95 @@ pub fn synth_loop() {
                                         None,
                                         Some(envelope_time_ms(value)),
                                     );
+                                }
+                                midi_msg::ControlChange::CC { control, value }
+                                    if lfo_control_index(control).is_some() =>
+                                {
+                                    let id = lfo_control_index(control).unwrap();
+                                    let lfo_index = id / 2;
+                                    let mut config =
+                                        synth.control().get_current_patch().lfos[lfo_index as usize];
+                                    let previous = config;
+                                    if id % 2 == 0 {
+                                        if let Some(waveform) = step_lfo_waveform(
+                                            config.soundbank_index,
+                                            sound_bank.amount_of_waveforms as usize,
+                                            value != 0,
+                                        ) {
+                                            config.soundbank_index = waveform;
+                                        } else {
+                                            println!("LFO waveform selection unavailable: no waveforms");
+                                        }
+                                    } else {
+                                        config.time = step_lfo_time(config.time, value != 0);
+                                    }
+                                    if config.soundbank_index != previous.soundbank_index
+                                        || config.time != previous.time
+                                    {
+                                        synth.control().change_lfo(
+                                            lfo_index,
+                                            config.soundbank_index,
+                                            config.time,
+                                        );
+                                    }
+                                    notify_lfo_setting(config, id);
+                                }
+                                midi_msg::ControlChange::CC { control, value }
+                                    if control == LFO_STATUS_CONTROL =>
+                                {
+                                    if value <= 1 {
+                                        notify_lfo_settings(&mut synth, value);
+                                    } else {
+                                        println!("invalid LFO menu pair {}", value);
+                                    }
+                                }
+                                midi_msg::ControlChange::CC { control, value }
+                                    if matches!(
+                                        control,
+                                        ROUTING_FILTER_CONTROL | ROUTING_FREQ_CONTROL
+                                            | ROUTING_AMOUNT_CONTROL | ROUTING_BALANCE_CONTROL
+                                    ) =>
+                                {
+                                    let mut routing =
+                                        synth.control().get_current_patch().routering_config;
+                                    let clockwise = value != 0;
+                                    let id = match control {
+                                        ROUTING_FILTER_CONTROL => {
+                                            routing.lfo_to_filter =
+                                                step_lfo_source(routing.lfo_to_filter, clockwise);
+                                            0
+                                        }
+                                        ROUTING_FREQ_CONTROL => {
+                                            routing.lfo_to_freq =
+                                                step_lfo_source(routing.lfo_to_freq, clockwise);
+                                            1
+                                        }
+                                        ROUTING_AMOUNT_CONTROL => {
+                                            routing.lfo_to_freq_amount =
+                                                step_lfo_amount(routing.lfo_to_freq_amount, clockwise);
+                                            2
+                                        }
+                                        ROUTING_BALANCE_CONTROL => {
+                                            routing.lfo_to_balance =
+                                                step_lfo_source(routing.lfo_to_balance, clockwise);
+                                            3
+                                        }
+                                        _ => unreachable!(),
+                                    };
+                                    synth.control().set_lfo_routing(
+                                        routing.lfo_to_filter,
+                                        routing.lfo_to_freq,
+                                        routing.lfo_to_freq_amount,
+                                        routing.lfo_to_balance,
+                                    );
+                                    lfo_balance_active =
+                                        balance_lfo_active(routing.lfo_to_balance);
+                                    notify_routing_setting(&mut synth, id);
+                                }
+                                midi_msg::ControlChange::CC { control, .. }
+                                    if control == ROUTING_STATUS_CONTROL =>
+                                {
+                                    notify_routing_settings(&mut synth);
                                 }
                                 midi_msg::ControlChange::CC { control, .. }
                                     if control == FILTER_ENABLE_CONTROL =>
@@ -879,7 +1129,7 @@ pub fn synth_loop() {
             for i in 0..frames_to_push {
                 let base = i * 4;
                 let [s_l, s_r] = synth.clock_and_output();
-                let [s_l, s_r] = apply_mix_pan(s_l, s_r, mix_pan);
+                let [s_l, s_r] = apply_mix_pan(s_l, s_r, mix_pan, lfo_balance_active);
 
                 let mut out_l = s_l;
                 let mut out_r = s_r;
