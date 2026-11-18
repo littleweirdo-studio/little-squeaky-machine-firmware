@@ -64,9 +64,10 @@ use crate::{
         OVERDRIVE_THRESHOLD_CONTROL, PATCH_SAVE_CONTROL, PATCH_SAVE_INDEX_HIGH_CONTROL,
         ROUTING_AMOUNT_CONTROL, ROUTING_BALANCE_CONTROL, ROUTING_FILTER_CONTROL,
         ROUTING_FREQ_CONTROL, ROUTING_STATUS_CONTROL,
-        VOICE_GAIN_CONTROL, VOICE_GLIDE_CONTROL, VOICE_NOISE_CONTROL, VOICE_STATUS_CONTROL,
-        VOICE_WAVEFORM_CONTROL, envelope_time_ms,
+        VOICE_GAIN_CONTROL, VOICE_GLIDE_CONTROL, VOICE_NOISE_CONTROL, VOICE_SELECT_CONTROL,
+        VOICE_STATUS_CONTROL, VOICE_WAVEFORM_CONTROL, envelope_time_ms,
     },
+    voice_selection::VoiceSelection,
 };
 
 fn step_machine_mode(mode: SynthMode, clockwise: bool) -> SynthMode {
@@ -399,6 +400,7 @@ pub fn synth_loop() {
     let mut mix_pan = initial_patch.mixer_config.balance;
     let mut lfo_balance_active = balance_lfo_active(initial_patch.routering_config.lfo_to_balance);
     let mut patch_save_index_high = 0u8;
+    let mut selected_voice = VoiceSelection::default();
     notify_mix_settings(&mut synth, mix_pan);
 
     let (rx_buffer, rx_descriptors, tx_buffer, tx_descriptors) =
@@ -568,12 +570,14 @@ pub fn synth_loop() {
                         Channel::Ch2 | Channel::Ch1 => match msg {
                             midi_msg::ChannelVoiceMsg::ProgramChange { program } => {
                                 synth.load_patch(program);
+                                selected_voice = VoiceSelection::default();
                                 let patch = synth.control().get_current_patch();
                                 mix_pan = patch.mixer_config.balance;
                                 lfo_balance_active =
                                     balance_lfo_active(patch.routering_config.lfo_to_balance);
                                 notify_mix_settings(&mut synth, mix_pan);
                                 notify_machine_mode(&mut synth);
+                                notify_voice_parameters(&mut synth, selected_voice.group(&patch));
                             }
                             midi_msg::ChannelVoiceMsg::NoteOn { note, velocity } => {
                                 synth.note_on(note, velocity);
@@ -643,7 +647,10 @@ pub fn synth_loop() {
                                 {
                                     let mode = synth.control().get_current_patch().synth_config.mode;
                                     synth.control().set_mode(step_machine_mode(mode, value != 0));
+                                    selected_voice = VoiceSelection::default();
                                     notify_machine_mode(&mut synth);
+                                    let patch = synth.control().get_current_patch();
+                                    notify_voice_parameters(&mut synth, selected_voice.group(&patch));
                                 }
                                 midi_msg::ControlChange::CC { control, .. }
                                     if control == MACHINE_MODE_STATUS_CONTROL =>
@@ -950,10 +957,12 @@ pub fn synth_loop() {
                                 midi_msg::ControlChange::CC { control, value }
                                     if control == VOICE_WAVEFORM_CONTROL =>
                                 {
+                                    let patch = synth.control().get_current_patch();
+                                    let group = selected_voice.group(&patch);
                                     let waveform_count = (sound_bank.amount_of_waveforms as usize)
                                         .min(u8::MAX as usize + 1);
                                     if waveform_count > 0 {
-                                        let current = synth.control().get_current_patch().voices[0]
+                                        let current = patch.voices[group.representative_index()]
                                             .soundbank_index
                                             as usize
                                             % waveform_count;
@@ -962,31 +971,34 @@ pub fn synth_loop() {
                                         } else {
                                             (current + waveform_count - 1) % waveform_count
                                         };
-                                        synth.control().change_all_voices(next as u8);
+                                        synth.control().change_voices(group, next as u8);
                                     }
-                                    notify_voice_parameters(&mut synth);
+                                    notify_voice_parameters(&mut synth, group);
                                 }
                                 midi_msg::ControlChange::CC { control, value }
                                     if control == VOICE_GLIDE_CONTROL =>
                                 {
-                                    let voice = synth.control().get_current_patch().voices[0];
+                                    let patch = synth.control().get_current_patch();
+                                    let group = selected_voice.group(&patch);
+                                    let voice = patch.voices[group.representative_index()];
                                     let current = if voice.glide { voice.glide_rate } else { 0 };
                                     let next = if value != 0 {
                                         current.saturating_add(1).min(127)
                                     } else {
                                         current.saturating_sub(1)
                                     };
-                                    synth.control().set_glide_enabled(next != 0);
+                                    synth.control().set_voices_glide_enabled(group, next != 0);
                                     if next != 0 {
-                                        synth.control().set_glide_time(next);
+                                        synth.control().set_voices_glide_time(group, next);
                                     }
-                                    notify_voice_parameters(&mut synth);
+                                    notify_voice_parameters(&mut synth, group);
                                 }
                                 midi_msg::ControlChange::CC { control, value }
                                     if control == VOICE_NOISE_CONTROL =>
                                 {
-                                    let current =
-                                        synth.control().get_current_patch().voices[0].noise;
+                                    let patch = synth.control().get_current_patch();
+                                    let group = selected_voice.group(&patch);
+                                    let current = patch.voices[group.representative_index()].noise;
                                     let current = match current {
                                         NoiseKind::None => 0,
                                         NoiseKind::White => 1,
@@ -1003,24 +1015,23 @@ pub fn synth_loop() {
                                         2 => NoiseKind::Pink,
                                         _ => NoiseKind::Brown,
                                     };
-                                    synth.control().change_all_voices_noise(next);
-                                    notify_voice_parameters(&mut synth);
+                                    synth.control().change_voices_noise(group, next);
+                                    notify_voice_parameters(&mut synth, group);
                                 }
                                 midi_msg::ControlChange::CC { control, value }
                                     if control == VOICE_GAIN_CONTROL =>
                                 {
-                                    let current = synth
-                                        .control()
-                                        .get_current_patch()
-                                        .mixer_config
-                                        .gain_voices[0];
+                                    let patch = synth.control().get_current_patch();
+                                    let group = selected_voice.group(&patch);
+                                    let current =
+                                        patch.mixer_config.gain_voices[group.representative_index()];
                                     let next = if value != 0 {
                                         current.saturating_add(1).min(100)
                                     } else {
                                         current.saturating_sub(1)
                                     };
-                                    synth.control().change_all_voices_volume(next);
-                                    notify_voice_parameters(&mut synth);
+                                    synth.control().change_voices_volume(group, next);
+                                    notify_voice_parameters(&mut synth, group);
                                 }
                                 midi_msg::ControlChange::CC { control, value }
                                     if control == MIX_GAIN_CONTROL =>
@@ -1057,7 +1068,15 @@ pub fn synth_loop() {
                                 midi_msg::ControlChange::CC { control, .. }
                                     if control == VOICE_STATUS_CONTROL =>
                                 {
-                                    notify_voice_parameters(&mut synth);
+                                    let patch = synth.control().get_current_patch();
+                                    notify_voice_parameters(&mut synth, selected_voice.group(&patch));
+                                }
+                                midi_msg::ControlChange::CC { control, .. }
+                                    if event.local && control == VOICE_SELECT_CONTROL =>
+                                {
+                                    let patch = synth.control().get_current_patch();
+                                    selected_voice.toggle(&patch);
+                                    notify_voice_parameters(&mut synth, selected_voice.group(&patch));
                                 }
                                 _ => {}
                             },

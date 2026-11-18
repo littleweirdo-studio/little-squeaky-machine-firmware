@@ -1,7 +1,10 @@
 use esp_println::println;
 use little_weirdo::{
     effects::filter::FilterSlope,
-    synth::{Synth, noise::NoiseKind, router::RoutingConfiguration, waveform_oscillator::WaveformLFOConfig},
+    synth::{
+        Synth, control::VoiceGroup, noise::NoiseKind, router::RoutingConfiguration,
+        waveform_oscillator::WaveformLFOConfig,
+    },
 };
 use little_weirdo_gui::{Event, NAVIGATION_SIGNAL};
 use smart_leds::colors;
@@ -371,9 +374,10 @@ pub(super) fn notify_fm_setting(synth: &mut Synth, id: u8) {
     }
 }
 
-pub(super) fn notify_voice_parameters(synth: &mut Synth) {
+pub(super) fn notify_voice_parameters(synth: &mut Synth, group: VoiceGroup) {
     let patch = synth.control().get_current_patch();
-    let voice = patch.voices[0];
+    let index = group.representative_index();
+    let voice = patch.voices[index];
     let glide_time = if voice.glide { voice.glide_rate } else { 0 };
     let noise = match voice.noise {
         NoiseKind::None => 0,
@@ -385,10 +389,11 @@ pub(super) fn notify_voice_parameters(synth: &mut Synth) {
         (0, voice.soundbank_index),
         (1, glide_time),
         (2, noise),
-        (3, patch.mixer_config.gain_voices[0]),
+        (3, patch.mixer_config.gain_voices[index]),
     ];
 
     for (id, value) in values {
+        let id = crate::voice_selection::parameter_event_id(group, id);
         if NAVIGATION_SIGNAL
             .try_send(Event {
                 event_identifier: VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,

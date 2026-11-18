@@ -37,7 +37,7 @@ use little_weirdo::{
         filter::{FilterSlope, KindOfFilter},
         overdrive::KindOfOverdrive,
     },
-    synth::{noise::NoiseKind, patch::{Patch, SynthMode}},
+    synth::{control::VoiceGroup, noise::NoiseKind, patch::{Patch, SynthMode}},
 };
 use little_weirdo_filesystem::WeirdoFileSystem;
 use little_weirdo_gui::about::About;
@@ -962,6 +962,7 @@ enum DisplaySetting {
 
 #[derive(Clone, Copy, Default)]
 struct VoiceParameters {
+    selected: Option<VoiceGroup>,
     waveform: Option<u8>,
     glide_time: Option<u8>,
     noise: Option<u8>,
@@ -1084,6 +1085,9 @@ impl DisplayState {
 
     fn load_patch(&mut self, patch: Patch) {
         let voice = patch.voices[0];
+        self.voice_parameters.selected =
+            (patch.synth_config.mode == SynthMode::QuadPoly && !patch.fm_config.enabled)
+                .then_some(VoiceGroup::First);
         self.voice_parameters.waveform = Some(voice.soundbank_index);
         self.voice_parameters.glide_time = Some(if voice.glide { voice.glide_rate } else { 0 });
         self.voice_parameters.noise = Some(match voice.noise {
@@ -1508,7 +1512,12 @@ where
         .waveform
         .map(|index| format!("#{index}"))
         .unwrap_or_else(|| "".to_string());
-    Text::new("■ VOICES ■", Point::new(7, 12), text_style).draw(display)?;
+    let title = match parameters.selected {
+        Some(VoiceGroup::First) => "VOICE 1  FM:2",
+        Some(VoiceGroup::Second) => "VOICE 2  FM:1",
+        _ => "■ VOICES ■",
+    };
+    Text::new(title, Point::new(7, 12), text_style).draw(display)?;
     if let Some(samples) = waveform_samples {
         draw_waveform_in_area(display, samples, 7, 114, 28, 10)?;
     } else {
@@ -1987,7 +1996,19 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                 // Voice and mix events refresh the parameter summaries shown on those screens.
                 VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER => {
                     let value = event.value.min(u8::MAX as u16) as u8;
-                    match event.id {
+                    let (group, parameter) =
+                        match crate::voice_selection::decode_parameter_event(event.id) {
+                            Some(event) => event,
+                            None => {
+                                esp_println::println!("unknown voice parameter index {}", event.id);
+                                continue;
+                            }
+                        };
+                    state.voice_parameters.selected = match group {
+                        VoiceGroup::All => None,
+                        VoiceGroup::First | VoiceGroup::Second => Some(group),
+                    };
+                    match parameter {
                         0 => {
                             state.voice_parameters.waveform = Some(value);
                             state.voice_waveform_samples =
@@ -1996,7 +2017,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         1 => state.voice_parameters.glide_time = Some(value),
                         2 => state.voice_parameters.noise = Some(value),
                         3 => state.voice_parameters.gain = Some(value),
-                        _ => esp_println::println!("unknown voice parameter index {}", event.id),
+                        _ => unreachable!(),
                     }
                 }
                 MIX_CHANGED_EVENT_IDENTIFIER => match event.id {

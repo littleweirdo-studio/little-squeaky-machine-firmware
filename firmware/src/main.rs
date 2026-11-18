@@ -22,6 +22,7 @@ use midi_usb::midi_usb_task;
 
 mod midi_output;
 mod midi_input;
+mod voice_selection;
 
 mod oled;
 use crate::oled::oled_task;

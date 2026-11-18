@@ -102,6 +102,7 @@ pub const VOICE_GLIDE_CONTROL: u8 = 105;
 pub const VOICE_NOISE_CONTROL: u8 = 106;
 pub const VOICE_GAIN_CONTROL: u8 = 107;
 pub const VOICE_STATUS_CONTROL: u8 = 108;
+pub const VOICE_SELECT_CONTROL: u8 = 87;
 pub const PATCH_SAVE_INDEX_HIGH_CONTROL: u8 = 98;
 pub const PATCH_SAVE_CONTROL: u8 = 99;
 pub const LED_SHOW_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::LedShow);
@@ -1706,6 +1707,21 @@ pub async fn mapping_task() {
             }
             // Key press: handles octave shifts, mode/effect toggles, and note-on or sequencer actions.
             keyboard_input::KEYPAD_EVENT_DOWN => {
+                if voice_parameters_active && event.id == FM_KEY_ID && !gui_menu_open {
+                    sender
+                        .publish(midi_msg::MidiMsg::ChannelVoice {
+                            channel: Channel::Ch1,
+                            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                control: midi_msg::ControlChange::CC {
+                                    control: VOICE_SELECT_CONTROL,
+                                    value: 0,
+                                },
+                            },
+                        })
+                        .await;
+                    suppress_key_release = Some(event.id);
+                    continue;
+                }
                 if patch_selection_mode && !seq_active && synth_active {
                     match event.id {
                         FM_KEY_ID => {

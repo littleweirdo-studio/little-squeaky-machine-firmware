@@ -10,3 +10,6 @@ mod midi_output;
 
 #[path = "../../../src/midi_input.rs"]
 mod midi_input;
+
+#[path = "../../../src/voice_selection.rs"]
+mod voice_selection;
