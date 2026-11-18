@@ -146,7 +146,6 @@ pub async fn midi_read<'d>(class: &mut MidiClass<'d, Driver<'d>>) -> Result<(), 
                             // Send valid MIDI message to main channel
                             {
                                 if USB_MIDI_ENABLED.load(core::sync::atomic::Ordering::Acquire) {
-                                    crate::record_midi_rx_activity();
                                     sender.publish(message.clone()).await;
                                 }
                             }
@@ -154,19 +153,17 @@ pub async fn midi_read<'d>(class: &mut MidiClass<'d, Driver<'d>>) -> Result<(), 
                         }
                     }
                 }
-                Err(_) => todo!(),
+                Err(e) => println!("Error = {:?}", e),
             },
             Either::Second(res) => {
                 if USB_MIDI_ENABLED.load(core::sync::atomic::Ordering::Acquire) {
                     if class.write_packet(res.to_midi().as_slice()).await.is_ok() {
-                        crate::record_midi_tx_activity();
                     }
                 }
             }
         }
     }
 }
-
 /// Error type for USB disconnection
 ///
 /// Used to represent disconnection events from USB endpoints
@@ -176,7 +173,7 @@ pub struct Disconnected {}
 impl From<EndpointError> for Disconnected {
     fn from(val: EndpointError) -> Self {
         match val {
-            EndpointError::BufferOverflow => panic!("Buffer overflow"), // Panic on buffer overflow
+            EndpointError::BufferOverflow => Disconnected {}, // Panic on buffer overflow
             EndpointError::Disabled => Disconnected {}, // Return empty disconnected error
         }
     }

@@ -88,16 +88,7 @@ static mut APP_CORE_STACK: Stack<250_000> = Stack::new();
 
 pub static USB_MIDI_ENABLED: AtomicBool = AtomicBool::new(false);
 pub static UART_MIDI_ENABLED: AtomicBool = AtomicBool::new(false);
-pub static MIDI_RX_ACTIVITY_MS: AtomicU32 = AtomicU32::new(0);
-pub static MIDI_TX_ACTIVITY_MS: AtomicU32 = AtomicU32::new(0);
 
-pub fn record_midi_rx_activity() {
-    MIDI_RX_ACTIVITY_MS.store(Instant::now().as_millis() as u32, Ordering::Release);
-}
-
-pub fn record_midi_tx_activity() {
-    MIDI_TX_ACTIVITY_MS.store(Instant::now().as_millis() as u32, Ordering::Release);
-}
 
 const TILT_ENABLED: bool = false;
 const TOUCH_ENABLED: bool = false;

@@ -1,17 +1,12 @@
-# MIDI Implementation
+# MIDI
 
-```
- ⡇ ⡇⢹⠁⢹⠁⡇ ⣏⡉ ⡇⢸⣏⡉⡇⣏⡱⡏⢱⡎⢱
- ⠧⠤⠇⠸ ⠸ ⠧⠤⠧⠤ ⠟⠻⠧⠤⠇⠇⠱⠧⠜⠣⠜
-```
-
-MIDI implementation of Little Weirdo on the LttL Squeaky Machine!
+MIDI implementation of Little Weirdo on the LttL Squeaky Machine! All MIDI messages are sent and received. You are able to record your live performance on the machine into a MIDI sequencer, use a MIDI sequencer to control the machine, or use a full-scale keyboard to play notes and use the machine as a sound generator.
 
 ## Notes
 
 MIDI channel voice messages are handled on channels 1 and 2.
 
-Note On and Note Off messages trigger and stop notes. The documented playable
+Note On and Note Off messages trigger and stop notes. The playable
 range is C1 (`24`) through B7 (`107`).
 
 ## Program change
@@ -89,10 +84,3 @@ The synth also has handlers for these typed MIDI CC variants:
 | 72 | `0x48` | Release Time | Set release time using the synth's MIDI-to-time table |
 | 73 | `0x49` | Attack Time | Set attack time using the synth's MIDI-to-time table |
 | 75 | `0x4B` | Decay Time | Set decay time using the synth's MIDI-to-time table |
-
-**Parser note:** UART and USB currently use `ReceiverContext::new()`, which
-parses incoming CCs as numeric `CC { control, value }` messages. Consequently,
-the typed handlers above are present in `synth.rs` but are not reached by those
-input paths as currently configured. The numbered CC mappings above are handled
-as numeric CCs. Also, CC 72 has both Sound Control 3 and Release Time arms;
-the MIDI parser's complex-CC representation uses Sound Control 3 for CC 72.

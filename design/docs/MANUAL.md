@@ -1,17 +1,21 @@
-# Menu structure
+# User manual
+
+If you want to know all the details of the machine and how to control it, this manual will explain all the menu items and parameters you can tweak!
+
+Have fun! Squeakiness comes in waves—and don’t forget: §QυεΛΛΛΛκκ Cαη ħαρρεη α⊥ αηψ тıмε!
 
 The drawings below illustrate the controls used in each configuration. An X indicates that a control is unused in that configuration. To navigate the menu items, press the main menu (`M`), select the desired item, and press the (`M`) key again to activate it. Encoder 4 is used to scroll through all items, which are explained in this manual. Keypad key 3 and keypad key 4 are used to shift the octave of the keyboard. 
 
 ```ruby
                │ X               │ X                     │ X               │ SCROLL ITEMS
                │                 │     ╭────────────╮    │                 │           
-│              │                 │     │ MENU       │    │                 │           ↓     │
-│             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
-│             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
-│             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
-│            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
-│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
-│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
+│              │                 │     │ MENU       │    │                 │        ↓     │
+│             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮     ╭═M═╮   │
+│             │◉│               │◉│    │            │   │◉│               │◉│     │░░░│   │
+│             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯     ╰▀▀▀╯   │
+│            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮      │
+│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │      │
+│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯      │
                │ X               │ X                     │ - 1 OCTAVE      │ + 1 OCTAVE
 ```
 
@@ -38,7 +42,7 @@ Select VOICES 1 through 8 in the main menu (`M`) to display these values on the 
 ```ruby
                │ WAVEFORM        │ GLIDE-TIME            │ NOISE           │ GAIN
                │                 │     ╭────────────╮    │                 │
-│              │                 │     │ VOICE 1..7 │    │                 │           ↓     │
+│              │                 │     │ VOICE 1..8 │    │                 │           ↓     │
 │             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
 │             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
 │             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
@@ -47,10 +51,99 @@ Select VOICES 1 through 8 in the main menu (`M`) to display these values on the 
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
                │ X               │ X                     │ X               │ X
 ```
+## Sound shaping
+
+### Envelope 1..8 
+
+Select **ENVELOPE** in the main menu (M). With encoder 1, you can adjust the attack of the voices' envelope. Encoder 2 controls the decay, encoder 3 controls the sustain, and encoder 4 controls the release. Each parameter corresponds to a specific stage of the envelope shaping.
+
+```ruby
+               │ ATTACK          │ DECAY                 │ SUSTAIN         │ RELEASE
+               │                 │     ╭────────────╮    │                 │
+│              │                 │     │ ENVELOPE   │    │                 │              │
+│             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮     ╭═M═╮   │
+│             │◉│               │◉│    │            │   │◉│               │◉│     │░░░│   │
+│             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯     ╰▀▀▀╯   │
+│            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮      │
+│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │      │
+│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯      │
+```
+
+### LFO Routing
+
+Select **LFO ROUTING** in the main menu. Encoders 1, 2, and 4 select Off or LFO 1–4
+for filter, frequency, and balance. Encoder 3 adjusts the frequency modulation
+amount. When an LFO is routed to balance, it controls panning instead of the manual mix
+balance; selecting Off restores the manual balance. 
+
+```ruby
+               │ LFO→FILTER      │ LFO→FREQ              │ FREQ AMOUNT     │ LFO→BALANCE
+               │                 │     ╭────────────╮    │                 │
+│              │                 │     │  ROUTING   │    │                 │              │
+│             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮     ╭═M═╮   │
+│             │◉│               │◉│    │            │   │◉│               │◉│     │░░░│   │
+│             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯     ╰▀▀▀╯   │
+│            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮      │
+│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │      │
+│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯      │
+```
+
+### LFO 1&2 config
+
+Select **LFO 1&2** in the main menu. Encoders 1 and 3 select the waveform for
+LFO 1 and LFO 2; encoders 2 and 4 adjust their cycle times in 0.01-second steps.
+The range is 0.01–655.35 seconds; zero stops the LFO and is displayed as Off.
+The display shows both waveforms and their cycle times.
+
+```text
+               │ LFO 1 WAVE      │ LFO 1 CYCLE TIME     │ LFO 2 WAVE      │ LFO 2 CYCLE
+               │                 │     ╭────────────╮      │                 │
+│              │                 │     │  LFO 1&2   │      │                 │           │
+│             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
+│             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
+│             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
+│            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
+│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
+│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
+```
+
+### LFO 3&4 config
+
+Select **LFO 3&4** in the main menu. Encoders 1 and 3 select the waveform for
+LFO 3 and LFO 4; encoders 2 and 4 adjust their cycle times in 0.01-second steps.
+The range is 0.01–655.35 seconds; zero stops the LFO and is displayed as Off.
+The display shows both waveforms and their cycle times.
+
+```text
+               │ LFO 3 WAVE      │ LFO 3 CYCLE TIME     │ LFO 4 WAVE      │ LFO 4 CYCLE
+               │                 │     ╭────────────╮      │                 │
+│              │                 │     │  LFO 3&4   │      │                 │           │
+│             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
+│             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
+│             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
+│            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
+│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
+│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
+```
+
 
 ## Machine mode
 
-Select **MACHINE MODE** in the main menu (`M`). Turn encoder 1 to select Mono, BiPoly, QuadPoly, or OctoPoly; encoders 2–4 are unused. These modes allow one, two, four, or eight simultaneous notes respectively. In FM mode, the maximum is four simultaneous notes. Changing the mode stops any held notes. The selected mode is saved with the patch.
+Select **MACHINE MODE** in the main menu (`M`). Turn encoder 1 to select Mono, BiPoly, QuadPoly, or OctoPoly; encoders 2–4 are unused. These modes allow one, two, four, or eight simultaneous notes respectively but using eight, four, two and one oscillator per note. In FM mode, the maximum is four simultaneous notes (because we need two oscillators for the carrier and modulation source). Changing the mode stops any held notes. The selected mode is saved with the patch. 
+
+For now only OctoPoly mode is supported. 
+
+```ruby
+               │ MODE.           │ X                       │ X               │ X
+               │                 │     ╭────────────╮      │                 │
+│              │                 │     │  MACHINE   │      │                 │               │
+│             ╭┻╮               ╭┻╮    │  MODE      │   ╭┻╮               ╭┻╮        ╭═M═╮   │
+│             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
+│             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
+│            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
+│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
+│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
+```
 
 ## Mixing sounds
 
@@ -160,80 +253,6 @@ Select **FILTER** in the main menu (`M`). Encoders 1, 2, and 3 adjust cutoff, re
                │ ON/OFF          │ SLOPE (12/24DB)
 ```
 
-## Sound shaping
-
-### Envelope 1..8 
-
-Select **ENVELOPE** in the main menu (M). With encoder 1, you can adjust the attack of the voices' envelope. Encoder 2 controls the decay, encoder 3 controls the sustain, and encoder 4 controls the release. Each parameter corresponds to a specific stage of the envelope shaping.
-
-```ruby
-               │ ATTACK          │ DECAY                 │ SUSTAIN         │ RELEASE
-               │                 │     ╭────────────╮    │                 │
-│              │                 │     │ ENVELOPE   │    │                 │                 │
-│             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
-│             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
-│             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
-│            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
-│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
-│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
-```
-
-### LFO Routing
-
-Select **LFO ROUTING** in the main menu. Encoders 1, 2, and 4 select Off or LFO 1–4
-for filter, frequency, and balance. Encoder 3 adjusts the frequency modulation
-amount. When an LFO is routed to balance, it controls panning instead of the manual mix
-balance; selecting Off restores the manual balance. 
-
-```ruby
-               │ LFO→FILTER      │ LFO→FREQ              │ FREQ AMOUNT     │ LFO→BALANCE
-               │                 │     ╭────────────╮    │                 │
-│              │                 │     │  ROUTING   │    │                 │                 │
-│             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
-│             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
-│             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
-│            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
-│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
-│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
-```
-
-### LFO 1&2 config
-
-Select **LFO 1&2** in the main menu. Encoders 1 and 3 select the waveform for
-LFO 1 and LFO 2; encoders 2 and 4 adjust their cycle times in 0.01-second steps.
-The range is 0.01–655.35 seconds; zero stops the LFO and is displayed as Off.
-The display shows both waveforms and their cycle times.
-
-```text
-               │ LFO 1 WAVE      │ LFO 1 CYCLE TIME     │ LFO 2 WAVE      │ LFO 2 CYCLE
-               │                 │     ╭────────────╮      │                 │
-│              │                 │     │  LFO 1&2   │      │                 │           │
-│             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
-│             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
-│             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
-│            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
-│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
-│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
-```
-
-### LFO 3&4 config
-
-Select **LFO 3&4** in the main menu. Encoders 1 and 3 select the waveform for
-LFO 3 and LFO 4; encoders 2 and 4 adjust their cycle times in 0.01-second steps.
-The range is 0.01–655.35 seconds; zero stops the LFO and is displayed as Off.
-The display shows both waveforms and their cycle times.
-
-```text
-               │ LFO 3 WAVE      │ LFO 3 CYCLE TIME     │ LFO 4 WAVE      │ LFO 4 CYCLE
-               │                 │     ╭────────────╮      │                 │
-│              │                 │     │  LFO 3&4   │      │                 │           │
-│             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
-│             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
-│             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
-│            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
-│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
-│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
-```
 
 ## System controls
 
@@ -274,6 +293,8 @@ Select **LED** from the main menu. You can select with encoder 2 the different c
 ### Patch
 
 Select **PATCHES** from the main menu. The main menu stays visible while encoder 1 scrolls through patches; a brief overlay shows the selected patch name. Press keypad key 1 to load the selected patch or key 2 to save the current synth settings to that patch slot in flash. A brief overlay confirms the result, then you can continue navigating the main menu. The slot keeps its existing name. At the moment we have 99 slots available. 
+
+TODO: When you hit save, a sysex message is also send over MIDI with the latest patch data. 
 
 ```ruby
                │ SCROLL PATCHES  │ X                     │ X               │ X

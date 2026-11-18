@@ -7,9 +7,10 @@ theme:
     - navigation.instant
     - content.code.annotate
 nav:
-  - Home: index.md
-  - Menu: MANUAL.md
-  - About: FLASH_LAYOUT.md
+  - Welcome: index.md
+  - User manual: MANUAL.md
+  - MIDI: MIDIMAP.md
+  
 plugins:
     - search
     - mermaid2
