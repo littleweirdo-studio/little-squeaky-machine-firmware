@@ -549,7 +549,8 @@ pub fn synth_loop() {
             None
         };
         while midi_message_receiver.available() > 0 {
-            if let Some(msg) = midi_message_receiver.try_next_message_pure() {
+            if let Some(event) = midi_message_receiver.try_next_message_pure() {
+                let msg = event.message;
                 if DMA_STATS_ENABLED {
                     midi_message_count = midi_message_count.saturating_add(1);
                     if matches!(
@@ -580,13 +581,27 @@ pub fn synth_loop() {
                             midi_msg::ChannelVoiceMsg::NoteOff { note, .. } => {
                                 synth.note_off(note);
                             }
-                            midi_msg::ChannelVoiceMsg::ControlChange { control } => match control {
+                            midi_msg::ChannelVoiceMsg::ControlChange { control } => match
+                                crate::midi_input::normalize_control(control, event.local)
+                            {
                                 midi_msg::ControlChange::Volume(volume) => {
                                     synth.control().change_main_volume(volume as u8);
                                     notify_mix_settings(&mut synth, mix_pan);
                                 }
                                 midi_msg::ControlChange::SoundControl1(value) => {
+                                    let previous = synth.control().filter_settings().1;
                                     synth.control().change_cutoff(value);
+                                    let cutoff = synth.control().filter_settings().1;
+                                    if !event.local {
+                                        notify_filter_setting(&mut synth, 1);
+                                    }
+                                    if let Some(value) =
+                                        crate::midi_output::PatchValue::changed_filter_cutoff(
+                                            event.local, previous, cutoff,
+                                        )
+                                    {
+                                        crate::midi_output::send_patch_value(channel, value);
+                                    }
                                 }
                                 midi_msg::ControlChange::SoundControl2(value) => {
                                     synth.control().change_all_voices(value);
@@ -733,8 +748,17 @@ pub fn synth_loop() {
                                 midi_msg::ControlChange::CC { control, value }
                                     if control == FILTER_CUTOFF_CONTROL =>
                                 {
+                                    let previous = synth.control().filter_settings().1;
                                     synth.control().adjust_filter_cutoff(value != 0);
                                     notify_filter_setting(&mut synth, 1);
+                                    let cutoff = synth.control().filter_settings().1;
+                                    if let Some(value) =
+                                        crate::midi_output::PatchValue::changed_filter_cutoff(
+                                            event.local, previous, cutoff,
+                                        )
+                                    {
+                                        crate::midi_output::send_patch_value(channel, value);
+                                    }
                                 }
                                 midi_msg::ControlChange::CC { control, value }
                                     if control == FILTER_RESONANCE_CONTROL =>

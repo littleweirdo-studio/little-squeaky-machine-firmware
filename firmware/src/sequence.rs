@@ -47,7 +47,7 @@ pub async fn sequence_task() {
     let _active_pattern = 0;
     let mut switch = false;
 
-    let sender = MIDI_MESSAGE_CHANNEL.publisher().unwrap();
+    let sender = crate::LocalMidiPublisher(MIDI_MESSAGE_CHANNEL.publisher().unwrap());
     loop {
         let start = Instant::now();
         //let seq_key = SEQUENCE_KEY_CHANNEL.try_receive();

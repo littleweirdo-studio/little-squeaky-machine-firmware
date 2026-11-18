@@ -1,7 +1,7 @@
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel};
-use midi_msg::MidiMsg;
+use midi_msg::{Channel as MidiChannel, ChannelVoiceMsg, ControlChange, MidiMsg};
 use usbd_midi::packet::{UsbMidiEventPacket, UsbMidiEventPacketError, cable_number::CableNumber};
 
 use crate::{UART_MIDI_ENABLED, USB_MIDI_ENABLED};
@@ -13,6 +13,10 @@ pub(crate) static USB_DROPPED: AtomicU32 = AtomicU32::new(0);
 pub(crate) static UART_DROPPED: AtomicU32 = AtomicU32::new(0);
 
 pub(crate) fn send_local_note(message: &MidiMsg) {
+    send_message(message);
+}
+
+fn send_message(message: &MidiMsg) {
     if USB_MIDI_ENABLED.load(Ordering::Acquire)
         && USB_CONNECTED.load(Ordering::Acquire)
         && USB_OUT.try_send(message.clone()).is_err()
@@ -22,6 +26,35 @@ pub(crate) fn send_local_note(message: &MidiMsg) {
     if UART_MIDI_ENABLED.load(Ordering::Acquire) && UART_OUT.try_send(message.clone()).is_err() {
         UART_DROPPED.fetch_add(1, Ordering::Relaxed);
     }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum PatchValue {
+    FilterCutoff(u16),
+}
+
+impl PatchValue {
+    pub(crate) fn changed_filter_cutoff(local: bool, previous: u16, current: u16) -> Option<Self> {
+        (local && previous != current).then_some(Self::FilterCutoff(current))
+    }
+
+    fn into_midi(self, channel: MidiChannel) -> MidiMsg {
+        let control = match self {
+            Self::FilterCutoff(value) => {
+                let value =
+                    (u32::from(value) * 127 + u32::from(u16::MAX) / 2) / u32::from(u16::MAX);
+                ControlChange::SoundControl1(value as u8)
+            }
+        };
+        MidiMsg::ChannelVoice {
+            channel,
+            msg: ChannelVoiceMsg::ControlChange { control },
+        }
+    }
+}
+
+pub(crate) fn send_patch_value(channel: MidiChannel, value: PatchValue) {
+    send_message(&value.into_midi(channel));
 }
 
 pub(crate) fn usb_packet(bytes: &[u8]) -> Result<[u8; 4], UsbMidiEventPacketError> {
@@ -66,6 +99,12 @@ mod tests {
         assert_eq!(USB_OUT.try_receive().unwrap(), note());
         assert_eq!(UART_OUT.try_receive().unwrap(), note());
 
+        send_patch_value(Channel::Ch1, PatchValue::FilterCutoff(32768));
+        let usb = USB_OUT.try_receive().unwrap();
+        let uart = UART_OUT.try_receive().unwrap();
+        assert_eq!(usb.to_midi(), [0xb0, 70, 64]);
+        assert_eq!(uart, usb);
+
         UART_MIDI_ENABLED.store(false, Ordering::Release);
         for _ in 0..51 {
             send_local_note(&note());
@@ -91,5 +130,18 @@ mod tests {
         assert!(usb_packet(&[0x90, 60]).is_err());
         assert!(usb_packet(&[0xf0, 1, 2, 0xf7]).is_err());
         assert!(usb_packet(&[0xf0, 0xf7]).is_err());
+    }
+
+    #[test]
+    fn cutoff_changes_report_absolute_patch_values_only_for_local_changes() {
+        assert_eq!(PatchValue::changed_filter_cutoff(false, 10, 500), None);
+        assert_eq!(PatchValue::changed_filter_cutoff(true, 500, 500), None);
+        for (value, midi) in [(0, 0), (32768, 64), (u16::MAX, 127)] {
+            let previous = if value == 0 { 1 } else { value - 1 };
+            let change = PatchValue::changed_filter_cutoff(true, previous, value).unwrap();
+            let message = change.into_midi(Channel::Ch1);
+            assert_eq!(message.to_midi(), [0xb0, 70, midi]);
+            assert_eq!(usb_packet(&message.to_midi()), Ok([0x0b, 0xb0, 70, midi]));
+        }
     }
 }

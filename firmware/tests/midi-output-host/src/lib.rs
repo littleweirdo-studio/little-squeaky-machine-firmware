@@ -7,3 +7,6 @@ static UART_MIDI_ENABLED: AtomicBool = AtomicBool::new(false);
 
 #[path = "../../../src/midi_output.rs"]
 mod midi_output;
+
+#[path = "../../../src/midi_input.rs"]
+mod midi_input;

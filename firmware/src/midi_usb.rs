@@ -153,7 +153,12 @@ async fn midi_read<'d>(receiver: &mut Receiver<'d, Driver<'d>>) -> EndpointError
                         // Send valid MIDI message to main channel
                         {
                             if USB_MIDI_ENABLED.load(Ordering::Acquire) {
-                                sender.publish(message).await;
+                                sender
+                                    .publish(crate::MidiEvent {
+                                        message,
+                                        local: false,
+                                    })
+                                    .await;
                             }
                         }
                         Err(e) => println!("Error = {:?}", e),

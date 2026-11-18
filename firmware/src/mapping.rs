@@ -613,7 +613,7 @@ fn handle_fm_submenu(event: &Event) -> Option<(u8, u8)> {
 
 #[embassy_executor::task]
 pub async fn mapping_task() {
-    let sender = MIDI_MESSAGE_CHANNEL.publisher().unwrap();
+    let sender = crate::LocalMidiPublisher(MIDI_MESSAGE_CHANNEL.publisher().unwrap());
     let peripherals = unsafe { Peripherals::steal() };
     let mut cpu_control = CpuControl::new(peripherals.CPU_CTRL);
     let storage = unsafe { FlashStorage::new(peripherals.FLASH).multicore_ignore() };

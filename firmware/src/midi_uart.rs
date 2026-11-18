@@ -86,7 +86,12 @@ pub async fn midi_uart_task() {
                     {
                         // Send parsed MIDI message to the main processing channels
                         if UART_MIDI_ENABLED.load(core::sync::atomic::Ordering::Acquire) {
-                            sender.publish(message).await;
+                            sender
+                                .publish(crate::MidiEvent {
+                                    message,
+                                    local: false,
+                                })
+                                .await;
                         }
                         offset += size_of_processed_bytes;
                     }

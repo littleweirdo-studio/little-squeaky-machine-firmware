@@ -21,6 +21,7 @@ mod midi_usb;
 use midi_usb::midi_usb_task;
 
 mod midi_output;
+mod midi_input;
 
 mod oled;
 use crate::oled::oled_task;
@@ -49,7 +50,7 @@ use embassy_sync::{
     blocking_mutex::raw::{CriticalSectionRawMutex, NoopRawMutex},
     channel::Channel,
     mutex::Mutex,
-    pubsub::PubSubChannel,
+    pubsub::{PubSubChannel, Publisher},
 };
 use embassy_time::{Duration, Instant, Timer};
 use esp_alloc::heap_allocator;
@@ -70,8 +71,27 @@ use esp_hal::timer::timg::TimerGroup;
 //
 
 // channel for sharing midi message between tasks and processes running on different cores.
-static MIDI_MESSAGE_CHANNEL: PubSubChannel<CriticalSectionRawMutex, midi_msg::MidiMsg, 50, 5, 5> =
+#[derive(Clone)]
+struct MidiEvent {
+    message: midi_msg::MidiMsg,
+    local: bool,
+}
+
+static MIDI_MESSAGE_CHANNEL: PubSubChannel<CriticalSectionRawMutex, MidiEvent, 50, 5, 5> =
     PubSubChannel::new();
+
+struct LocalMidiPublisher(Publisher<'static, CriticalSectionRawMutex, MidiEvent, 50, 5, 5>);
+
+impl LocalMidiPublisher {
+    async fn publish(&self, message: midi_msg::MidiMsg) {
+        self.0
+            .publish(MidiEvent {
+                message,
+                local: true,
+            })
+            .await;
+    }
+}
 
 static PATCH_SAVE_REQUEST_CHANNEL: Channel<CriticalSectionRawMutex, synth::PatchSaveRequest, 1> =
     Channel::new();
