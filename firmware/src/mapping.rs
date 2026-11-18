@@ -1841,12 +1841,18 @@ pub async fn mapping_task() {
                             .load(core::sync::atomic::Ordering::Acquire);
                         crate::USB_MIDI_ENABLED
                             .store(enabled, core::sync::atomic::Ordering::Release);
+                        if !enabled {
+                            crate::midi_output::USB_OUT.clear();
+                        }
                         (enabled, 0)
                     } else {
                         let enabled =
                             !crate::UART_MIDI_ENABLED.load(core::sync::atomic::Ordering::Acquire);
                         crate::UART_MIDI_ENABLED
                             .store(enabled, core::sync::atomic::Ordering::Release);
+                        if !enabled {
+                            crate::midi_output::UART_OUT.clear();
+                        }
                         (enabled, 1)
                     };
                     NAVIGATION_SIGNAL
@@ -2304,6 +2310,7 @@ pub async fn mapping_task() {
                                     velocity: VEL,
                                 },
                             };
+                            crate::midi_output::send_local_note(&message);
                             sender.publish(message).await;
                         }
                         active_notes[event.id as usize] = Some(notes);
@@ -2629,6 +2636,7 @@ pub async fn mapping_task() {
                                 velocity: VEL,
                             },
                         };
+                        crate::midi_output::send_local_note(&message);
                         sender.publish(message).await;
                     }
                 } else {

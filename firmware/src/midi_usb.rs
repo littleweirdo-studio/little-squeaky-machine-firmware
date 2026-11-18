@@ -6,7 +6,7 @@ use embassy_futures::{
 use embassy_time::{Duration, Timer};
 
 // USB and MIDI related imports
-use embassy_usb::class::midi::MidiClass;
+use embassy_usb::class::midi::{MidiClass, Receiver, Sender};
 use embassy_usb::driver::EndpointError;
 
 // External crates
@@ -16,14 +16,18 @@ use esp_alloc as _;
 use esp_backtrace as _;
 
 // ESP-HAL specific imports
+use core::sync::atomic::Ordering;
 use esp_hal::otg_fs::Usb;
 use esp_hal::otg_fs::asynch::Driver;
-use esp_hal::peripherals::Peripherals;
+use esp_hal::peripherals::{GPIO19, GPIO20, USB0};
 use esp_println::println;
 use midi_msg::ReceiverContext;
 
 // Custom module imports
-use crate::{MIDI_MESSAGE_CHANNEL, MIDI_OUT_MESSAGE_CHANNEL, USB_MIDI_ENABLED};
+use crate::{
+    MIDI_MESSAGE_CHANNEL, USB_MIDI_ENABLED,
+    midi_output::{USB_CONNECTED, USB_DROPPED, USB_OUT, usb_packet},
+};
 use usbd_midi::packet::reader::UsbMidiPacketReader;
 
 /// Main task for handling MIDI communication over USB
@@ -34,13 +38,8 @@ use usbd_midi::packet::reader::UsbMidiPacketReader;
 /// - Handles USB connection and MIDI packet reading
 /// - Parses incoming MIDI messages and forwards them to the main channel
 #[embassy_executor::task]
-pub async fn midi_usb_task() {
-    // Initialize USB peripheral using GPIO20 and GPIO19
-    let usb;
-    unsafe {
-        let peripherals: Peripherals = Peripherals::steal();
-        usb = Usb::new(peripherals.USB0, peripherals.GPIO20, peripherals.GPIO19);
-    }
+pub async fn midi_usb_task(usb0: USB0<'static>, dp: GPIO20<'static>, dm: GPIO19<'static>) {
+    let usb = Usb::new(usb0, dp, dm);
 
     // Buffer for USB OUT endpoint
     let mut ep_out_buffer = [0u8; 1024];
@@ -75,7 +74,8 @@ pub async fn midi_usb_task() {
     );
 
     // Initialize the actual MIDI class with 1 IN and 1 OUT endpoint, 64-byte packet size
-    let mut midi_class = MidiClass::new(&mut builder, 1, 1, 64);
+    let midi_class = MidiClass::new(&mut builder, 1, 1, 64);
+    let (mut midi_sender, mut midi_receiver) = midi_class.split();
 
     // Build the USB device
     let mut usb_device = builder.build();
@@ -90,10 +90,15 @@ pub async fn midi_usb_task() {
     let process_midi = async {
         loop {
             // Wait for USB connection
-            midi_class.wait_connection().await;
-
-            // Read and process MIDI packets
-            let _ = midi_read(&mut midi_class).await;
+            midi_receiver.wait_connection().await;
+            midi_sender.wait_connection().await;
+            USB_OUT.clear();
+            USB_CONNECTED.store(true, Ordering::Release);
+            let result = select(midi_read(&mut midi_receiver), midi_write(&mut midi_sender)).await;
+            USB_CONNECTED.store(false, Ordering::Release);
+            let (Either::First(error) | Either::Second(error)) = result;
+            println!("USB MIDI endpoint error: {:?}", error);
+            Timer::after(Duration::from_millis(100)).await;
         }
     };
 
@@ -107,74 +112,77 @@ pub async fn midi_usb_task() {
 /// parses them using the midi_msg library, and sends valid messages to the
 /// main MIDI message channel.
 ///
-/// # Arguments
-/// * `class` - Mutable reference to the MIDI class instance
-///
-/// # Returns
-/// * `Result<(), Disconnected>` - Success or disconnection error
-pub async fn midi_read<'d>(class: &mut MidiClass<'d, Driver<'d>>) -> Result<(), Disconnected> {
+async fn midi_read<'d>(receiver: &mut Receiver<'d, Driver<'d>>) -> EndpointError {
     // Buffer for reading MIDI packets
     let mut buf = [0; 64];
 
     // Context for MIDI message parsing
     let mut context = ReceiverContext::new();
-    let sender = MIDI_MESSAGE_CHANNEL.publisher().unwrap();
+    let sender = MIDI_MESSAGE_CHANNEL
+        .publisher()
+        .expect("USB MIDI requires an available MIDI publisher");
 
     loop {
-        // Read a single MIDI packet from USB
-        let midi_out_future = MIDI_OUT_MESSAGE_CHANNEL.receive();
-        let midi_in_future = class.read_packet(&mut buf);
-
-        match select(midi_in_future, midi_out_future).await {
-            Either::First(res) => match res {
-                Ok(len) => {
-                    // Create a reader for USB MIDI packets
-                    let buffer_reader = UsbMidiPacketReader::new(&buf, len);
-
-                    // Process each MIDI packet in the buffer
-                    for packet in buffer_reader.into_iter().flatten() {
-                        // Parse the MIDI message with context
-                        let parsed_message =
-                            midi_msg::MidiMsg::from_midi_with_context_no_extensions(
-                                packet.payload_bytes(), // Get payload bytes from packet
-                                &mut context,           // Use the context for parsing
-                            );
-
-                        // Handle parsed message or error
-                        match parsed_message {
-                            Ok((message, _size_of_processed_bytes)) =>
-                            // Send valid MIDI message to main channel
-                            {
-                                if USB_MIDI_ENABLED.load(core::sync::atomic::Ordering::Acquire) {
-                                    sender.publish(message.clone()).await;
-                                }
-                            }
-                            Err(e) => println!("Error = {:?}", e),
-                        }
-                    }
+        match receiver.read_packet(&mut buf).await {
+            Ok(len) => {
+                if len % 4 != 0 {
+                    println!("USB MIDI: invalid packet length {}", len);
+                    continue;
                 }
-                Err(e) => println!("Error = {:?}", e),
-            },
-            Either::Second(res) => {
-                if USB_MIDI_ENABLED.load(core::sync::atomic::Ordering::Acquire) {
-                    if class.write_packet(res.to_midi().as_slice()).await.is_ok() {
+                // Create a reader for USB MIDI packets
+                let buffer_reader = UsbMidiPacketReader::new(&buf, len);
+
+                // Process each MIDI packet in the buffer
+                for packet in buffer_reader {
+                    let packet = match packet {
+                        Ok(packet) => packet,
+                        Err(error) => {
+                            println!("USB MIDI packet error: {:?}", error);
+                            continue;
+                        }
+                    };
+                    // Parse the MIDI message with context
+                    let parsed_message = midi_msg::MidiMsg::from_midi_with_context_no_extensions(
+                        packet.payload_bytes(), // Get payload bytes from packet
+                        &mut context,           // Use the context for parsing
+                    );
+
+                    // Handle parsed message or error
+                    match parsed_message {
+                        Ok((message, _size_of_processed_bytes)) =>
+                        // Send valid MIDI message to main channel
+                        {
+                            if USB_MIDI_ENABLED.load(Ordering::Acquire) {
+                                sender.publish(message).await;
+                            }
+                        }
+                        Err(e) => println!("Error = {:?}", e),
                     }
                 }
             }
+            Err(error) => return error,
         }
     }
 }
-/// Error type for USB disconnection
-///
-/// Used to represent disconnection events from USB endpoints
-pub struct Disconnected {}
-
-/// Implementation of From trait to convert EndpointError to Disconnected
-impl From<EndpointError> for Disconnected {
-    fn from(val: EndpointError) -> Self {
-        match val {
-            EndpointError::BufferOverflow => Disconnected {}, // Panic on buffer overflow
-            EndpointError::Disabled => Disconnected {}, // Return empty disconnected error
+async fn midi_write<'d>(sender: &mut Sender<'d, Driver<'d>>) -> EndpointError {
+    loop {
+        let message = USB_OUT.receive().await;
+        let dropped = USB_DROPPED.swap(0, Ordering::Relaxed);
+        if dropped != 0 {
+            println!("USB MIDI output queue full: dropped {} messages", dropped);
+        }
+        if !USB_MIDI_ENABLED.load(Ordering::Acquire) {
+            continue;
+        }
+        let packet = match usb_packet(&message.to_midi()) {
+            Ok(packet) => packet,
+            Err(error) => {
+                println!("USB MIDI encoding error: {:?}", error);
+                continue;
+            }
+        };
+        if let Err(error) = sender.write_packet(&packet).await {
+            return error;
         }
     }
 }

@@ -1,0 +1,9 @@
+#![cfg(test)]
+
+use core::sync::atomic::AtomicBool;
+
+static USB_MIDI_ENABLED: AtomicBool = AtomicBool::new(false);
+static UART_MIDI_ENABLED: AtomicBool = AtomicBool::new(false);
+
+#[path = "../../../src/midi_output.rs"]
+mod midi_output;

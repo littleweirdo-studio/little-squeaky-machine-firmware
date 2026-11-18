@@ -190,6 +190,7 @@ pub async fn sequence_task() {
                         velocity: 127,
                     },
                 };
+                crate::midi_output::send_local_note(&message);
                 let _ = sender.publish(message).await;
             }
 

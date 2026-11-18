@@ -2,7 +2,8 @@
 extern crate alloc;
 
 use alloc::vec::Vec;
-use embassy_futures::select::{Either, select};
+use core::sync::atomic::Ordering;
+use embassy_futures::join::join;
 use esp_alloc as _;
 use esp_backtrace as _;
 use esp_hal::{
@@ -13,7 +14,10 @@ use esp_println::println;
 use midi_msg::ReceiverContext;
 
 // Channel for receiving MIDI messages from the UART
-use crate::{MIDI_MESSAGE_CHANNEL, MIDI_OUT_MESSAGE_CHANNEL, UART_MIDI_ENABLED};
+use crate::{
+    MIDI_MESSAGE_CHANNEL, UART_MIDI_ENABLED,
+    midi_output::{UART_DROPPED, UART_OUT},
+};
 
 // Constants
 const READ_BUF_SIZE: usize = 0x3FF; // Maximum buffer size for reading MIDI data
@@ -24,8 +28,7 @@ const READ_BUF_SIZE: usize = 0x3FF; // Maximum buffer size for reading MIDI data
 /// - Reads incoming MIDI messages from UART1 (GPIO18 RX, GPIO17 TX)
 /// - Sends outgoing MIDI messages to UART1
 ///
-/// The task uses a dual-future approach with embassy_futures::select
-/// to handle both incoming and outgoing MIDI data concurrently.
+/// The receive and transmit halves run concurrently.
 #[embassy_executor::task]
 pub async fn midi_uart_task() {
     /*
@@ -35,7 +38,7 @@ pub async fn midi_uart_task() {
      */
 
     // Initialize UART1 peripheral with MIDI-specific configuration
-    let mut midi_uart;
+    let midi_uart;
     unsafe {
         let peripherals: Peripherals = Peripherals::steal();
         midi_uart = Uart::new(
@@ -51,28 +54,23 @@ pub async fn midi_uart_task() {
         .into_async(); // Convert to async mode
     }
 
-    // Buffer for reading MIDI data
-    const MAX_BUFFER_SIZE: usize = 10 * READ_BUF_SIZE + 16;
-    let mut buffer: [u8; MAX_BUFFER_SIZE] = [0; MAX_BUFFER_SIZE];
+    let (mut midi_rx, mut midi_tx) = midi_uart.split();
+    let read = async {
+        // Buffer for reading MIDI data
+        const MAX_BUFFER_SIZE: usize = 10 * READ_BUF_SIZE + 16;
+        let mut buffer: [u8; MAX_BUFFER_SIZE] = [0; MAX_BUFFER_SIZE];
 
-    // Buffer to store incomplete MIDI messages that span multiple reads
-    let mut extra_buffer = Vec::<u8>::new();
+        // Buffer to store incomplete MIDI messages that span multiple reads
+        let mut extra_buffer = Vec::<u8>::new();
 
-    // Context for MIDI message parsing
-    let mut context = ReceiverContext::new();
+        // Context for MIDI message parsing
+        let mut context = ReceiverContext::new();
 
-    //
-    let sender = MIDI_MESSAGE_CHANNEL.publisher().unwrap();
+        //
+        let sender = MIDI_MESSAGE_CHANNEL.publisher().unwrap();
 
-    loop {
-        // Create futures for reading MIDI data and receiving outgoing messages
-        let midi_in_future = midi_uart.read_async(&mut buffer);
-        let midi_out_future = MIDI_OUT_MESSAGE_CHANNEL.receive();
-
-        // Wait for either incoming MIDI data OR outgoing MIDI message
-        match select(midi_in_future, midi_out_future).await {
-            // Handle incoming MIDI data
-            Either::First(res) => match res {
+        loop {
+            match midi_rx.read_async(&mut buffer).await {
                 Ok(size_of_received_bytes) => {
                     // Add received bytes to our buffer
                     extra_buffer.extend_from_slice(&buffer[..size_of_received_bytes]);
@@ -96,26 +94,36 @@ pub async fn midi_uart_task() {
                     extra_buffer.drain(..offset);
                 }
                 Err(e) => println!("read error = {}", e),
-            },
-            // Handle outgoing MIDI message
-            Either::Second(message) => {
-                if !UART_MIDI_ENABLED.load(core::sync::atomic::Ordering::Acquire) {
-                    continue;
-                }
-                // Write the MIDI message to UART
-                let buffer_write_success = midi_uart.write_async(&message.to_midi()).await;
-                match buffer_write_success {
-                    Ok(_size) => {
-                        // Flush the UART buffer to ensure immediate transmission
-                        let flush = midi_uart.flush_async().await;
-                        match flush {
-                            Ok(_) => {}
-                            Err(error) => println!("write error = {}", error),
-                        }
+            }
+        }
+    };
+
+    let write = async {
+        loop {
+            let message = UART_OUT.receive().await;
+            let dropped = UART_DROPPED.swap(0, Ordering::Relaxed);
+            if dropped != 0 {
+                println!("UART MIDI output queue full: dropped {} messages", dropped);
+            }
+            if !UART_MIDI_ENABLED.load(Ordering::Acquire) {
+                continue;
+            }
+            let bytes = message.to_midi();
+            let mut written = 0;
+            while written < bytes.len() {
+                match midi_tx.write_async(&bytes[written..]).await {
+                    Ok(0) => {
+                        println!("UART MIDI write made no progress");
+                        break;
                     }
-                    Err(error) => println!("write error = {}", error),
+                    Ok(size) => written += size,
+                    Err(error) => {
+                        println!("UART MIDI write error: {}", error);
+                        break;
+                    }
                 }
             }
         }
-    }
+    };
+    join(read, write).await;
 }

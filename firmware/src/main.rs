@@ -20,6 +20,8 @@ use midi_uart::midi_uart_task;
 mod midi_usb;
 use midi_usb::midi_usb_task;
 
+mod midi_output;
+
 mod oled;
 use crate::oled::oled_task;
 
@@ -70,9 +72,6 @@ use esp_hal::timer::timg::TimerGroup;
 // channel for sharing midi message between tasks and processes running on different cores.
 static MIDI_MESSAGE_CHANNEL: PubSubChannel<CriticalSectionRawMutex, midi_msg::MidiMsg, 50, 5, 5> =
     PubSubChannel::new();
-
-static MIDI_OUT_MESSAGE_CHANNEL: Channel<CriticalSectionRawMutex, midi_msg::MidiMsg, 50> =
-    Channel::new();
 
 static PATCH_SAVE_REQUEST_CHANNEL: Channel<CriticalSectionRawMutex, synth::PatchSaveRequest, 1> =
     Channel::new();
@@ -149,7 +148,7 @@ async fn main(spawner: Spawner) {
         .unwrap();
 
     Timer::after(Duration::from_millis(10)).await;
-    //spawner.spawn(midi_usb_task().unwrap());
+    spawner.spawn(midi_usb_task(peripherals.USB0, peripherals.GPIO20, peripherals.GPIO19).unwrap());
     Timer::after(Duration::from_millis(10)).await;
     spawner.spawn(midi_uart_task().unwrap());
 
