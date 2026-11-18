@@ -37,7 +37,7 @@ use little_weirdo::{
         filter::{FilterSlope, KindOfFilter},
         overdrive::KindOfOverdrive,
     },
-    synth::{noise::NoiseKind, patch::Patch},
+    synth::{noise::NoiseKind, patch::{Patch, SynthMode}},
 };
 use little_weirdo_filesystem::WeirdoFileSystem;
 use little_weirdo_gui::about::About;
@@ -68,6 +68,7 @@ use crate::mapping::{
     INITIAL_VOLUME, KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER, LED_COLOR_NAMES,
     LED_SHOW_CHANGED_EVENT_IDENTIFIER, LED_SHOW_MENU_OPTION_INDEX,
     LFO1_MENU_OPTION_INDEX, LFO2_MENU_OPTION_INDEX, LFO_CHANGED_EVENT_IDENTIFIER,
+    MACHINE_MODE_CHANGED_EVENT_IDENTIFIER, MACHINE_MODE_MENU_OPTION_INDEX,
     MIDI_CHANGED_EVENT_IDENTIFIER, MIDI_MENU_OPTION_INDEX, MIX_CHANGED_EVENT_IDENTIFIER,
     MIX_MENU_OPTION_INDEX, OVERDRIVE_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_MODE_EVENT_ID,
     PATCH_SAVE_EVENT_IDENTIFIER, PATCH_SAVE_STARTED_EVENT_IDENTIFIER,
@@ -654,6 +655,28 @@ where
     draw_screen_border(display)
 }
 
+fn draw_machine_mode<D>(display: &mut D, mode: Option<SynthMode>) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    Text::new("■ MACHINE MODE ■", Point::new(7, 16), style).draw(display)?;
+    let name = match mode {
+        Some(SynthMode::Mono) => "Mono",
+        Some(SynthMode::BiPoly) => "BiPoly",
+        Some(SynthMode::QuadPoly) => "QuadPoly",
+        Some(SynthMode::OctoPoly) => "OctoPoly",
+        None => "--",
+    };
+    EncoderDisplay::new(1, "Mode", Some(&format!("Mode {name}")), Point::new(7, 27))
+        .draw(display)?;
+    for index in 2..=4 {
+        EncoderDisplay::new(index, "■x■", None, Point::new(7, 17 + index as i32 * 10))
+            .draw(display)?;
+    }
+    draw_screen_border(display)
+}
+
 fn draw_flanger<D>(
     display: &mut D,
     enabled: Option<bool>,
@@ -921,6 +944,7 @@ enum DisplaySetting {
     Overdrive,
     Filter,
     Routing,
+    MachineMode,
     Delay,
     Flanger,
     Bitcrunch,
@@ -976,6 +1000,7 @@ struct DisplayState {
     mix_parameters: MixParameters,
     filter_parameters: FilterParameters,
     routing_values: [Option<u16>; 4],
+    machine_mode: Option<SynthMode>,
     lfo_waveforms: [Option<u8>; 4],
     lfo_times: [Option<u16>; 4],
     lfo_waveform_samples: [Option<[i16; WAVEFORM_SAMPLE_COUNT]>; 2],
@@ -1021,6 +1046,7 @@ impl DisplayState {
             mix_parameters: MixParameters::default(),
             filter_parameters: FilterParameters::default(),
             routing_values: [None; 4],
+            machine_mode: None,
             lfo_waveforms: [None; 4],
             lfo_times: [None; 4],
             lfo_waveform_samples: [None; 2],
@@ -1094,6 +1120,7 @@ impl DisplayState {
             Some(routing.lfo_to_freq_amount),
             Some((routing.lfo_to_balance as i16 + 1) as u16),
         ];
+        self.machine_mode = Some(patch.synth_config.mode);
         for index in 0..4 {
             self.lfo_waveforms[index] = Some(patch.lfos[index].soundbank_index);
             self.lfo_times[index] = Some(patch.lfos[index].time);
@@ -1333,6 +1360,9 @@ fn draw_screen<D>(
         }
         Some(DisplaySetting::Routing) => {
             let _ = draw_routing(display, &state.routing_values);
+        }
+        Some(DisplaySetting::MachineMode) => {
+            let _ = draw_machine_mode(display, state.machine_mode);
         }
         Some(DisplaySetting::Delay) => {
             let _ = draw_delay(
@@ -1840,6 +1870,9 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                             ROUTING_MENU_OPTION_INDEX => {
                                 state.setting = Some(DisplaySetting::Routing)
                             }
+                            MACHINE_MODE_MENU_OPTION_INDEX => {
+                                state.setting = Some(DisplaySetting::MachineMode)
+                            }
                             ENVELOPE_MENU_OPTION_INDEX => {
                                 state.setting = Some(DisplaySetting::Envelope)
                             }
@@ -1890,6 +1923,15 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         *value = Some(event.value);
                     } else {
                         esp_println::println!("unknown routing parameter index {}", event.id);
+                    }
+                }
+                MACHINE_MODE_CHANGED_EVENT_IDENTIFIER => {
+                    match event.value {
+                        1 => state.machine_mode = Some(SynthMode::Mono),
+                        2 => state.machine_mode = Some(SynthMode::BiPoly),
+                        4 => state.machine_mode = Some(SynthMode::QuadPoly),
+                        8 => state.machine_mode = Some(SynthMode::OctoPoly),
+                        _ => esp_println::println!("unknown machine mode {}", event.value),
                     }
                 }
                 LFO_CHANGED_EVENT_IDENTIFIER => match event.id {

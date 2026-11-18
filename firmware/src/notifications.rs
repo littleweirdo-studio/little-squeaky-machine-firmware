@@ -11,11 +11,26 @@ use crate::{
     mapping::{
         BITCRUNCH_CHANGED_EVENT_IDENTIFIER, DELAY_CHANGED_EVENT_IDENTIFIER,
         FILTER_CHANGED_EVENT_IDENTIFIER, FLANGER_CHANGED_EVENT_IDENTIFIER,
-        FM_CHANGED_EVENT_IDENTIFIER, FM_KEY_LED_ID, LFO_CHANGED_EVENT_IDENTIFIER, MIX_CHANGED_EVENT_IDENTIFIER,
+        FM_CHANGED_EVENT_IDENTIFIER, FM_KEY_LED_ID, LFO_CHANGED_EVENT_IDENTIFIER,
+        MACHINE_MODE_CHANGED_EVENT_IDENTIFIER, MIX_CHANGED_EVENT_IDENTIFIER,
         OVERDRIVE_CHANGED_EVENT_IDENTIFIER, PATCH_SAVE_EVENT_IDENTIFIER,
         ROUTING_CHANGED_EVENT_IDENTIFIER, VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
     },
 };
+
+pub(super) fn notify_machine_mode(synth: &mut Synth) {
+    let mode = synth.control().get_current_patch().synth_config.mode;
+    if NAVIGATION_SIGNAL
+        .try_send(Event {
+            event_identifier: MACHINE_MODE_CHANGED_EVENT_IDENTIFIER,
+            id: 0,
+            value: mode as u16,
+        })
+        .is_err()
+    {
+        println!("machine mode display event dropped: navigation queue full");
+    }
+}
 
 pub(super) fn notify_lfo_setting(config: WaveformLFOConfig, id: u8) {
     let value = match id {

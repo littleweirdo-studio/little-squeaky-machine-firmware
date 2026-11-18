@@ -20,7 +20,7 @@ The drawings below illustrate the controls used in each configuration. An X indi
 
 ### Voice 1..8
 
-Select VOICES 1 through 8 in the main menu (`M`) to display these values on the screen. These parameters control the synthesizer’s oscillators. All oscillators receive the same parameters, with the synth mode set to 8-voice polyphonic. Encoders 1 through 4 adjust waveform, glide time (Off means glide is disabled), noise (Off, White, Pink, or Brown), and gain (0 to 100%), respectively. Turn glide time to Off to disable the glide function. The selected waveform is displayed on the screen. When a noise generator is selected, the waveform and glide has no effect on the resulting sound.
+Select VOICES 1 through 8 in the main menu (`M`) to display these values on the screen. These parameters control the synthesizer’s oscillators. All oscillators receive the same parameters. Encoders 1 through 4 adjust waveform, glide time (Off means glide is disabled), noise (Off, White, Pink, or Brown), and gain (0 to 100%), respectively. Turn glide time to Off to disable the glide function. The selected waveform is displayed on the screen. When a noise generator is selected, the waveform and glide has no effect on the resulting sound.
 
 
 ```ruby
@@ -35,6 +35,10 @@ Select VOICES 1 through 8 in the main menu (`M`) to display these values on the 
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
                │ X               │ X                     │ X               │ X
 ```
+
+## Machine mode
+
+Select **MACHINE MODE** in the main menu (`M`). Turn encoder 1 to select Mono, BiPoly, QuadPoly, or OctoPoly; encoders 2–4 are unused. These modes allow one, two, four, or eight simultaneous notes respectively. In FM mode, the maximum is four simultaneous notes. Changing the mode stops any held notes. The selected mode is saved with the patch.
 
 ## Mixing sounds
 

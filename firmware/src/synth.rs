@@ -22,7 +22,7 @@ use little_weirdo::{
             patches::{BoxedPatch, BoxedPatches},
             waveforms::{BoxedWaveform, BoxedWaveforms},
         },
-        patch::Patch,
+        patch::{Patch, SynthMode},
     },
     wavetable::{
         data::patches::BoxedSamplerPatches,
@@ -38,7 +38,7 @@ use serde::Serialize;
 use crate::notifications::{
     notify_bitcrunch_settings, notify_delay_setting, notify_delay_settings, notify_filter_setting,
     notify_filter_settings, notify_flanger_setting, notify_flanger_settings, notify_fm_setting,
-    notify_fm_settings, notify_lfo_setting, notify_lfo_settings, notify_mix_settings, notify_overdrive_setting, notify_overdrive_settings,
+    notify_fm_settings, notify_lfo_setting, notify_lfo_settings, notify_machine_mode, notify_mix_settings, notify_overdrive_setting, notify_overdrive_settings,
     notify_patch_save_result, notify_routing_setting, notify_routing_settings, notify_voice_parameters,
 };
 
@@ -59,6 +59,7 @@ use crate::{
         LFO1_TIME_CONTROL, LFO1_WAVEFORM_CONTROL, LFO2_TIME_CONTROL, LFO2_WAVEFORM_CONTROL,
         LFO3_TIME_CONTROL, LFO3_WAVEFORM_CONTROL, LFO4_TIME_CONTROL, LFO4_WAVEFORM_CONTROL,
         LFO_STATUS_CONTROL,
+        MACHINE_MODE_CONTROL, MACHINE_MODE_STATUS_CONTROL,
         OVERDRIVE_ENABLE_CONTROL, OVERDRIVE_KIND_CONTROL, OVERDRIVE_STATUS_CONTROL,
         OVERDRIVE_THRESHOLD_CONTROL, PATCH_SAVE_CONTROL, PATCH_SAVE_INDEX_HIGH_CONTROL,
         ROUTING_AMOUNT_CONTROL, ROUTING_BALANCE_CONTROL, ROUTING_FILTER_CONTROL,
@@ -67,6 +68,29 @@ use crate::{
         VOICE_WAVEFORM_CONTROL, envelope_time_ms,
     },
 };
+
+fn step_machine_mode(mode: SynthMode, clockwise: bool) -> SynthMode {
+    match (mode, clockwise) {
+        (SynthMode::Mono, true) | (SynthMode::QuadPoly, false) => SynthMode::BiPoly,
+        (SynthMode::BiPoly, true) | (SynthMode::OctoPoly, false) => SynthMode::QuadPoly,
+        (SynthMode::QuadPoly, true) | (SynthMode::Mono, false) => SynthMode::OctoPoly,
+        (SynthMode::OctoPoly, true) | (SynthMode::BiPoly, false) => SynthMode::Mono,
+    }
+}
+
+#[cfg(test)]
+mod machine_mode_tests {
+    use super::{step_machine_mode, SynthMode};
+
+    #[test]
+    fn mode_selection_cycles_in_both_directions() {
+        let modes = [SynthMode::Mono, SynthMode::BiPoly, SynthMode::QuadPoly, SynthMode::OctoPoly];
+        for (index, mode) in modes.iter().enumerate() {
+            assert_eq!(step_machine_mode(*mode, true), modes[(index + 1) % modes.len()]);
+            assert_eq!(step_machine_mode(*mode, false), modes[(index + modes.len() - 1) % modes.len()]);
+        }
+    }
+}
 
 fn lfo_control_index(control: u8) -> Option<u8> {
     match control {
@@ -548,6 +572,7 @@ pub fn synth_loop() {
                                 lfo_balance_active =
                                     balance_lfo_active(patch.routering_config.lfo_to_balance);
                                 notify_mix_settings(&mut synth, mix_pan);
+                                notify_machine_mode(&mut synth);
                             }
                             midi_msg::ChannelVoiceMsg::NoteOn { note, velocity } => {
                                 synth.note_on(note, velocity);
@@ -597,6 +622,18 @@ pub fn synth_loop() {
                                         None,
                                         Some(envelope_time_ms(value)),
                                     );
+                                }
+                                midi_msg::ControlChange::CC { control, value }
+                                    if control == MACHINE_MODE_CONTROL =>
+                                {
+                                    let mode = synth.control().get_current_patch().synth_config.mode;
+                                    synth.control().set_mode(step_machine_mode(mode, value != 0));
+                                    notify_machine_mode(&mut synth);
+                                }
+                                midi_msg::ControlChange::CC { control, .. }
+                                    if control == MACHINE_MODE_STATUS_CONTROL =>
+                                {
+                                    notify_machine_mode(&mut synth);
                                 }
                                 midi_msg::ControlChange::CC { control, value }
                                     if lfo_control_index(control).is_some() =>
