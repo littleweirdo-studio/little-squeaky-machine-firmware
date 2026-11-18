@@ -188,7 +188,7 @@ fn gui_menu_item(option: GuiMenuOption) -> (&'static str, GuiMenuIcon) {
         GuiMenuOption::Delay => ("FX DELAY", GuiMenuIcon::Delay),
         GuiMenuOption::Flanger => ("FX FLANGER", GuiMenuIcon::Flanger),
         GuiMenuOption::Bitcrunch => ("FX BITCRUNCH", GuiMenuIcon::Bitcrunch),
-        GuiMenuOption::Routing => ("ROUTING", GuiMenuIcon::Routing),
+        GuiMenuOption::Routing => ("LFO ROUTING", GuiMenuIcon::Routing),
         GuiMenuOption::Lfo1 => ("LFO 1&2", GuiMenuIcon::Lfo),
         GuiMenuOption::Lfo2 => ("LFO 3&4", GuiMenuIcon::Lfo),
         GuiMenuOption::LedShow => ("LED SHOW", GuiMenuIcon::Led),
@@ -635,7 +635,7 @@ where
     D: DrawTarget<Color = BinaryColor>,
 {
     let style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
-    Text::new("■ ROUTING ■", Point::new(7, 16), style).draw(display)?;
+    Text::new("■ LFO ROUTING ■", Point::new(7, 16), style).draw(display)?;
     for (index, label) in ["Filter", "Freq", "Amount", "Balance"].iter().enumerate() {
         let value = match (index, values[index]) {
             (_, None) => "--".to_string(),

@@ -15,6 +15,19 @@ The drawings below illustrate the controls used in each configuration. An X indi
                │ X               │ X                     │ - 1 OCTAVE      │ + 1 OCTAVE
 ```
 
+When a menu item is selected, the display shows all the parameters you can tweak. Each encoder (when in use) is assigned to a parameter and is shown in the display. Below you find an explanation of the user interface, for example the Delay effect:
+
+```
+╭────────────────────╮ 
+│ ■ DELAY ■●■        │ = ■●■ means enabled, ■○■ means disabled (use keypad 1 to enable or disable)
+│ ⠁⇒ ■50 ms╸         │ = encoder 1
+│ ⠃⇒ ■⣿⣿⣿⣿⣿╸        │ = encoder 2 (⣿⣿⣿⣿⣿ = 100%)
+│ ⠇⇒ ■⣿⣴   ╸         │ = encoder 3 (⣿⣴ = 25%)
+│ ⡇⇒ ■x■             │ = encoder 4 (■x■ means not in use)   
+╰────────────────────╯ 
+```
+
+
 ## Voice parameters
 
 
@@ -116,10 +129,10 @@ Select **FX FLANGER** in the main menu (`M`). Encoders 1 through 4 adjust base d
 
 ### Effect bitcrunch
 
-Select **FX BITCRUNCH** in the main menu (`M`). Press keypad key 1 to toggle bitcrunch on or off; the encoders are unused.
+Select **FX BITCRUNCH** in the main menu (M). Press keypad key 1 to toggle Bitcrunch on or off. With encoder 1, you can control the quantization of the Bitcrunch (256 = 8-bit / chiptune style), and with encoder 2, you can increase or decrease the sample rate (not the actual sample rate of the audio codec, but the sample rate of the voices).
 
 ```ruby
-               │ X               │ X                     │ X               │ X
+               │ QUANTIZE        │ SAMPLE_HOLD           │ X               │ X
                │                 │     ╭────────────╮    │                 │
 │              │                 │     │  BITCRUNCH │    │                 │                 │
 │             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
@@ -135,7 +148,7 @@ Select **FX BITCRUNCH** in the main menu (`M`). Press keypad key 1 to toggle bit
 
 Select **FILTER** in the main menu (`M`). Encoders 1, 2, and 3 adjust cutoff, resonance, and filter kind. Key 1 toggles the filter on/off; key 2 switches the slope between 12 and 24 dB/octave.
 
-```text
+```ruby
                │ CUT-OFF         │ RESONANCE             │ FILTER KIND     │ X
                │                 │     ╭────────────╮    │                 │
 │              │                 │     │   FILTER   │    │                 │                 │
@@ -152,6 +165,8 @@ Select **FILTER** in the main menu (`M`). Encoders 1, 2, and 3 adjust cutoff, re
 
 ### Envelope 1..8 
 
+Select **ENVELOPE** in the main menu (M). With encoder 1, you can adjust the attack of the voices' envelope. Encoder 2 controls the decay, encoder 3 controls the sustain, and encoder 4 controls the release. Each parameter corresponds to a specific stage of the envelope shaping.
+
 ```ruby
                │ ATTACK          │ DECAY                 │ SUSTAIN         │ RELEASE
                │                 │     ╭────────────╮    │                 │
@@ -164,15 +179,12 @@ Select **FILTER** in the main menu (`M`). Encoders 1, 2, and 3 adjust cutoff, re
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
 ```
 
-### Routing
+### LFO Routing
 
-Select **ROUTING** in the main menu. Encoders 1, 2, and 4 select Off or LFO 1–4
+Select **LFO ROUTING** in the main menu. Encoders 1, 2, and 4 select Off or LFO 1–4
 for filter, frequency, and balance. Encoder 3 adjusts the frequency modulation
-amount from 0 to 300 Hz, shown as a percentage bar.
-Filter modulation is inactive while the filter is off; frequency modulation is
-independent of the filter setting.
-When an LFO is routed to balance, it controls panning instead of the manual mix
-balance; selecting Off restores the manual balance.
+amount. When an LFO is routed to balance, it controls panning instead of the manual mix
+balance; selecting Off restores the manual balance. 
 
 ```ruby
                │ LFO→FILTER      │ LFO→FREQ              │ FREQ AMOUNT     │ LFO→BALANCE
@@ -228,7 +240,7 @@ The display shows both waveforms and their cycle times.
 
 ### MIDI
 
-Select **MIDI** in the main menu. Press keypad key 1 to toggle MIDI over USB, or keypad key 2 to toggle MIDI via the UART. The screen shows the current state of each connection. USB remains enumerated while MIDI traffic is off, so the setting can be changed without reconnecting the device.
+Select **MIDI** in the main menu. Press keypad key 1 to toggle MIDI over USB, or keypad key 2 to toggle MIDI via the UART (connect devices to the TRS-A in/out MIDI connectors). The screen shows the current state of each connection. 
 
 ```ruby
                │ X               │ X                     │ X               │ X
@@ -245,6 +257,8 @@ Select **MIDI** in the main menu. Press keypad key 1 to toggle MIDI over USB, or
 
 ### LED
 
+Select **LED** from the main menu. You can select with encoder 2 the different color schemes and adjust the brightness with encoder 1. If you don't want any visual effects because you are not in a party mood, press the keypad 1 key (ON/OFF).
+
 ```text
                │ BRIGHTNESS      │ COLOR SCHEME          │ X               │ X
                │                 │     ╭────────────╮    │                 │
@@ -260,7 +274,7 @@ Select **MIDI** in the main menu. Press keypad key 1 to toggle MIDI over USB, or
 
 ### Patch
 
-Open **PATCHES** from the main menu. The main menu stays visible while encoder 1 scrolls through patches; a brief overlay shows the selected patch name. Press keypad key 1 to load the selected patch or key 2 to save the current synth settings to that patch slot in flash. A brief overlay confirms the result, then you can continue navigating the main menu. The slot keeps its existing name.
+Select **PATCHES** from the main menu. The main menu stays visible while encoder 1 scrolls through patches; a brief overlay shows the selected patch name. Press keypad key 1 to load the selected patch or key 2 to save the current synth settings to that patch slot in flash. A brief overlay confirms the result, then you can continue navigating the main menu. The slot keeps its existing name. At the moment we have 99 slots available. 
 
 ```ruby
                │ SCROLL PATCHES  │ X                     │ X               │ X
