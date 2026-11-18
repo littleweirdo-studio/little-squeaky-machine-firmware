@@ -36,7 +36,14 @@ When a menu item is selected, the display shows all the parameters you can tweak
 
 ### Voice 1..8
 
-Select VOICES 1 through 8 in the main menu (`M`) to display these values on the screen. These parameters control the synthesizer’s oscillators. All oscillators receive the same parameters. Encoders 1 through 4 adjust waveform, glide time (Off means glide is disabled), noise (Off, White, Pink, or Brown), and gain (0 to 100%), respectively. Turn glide time to Off to disable the glide function. The selected waveform is displayed on the screen. When a noise generator is selected, the waveform and glide has no effect on the resulting sound.
+Select **VOICES 1..8** in the main menu (`M`) to display the oscillator parameters. Encoders 1 through 4 adjust waveform, glide time (Off means glide is disabled), noise (Off, White, Pink, or Brown), and gain (0 to 100%), respectively. The selected waveform is displayed on the screen. When a noise generator is selected, waveform and glide have no effect on the resulting sound.
+
+In **QuadPoly** with FM disabled, each note uses two oscillators. Press keypad key 1 (the FM key) on the Voices screen to switch between **Voice 1** and **Voice 2**. The screen shows the selected voice and `FM:2` or `FM:1` as a reminder of which voice the key selects next:
+
+- **Voice 1** controls oscillators 1, 3, 5, and 7.
+- **Voice 2** controls oscillators 2, 4, 6, and 8.
+
+The four encoders edit only the selected voice group. The oscillator settings are saved with the patch; loading a patch or changing machine mode resets the selection to Voice 1. In other modes or when FM is enabled, the existing shared voice controls remain in use and the selector is unavailable.
 
 
 ```ruby
@@ -49,8 +56,10 @@ Select VOICES 1 through 8 in the main menu (`M`) to display these values on the 
 │            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
 │            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
-               │ X               │ X                     │ X               │ X
+               │ SELECT VOICE*   │ X                     │ X               │ X
 ```
+*Keypad 1 switches voices only in QuadPoly with FM disabled.
+
 ## Sound shaping
 
 ### Envelope 1..8 
@@ -131,7 +140,7 @@ The display shows both waveforms and their cycle times.
 
 Select **MACHINE MODE** in the main menu (`M`). Turn encoder 1 to select Mono, BiPoly, QuadPoly, or OctoPoly; encoders 2–4 are unused. These modes allow one, two, four, or eight simultaneous notes respectively but using eight, four, two and one oscillator per note. In FM mode, the maximum is four simultaneous notes (because we need two oscillators for the carrier and modulation source). Changing the mode stops any held notes. The selected mode is saved with the patch. 
 
-For now only OctoPoly mode is supported. 
+In QuadPoly with FM disabled, use the Voices screen to edit the two oscillator groups independently, as described in [Voice parameters](#voice-parameters). Other modes and FM patches use the existing shared voice controls.
 
 ```ruby
                │ MODE.           │ X                       │ X               │ X
