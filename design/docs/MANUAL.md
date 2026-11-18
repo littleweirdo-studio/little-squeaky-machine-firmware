@@ -1,6 +1,6 @@
 # Menu structure
 
-The drawings below illustrate the controls used in each configuration. An X indicates that a control is unused in that configuration. To navigate the menu items, press the main menu (`M`), select the desired item, and press the (`M`) key again to activate it. Encoder 4 is used to scroll through all items, which are explained in this manual.
+The drawings below illustrate the controls used in each configuration. An X indicates that a control is unused in that configuration. To navigate the menu items, press the main menu (`M`), select the desired item, and press the (`M`) key again to activate it. Encoder 4 is used to scroll through all items, which are explained in this manual. Keypad key 3 and keypad key 4 are used to shift the octave of the keyboard. 
 
 ```ruby
                │ X               │ X                     │ X               │ SCROLL ITEMS
@@ -17,16 +17,15 @@ The drawings below illustrate the controls used in each configuration. An X indi
 
 When a menu item is selected, the display shows all the parameters you can tweak. Each encoder (when in use) is assigned to a parameter and is shown in the display. Below you find an explanation of the user interface, for example the Delay effect:
 
-```
+```text
 ╭────────────────────╮ 
 │ ■ DELAY ■●■        │ = ■●■ means enabled, ■○■ means disabled (use keypad 1 to enable or disable)
-│ ⠁⇒ ■50 ms╸         │ = encoder 1
-│ ⠃⇒ ■⣿⣿⣿⣿⣿╸        │ = encoder 2 (⣿⣿⣿⣿⣿ = 100%)
-│ ⠇⇒ ■⣿⣴   ╸         │ = encoder 3 (⣿⣴ = 25%)
+│ ⠁⇒ ■50 ms╸         │ = encoder 1 = delay time
+│ ⠃⇒ ■⣿⣿⣿⣿⣿╸        │ = encoder 2 = mix between current and delayed signal (⣿⣿⣿⣿⣿ = 100%)
+│ ⠇⇒ ■     ╸         │ = encoder 3 = feedback of the delay signal into current signal (0%)
 │ ⡇⇒ ■x■             │ = encoder 4 (■x■ means not in use)   
 ╰────────────────────╯ 
 ```
-
 
 ## Voice parameters
 
