@@ -108,6 +108,7 @@ static mut APP_CORE_STACK: Stack<250_000> = Stack::new();
 
 pub static USB_MIDI_ENABLED: AtomicBool = AtomicBool::new(false);
 pub static UART_MIDI_ENABLED: AtomicBool = AtomicBool::new(false);
+static QUAD_ENVELOPE_ENABLED: AtomicBool = AtomicBool::new(false);
 
 
 const TILT_ENABLED: bool = false;

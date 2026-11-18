@@ -66,6 +66,18 @@ The four encoders edit only the selected voice group. The oscillator settings ar
 
 Select **ENVELOPE** in the main menu (M). With encoder 1, you can adjust the attack of the voices' envelope. Encoder 2 controls the decay, encoder 3 controls the sustain, and encoder 4 controls the release. Each parameter corresponds to a specific stage of the envelope shaping.
 
+In **QuadPoly** with FM disabled, press keypad key 1 (the FM key) on the
+Envelope screen to switch between **Envelope 1** and **Envelope 2**. The
+display shows the selected envelope and which one the FM key selects next.
+Envelope 1 controls oscillators 1, 3, 5, and 7; Envelope 2 controls oscillators
+2, 4, 6, and 8. The four encoders edit only the selected group. Its selection is
+independent of the Voice screen's selection.
+
+Both groups' settings are saved with the patch. Loading a patch or changing
+machine mode resets the selection to Envelope 1. In other modes or when FM is
+enabled, the shared envelope controls remain in use. Incoming MIDI envelope
+controls continue to affect all envelopes.
+
 ```ruby
                │ ATTACK          │ DECAY                 │ SUSTAIN         │ RELEASE
                │                 │     ╭────────────╮    │                 │

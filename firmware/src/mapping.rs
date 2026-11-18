@@ -4,7 +4,7 @@ use esp_hal::{
     system::{Cpu, CpuControl},
 };
 use esp_storage::FlashStorage;
-use little_weirdo::{sequencer::MAX_AMOUNT_OF_PATTERNS, synth::data::timing::MIDI_TO_TIME_MS};
+use little_weirdo::sequencer::MAX_AMOUNT_OF_PATTERNS;
 use little_weirdo_filesystem::WeirdoFileSystem;
 use little_weirdo_gui::{Event, MAPPING_SIGNAL, NAVIGATION_SIGNAL};
 use embassy_futures::select::{Either, select};
@@ -23,6 +23,7 @@ use crate::{
     },
     synth::{PatchSaveResult, SoundBank},
     touch_input::{TOUCH_BUTTON_EVENT_DOWN, TOUCH_BUTTON_EVENT_UP},
+    voice_selection::EnvelopeCommand,
 };
 
 pub const CHORD_CHANGED_EVENT_IDENTIFIER: u8 = 248;
@@ -470,12 +471,13 @@ pub const VOLUME_CHANGED_EVENT_IDENTIFIER: u8 = 249;
 pub const CUTOFF_CHANGED_EVENT_IDENTIFIER: u8 = 244;
 //
 pub const ENVELOPE_CHANGED_EVENT_IDENTIFIER: u8 = 247;
+pub const ENVELOPE_CONTROL: u8 = 88;
 pub const ENVELOPE_MODE_EVENT_ID: u8 = 4;
 pub const ENVELOPE_KEY_ID: u8 = 14;
 const KEYPAD_OCTAVE_DOWN_KEY_ID: u8 = DELAY_KEY_ID;
 pub const INITIAL_ENVELOPE_VALUES: [u8; 4] = [20, 20, 80, 20];
 pub fn envelope_time_ms(value: u8) -> u16 {
-    MIDI_TO_TIME_MS[value.min(127) as usize]
+    crate::voice_selection::envelope_time_ms(value)
 }
 //
 pub const OVERDRIVE_CHANGED_EVENT_IDENTIFIER: u8 = 246;
@@ -538,28 +540,6 @@ pub const DELAY_KEY_ID: u8 = 12;
 pub const DELAY_KEY_LED_ID: u8 = 14;
 pub const ENVELOPE_KEY_LED_ID: u8 = 24;
 pub const GPIO0_MENU_LED_ID: u8 = 26;
-
-fn handle_envelope_submenu(
-    event: &Event,
-    envelope_values: &mut [u8; 4],
-) -> Option<(midi_msg::ControlChange, u8)> {
-    let value = envelope_values.get_mut(event.id as usize)?;
-    let maximum = if event.id == 2 { 100 } else { 127 };
-    *value = if event.value == encoder::ENCODER_CLOCKWISE {
-        value.saturating_add(1).min(maximum)
-    } else {
-        value.saturating_sub(1)
-    };
-
-    let control = match event.id {
-        0 => midi_msg::ControlChange::AttackTime(*value),
-        1 => midi_msg::ControlChange::DecayTime(*value),
-        2 => midi_msg::ControlChange::SoundControl3(*value),
-        3 => midi_msg::ControlChange::ReleaseTime(*value),
-        _ => unreachable!(),
-    };
-    Some((control, *value))
-}
 
 fn handle_overdrive_submenu(event: &Event) -> Option<(u8, u8)> {
     let value = (event.value == encoder::ENCODER_CLOCKWISE) as u8;
@@ -630,7 +610,6 @@ pub async fn mapping_task() {
     let mut volume = INITIAL_VOLUME;
     let mut voice: u8 = 0;
     let mut cutoff: u8 = 64;
-    let mut envelope_values = INITIAL_ENVELOPE_VALUES;
     let mut envelope_edit_mode = false;
     let mut overdrive_edit_mode = false;
     let mut delay_edit_mode = false;
@@ -948,6 +927,17 @@ pub async fn mapping_task() {
                                 event_identifier: ENVELOPE_CHANGED_EVENT_IDENTIFIER,
                                 id: ENVELOPE_MODE_EVENT_ID,
                                 value: 1,
+                            })
+                            .await;
+                        sender
+                            .publish(midi_msg::MidiMsg::ChannelVoice {
+                                channel: Channel::Ch1,
+                                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                    control: midi_msg::ControlChange::CC {
+                                        control: ENVELOPE_CONTROL,
+                                        value: EnvelopeCommand::Refresh.value(),
+                                    },
+                                },
                             })
                             .await;
                     }
@@ -1543,9 +1533,11 @@ pub async fn mapping_task() {
                             .await;
                     }
                 } else if envelope_edit_mode {
-                    if let Some((control, value)) =
-                        handle_envelope_submenu(&event, &mut envelope_values)
-                    {
+                    if event.id < 4 {
+                        let command = EnvelopeCommand::Adjust {
+                            parameter: event.id,
+                            clockwise: event.value == encoder::ENCODER_CLOCKWISE,
+                        };
                         sender
                             .publish(midi_msg::MidiMsg::ChannelVoice {
                                 channel: if synth_active {
@@ -1553,14 +1545,12 @@ pub async fn mapping_task() {
                                 } else {
                                     Channel::Ch2
                                 },
-                                msg: midi_msg::ChannelVoiceMsg::ControlChange { control },
-                            })
-                            .await;
-                        NAVIGATION_SIGNAL
-                            .send(Event {
-                                event_identifier: ENVELOPE_CHANGED_EVENT_IDENTIFIER,
-                                id: event.id,
-                                value: value as u16,
+                                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                    control: midi_msg::ControlChange::CC {
+                                        control: ENVELOPE_CONTROL,
+                                        value: command.value(),
+                                    },
+                                },
                             })
                             .await;
                     }
@@ -1707,6 +1697,25 @@ pub async fn mapping_task() {
             }
             // Key press: handles octave shifts, mode/effect toggles, and note-on or sequencer actions.
             keyboard_input::KEYPAD_EVENT_DOWN => {
+                if envelope_edit_mode
+                    && event.id == FM_KEY_ID
+                    && !gui_menu_open
+                    && crate::QUAD_ENVELOPE_ENABLED.load(core::sync::atomic::Ordering::Acquire)
+                {
+                    sender
+                        .publish(midi_msg::MidiMsg::ChannelVoice {
+                            channel: Channel::Ch1,
+                            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                control: midi_msg::ControlChange::CC {
+                                    control: ENVELOPE_CONTROL,
+                                    value: EnvelopeCommand::Select.value(),
+                                },
+                            },
+                        })
+                        .await;
+                    suppress_key_release = Some(event.id);
+                    continue;
+                }
                 if voice_parameters_active && event.id == FM_KEY_ID && !gui_menu_open {
                     sender
                         .publish(midi_msg::MidiMsg::ChannelVoice {
@@ -1972,6 +1981,19 @@ pub async fn mapping_task() {
                             value: envelope_edit_mode as u16,
                         })
                         .await;
+                    if envelope_edit_mode {
+                        sender
+                            .publish(midi_msg::MidiMsg::ChannelVoice {
+                                channel: Channel::Ch1,
+                                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                    control: midi_msg::ControlChange::CC {
+                                        control: ENVELOPE_CONTROL,
+                                        value: EnvelopeCommand::Refresh.value(),
+                                    },
+                                },
+                            })
+                            .await;
+                    }
                 }
 
                 if event.id == OVERDRIVE_KEY_ID

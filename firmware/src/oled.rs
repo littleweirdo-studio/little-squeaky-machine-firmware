@@ -312,12 +312,6 @@ fn octave_range(octave_shift: i8) -> String {
 
 
 
-fn envelope_control_value(time_ms: u16) -> u8 {
-    (0..=127)
-        .min_by_key(|value| envelope_time_ms(*value).abs_diff(time_ms))
-        .unwrap_or(0)
-}
-
 fn percentage_bar(value: u8) -> String {
     let fill_steps = (value.min(100) as usize * 40 + 50) / 100;
     let fill_levels = [' ', '⢀', '⣀', '⣄', '⣤', '⣴', '⣶', '⣾', '⣿'];
@@ -496,7 +490,11 @@ where
     draw_screen_border(display)
 }
 
-fn draw_envelope<D>(display: &mut D, values: &[u8; 4]) -> Result<(), D::Error>
+fn draw_envelope<D>(
+    display: &mut D,
+    values: &[u8; 4],
+    selected: Option<VoiceGroup>,
+) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
 {
@@ -558,7 +556,12 @@ where
     )
     .draw_styled(&line_style, display)?;
 
-    Text::new("■ ADSR ■ ⠁⠃⠇⡇ ■", Point::new(7, 12), text_style).draw(display)?;
+    let title = match selected {
+        Some(VoiceGroup::First) => "ENV 1   FM:2",
+        Some(VoiceGroup::Second) => "ENV 2   FM:1",
+        _ => "■ ADSR ■ ⠁⠃⠇⡇ ■",
+    };
+    Text::new(title, Point::new(7, 12), text_style).draw(display)?;
     EncoderDisplay::new(
         1,
         "Attack",
@@ -1006,6 +1009,7 @@ struct DisplayState {
     lfo_times: [Option<u16>; 4],
     lfo_waveform_samples: [Option<[i16; WAVEFORM_SAMPLE_COUNT]>; 2],
     envelope_values: [u8; 4],
+    envelope_selected: Option<VoiceGroup>,
     envelope_edit_mode: bool,
     filter_active: bool,
     overdrive_active: bool,
@@ -1052,6 +1056,7 @@ impl DisplayState {
             lfo_times: [None; 4],
             lfo_waveform_samples: [None; 2],
             envelope_values: INITIAL_ENVELOPE_VALUES,
+            envelope_selected: None,
             envelope_edit_mode: false,
             filter_active: false,
             overdrive_active: false,
@@ -1131,13 +1136,12 @@ impl DisplayState {
         }
         self.lfo_waveform_samples = [None; 2];
 
-        let envelope = patch.envelops[0];
-        self.envelope_values = [
-            envelope_control_value(envelope.attack_time),
-            envelope_control_value(envelope.decay_time),
-            envelope.sustain_level.clamp(0, 100) as u8,
-            envelope_control_value(envelope.release_time),
-        ];
+        self.envelope_selected =
+            (patch.synth_config.mode == SynthMode::QuadPoly && !patch.fm_config.enabled)
+                .then_some(VoiceGroup::First);
+        self.envelope_values = crate::voice_selection::envelope_values(
+            crate::voice_selection::routed_envelope(&patch, VoiceGroup::First),
+        );
 
         self.overdrive_enabled = Some(patch.overdrive_config.enabled);
         self.overdrive_kind = Some(match patch.overdrive_config.kind {
@@ -1349,7 +1353,7 @@ fn draw_screen<D>(
             let _ = about.draw(display);
         }
         Some(DisplaySetting::Envelope) => {
-            let _ = draw_envelope(display, &state.envelope_values);
+            let _ = draw_envelope(display, &state.envelope_values, state.envelope_selected);
         }
         Some(DisplaySetting::Overdrive) => {
             let _ = draw_overdrive(
@@ -2138,11 +2142,20 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         } else {
                             None
                         };
-                    } else if let Some(value) = state.envelope_values.get_mut(event.id as usize) {
-                        *value = event.value.min(if event.id == 2 { 100 } else { 127 }) as u8;
+                    } else if let Some((group, parameter)) =
+                        crate::voice_selection::decode_parameter_event(event.id)
+                    {
+                        state.envelope_selected = match group {
+                            VoiceGroup::All => None,
+                            VoiceGroup::First | VoiceGroup::Second => Some(group),
+                        };
+                        state.envelope_values[usize::from(parameter)] =
+                            event.value.min(if parameter == 2 { 100 } else { 127 }) as u8;
                         if state.envelope_edit_mode {
                             state.setting = Some(DisplaySetting::Envelope);
                         }
+                    } else {
+                        esp_println::println!("unknown envelope parameter index {}", event.id);
                     }
                 }
                 // Filter mode toggles the screen; IDs 0-4 update enable, cutoff, resonance, kind, slope.

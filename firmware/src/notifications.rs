@@ -13,6 +13,7 @@ use crate::{
     led::{LED_MESSAGE_CHANNEL, LedMessage},
     mapping::{
         BITCRUNCH_CHANGED_EVENT_IDENTIFIER, DELAY_CHANGED_EVENT_IDENTIFIER,
+        ENVELOPE_CHANGED_EVENT_IDENTIFIER,
         FILTER_CHANGED_EVENT_IDENTIFIER, FLANGER_CHANGED_EVENT_IDENTIFIER,
         FM_CHANGED_EVENT_IDENTIFIER, FM_KEY_LED_ID, LFO_CHANGED_EVENT_IDENTIFIER,
         MACHINE_MODE_CHANGED_EVENT_IDENTIFIER, MIX_CHANGED_EVENT_IDENTIFIER,
@@ -20,6 +21,25 @@ use crate::{
         ROUTING_CHANGED_EVENT_IDENTIFIER, VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
     },
 };
+
+pub(super) fn notify_envelope_parameters(synth: &mut Synth, group: VoiceGroup) {
+    let patch = synth.control().get_current_patch();
+    let values = crate::voice_selection::envelope_values(
+        crate::voice_selection::routed_envelope(&patch, group),
+    );
+    for (id, value) in values.into_iter().enumerate() {
+        if NAVIGATION_SIGNAL
+            .try_send(Event {
+                event_identifier: ENVELOPE_CHANGED_EVENT_IDENTIFIER,
+                id: crate::voice_selection::parameter_event_id(group, id as u8),
+                value: u16::from(value),
+            })
+            .is_err()
+        {
+            println!("envelope parameter display event dropped: queue full");
+        }
+    }
+}
 
 pub(super) fn notify_machine_mode(synth: &mut Synth) {
     let mode = synth.control().get_current_patch().synth_config.mode;

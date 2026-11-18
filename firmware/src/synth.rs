@@ -36,7 +36,7 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use crate::notifications::{
-    notify_bitcrunch_settings, notify_delay_setting, notify_delay_settings, notify_filter_setting,
+    notify_bitcrunch_settings, notify_delay_setting, notify_delay_settings, notify_envelope_parameters, notify_filter_setting,
     notify_filter_settings, notify_flanger_setting, notify_flanger_settings, notify_fm_setting,
     notify_fm_settings, notify_lfo_setting, notify_lfo_settings, notify_machine_mode, notify_mix_settings, notify_overdrive_setting, notify_overdrive_settings,
     notify_patch_save_result, notify_routing_setting, notify_routing_settings, notify_voice_parameters,
@@ -50,7 +50,7 @@ use crate::{
         BITCRUNCH_ENABLE_CONTROL, BITCRUNCH_QUANTIZE_STEP_CONTROL,
         BITCRUNCH_SAMPLE_HOLD_INTERVAL_CONTROL, BITCRUNCH_STATUS_CONTROL, DELAY_ENABLE_CONTROL,
         DELAY_FEEDBACK_CONTROL, DELAY_MIX_CONTROL, DELAY_STATUS_CONTROL, DELAY_TIME_CONTROL,
-        FILTER_CUTOFF_CONTROL, FILTER_ENABLE_CONTROL, FILTER_KIND_CONTROL,
+        ENVELOPE_CONTROL, FILTER_CUTOFF_CONTROL, FILTER_ENABLE_CONTROL, FILTER_KIND_CONTROL,
         FILTER_RESONANCE_CONTROL, FILTER_SLOPE_CONTROL, FILTER_STATUS_CONTROL,
         FLANGER_BASE_DELAY_CONTROL, FLANGER_DEPTH_CONTROL, FLANGER_ENABLE_CONTROL,
         FLANGER_MIX_CONTROL, FLANGER_RATE_CONTROL, FLANGER_STATUS_CONTROL,
@@ -67,7 +67,9 @@ use crate::{
         VOICE_GAIN_CONTROL, VOICE_GLIDE_CONTROL, VOICE_NOISE_CONTROL, VOICE_SELECT_CONTROL,
         VOICE_STATUS_CONTROL, VOICE_WAVEFORM_CONTROL, envelope_time_ms,
     },
-    voice_selection::VoiceSelection,
+    voice_selection::{
+        EnvelopeCommand, VoiceSelection, envelope_values, routed_envelope, step_envelope_value,
+    },
 };
 
 fn step_machine_mode(mode: SynthMode, clockwise: bool) -> SynthMode {
@@ -401,6 +403,11 @@ pub fn synth_loop() {
     let mut lfo_balance_active = balance_lfo_active(initial_patch.routering_config.lfo_to_balance);
     let mut patch_save_index_high = 0u8;
     let mut selected_voice = VoiceSelection::default();
+    let mut selected_envelope = VoiceSelection::default();
+    crate::QUAD_ENVELOPE_ENABLED.store(
+        selected_envelope.group(&initial_patch) != little_weirdo::synth::control::VoiceGroup::All,
+        core::sync::atomic::Ordering::Release,
+    );
     notify_mix_settings(&mut synth, mix_pan);
 
     let (rx_buffer, rx_descriptors, tx_buffer, tx_descriptors) =
@@ -571,13 +578,19 @@ pub fn synth_loop() {
                             midi_msg::ChannelVoiceMsg::ProgramChange { program } => {
                                 synth.load_patch(program);
                                 selected_voice = VoiceSelection::default();
+                                selected_envelope = VoiceSelection::default();
                                 let patch = synth.control().get_current_patch();
+                                crate::QUAD_ENVELOPE_ENABLED.store(
+                                    selected_envelope.group(&patch) != little_weirdo::synth::control::VoiceGroup::All,
+                                    core::sync::atomic::Ordering::Release,
+                                );
                                 mix_pan = patch.mixer_config.balance;
                                 lfo_balance_active =
                                     balance_lfo_active(patch.routering_config.lfo_to_balance);
                                 notify_mix_settings(&mut synth, mix_pan);
                                 notify_machine_mode(&mut synth);
                                 notify_voice_parameters(&mut synth, selected_voice.group(&patch));
+                                notify_envelope_parameters(&mut synth, selected_envelope.group(&patch));
                             }
                             midi_msg::ChannelVoiceMsg::NoteOn { note, velocity } => {
                                 synth.note_on(note, velocity);
@@ -617,6 +630,8 @@ pub fn synth_loop() {
                                         None,
                                         None,
                                     );
+                                    let patch = synth.control().get_current_patch();
+                                    notify_envelope_parameters(&mut synth, selected_envelope.group(&patch));
                                 }
                                 midi_msg::ControlChange::DecayTime(value) => {
                                     synth.control().change_all_envelopes(
@@ -625,6 +640,8 @@ pub fn synth_loop() {
                                         None,
                                         None,
                                     );
+                                    let patch = synth.control().get_current_patch();
+                                    notify_envelope_parameters(&mut synth, selected_envelope.group(&patch));
                                 }
                                 midi_msg::ControlChange::SoundControl3(value) => {
                                     synth.control().change_all_envelopes(
@@ -633,6 +650,8 @@ pub fn synth_loop() {
                                         Some(value.min(100) as i16),
                                         None,
                                     );
+                                    let patch = synth.control().get_current_patch();
+                                    notify_envelope_parameters(&mut synth, selected_envelope.group(&patch));
                                 }
                                 midi_msg::ControlChange::ReleaseTime(value) => {
                                     synth.control().change_all_envelopes(
@@ -641,6 +660,34 @@ pub fn synth_loop() {
                                         None,
                                         Some(envelope_time_ms(value)),
                                     );
+                                    let patch = synth.control().get_current_patch();
+                                    notify_envelope_parameters(&mut synth, selected_envelope.group(&patch));
+                                }
+                                midi_msg::ControlChange::CC { control, value }
+                                    if event.local && control == ENVELOPE_CONTROL =>
+                                {
+                                    let patch = synth.control().get_current_patch();
+                                    match EnvelopeCommand::from_value(value) {
+                                        Some(EnvelopeCommand::Adjust { parameter, clockwise }) => {
+                                            let group = selected_envelope.group(&patch);
+                                            let current = envelope_values(routed_envelope(&patch, group))
+                                                [usize::from(parameter)];
+                                            let next = step_envelope_value(current, parameter, clockwise);
+                                            let time = envelope_time_ms(next);
+                                            synth.control().change_group_envelopes(
+                                                group,
+                                                (parameter == 0).then_some(time),
+                                                (parameter == 1).then_some(time),
+                                                (parameter == 2).then_some(i16::from(next)),
+                                                (parameter == 3).then_some(time),
+                                            );
+                                        }
+                                        Some(EnvelopeCommand::Select) => selected_envelope.toggle(&patch),
+                                        Some(EnvelopeCommand::Refresh) => {}
+                                        None => println!("invalid envelope control value {}", value),
+                                    }
+                                    let patch = synth.control().get_current_patch();
+                                    notify_envelope_parameters(&mut synth, selected_envelope.group(&patch));
                                 }
                                 midi_msg::ControlChange::CC { control, value }
                                     if control == MACHINE_MODE_CONTROL =>
@@ -648,9 +695,15 @@ pub fn synth_loop() {
                                     let mode = synth.control().get_current_patch().synth_config.mode;
                                     synth.control().set_mode(step_machine_mode(mode, value != 0));
                                     selected_voice = VoiceSelection::default();
+                                    selected_envelope = VoiceSelection::default();
                                     notify_machine_mode(&mut synth);
                                     let patch = synth.control().get_current_patch();
+                                    crate::QUAD_ENVELOPE_ENABLED.store(
+                                        selected_envelope.group(&patch) != little_weirdo::synth::control::VoiceGroup::All,
+                                        core::sync::atomic::Ordering::Release,
+                                    );
                                     notify_voice_parameters(&mut synth, selected_voice.group(&patch));
+                                    notify_envelope_parameters(&mut synth, selected_envelope.group(&patch));
                                 }
                                 midi_msg::ControlChange::CC { control, .. }
                                     if control == MACHINE_MODE_STATUS_CONTROL =>
