@@ -34,14 +34,14 @@ When a menu item is selected, the display shows all the parameters you can tweak
 ## Voice parameters
 
 
-### Voice 1..8
+### Voices
 
-Select **VOICES 1..8** in the main menu (`M`) to display the oscillator parameters. Encoders 1 through 4 adjust waveform, glide time (Off means glide is disabled), noise (Off, White, Pink, or Brown), and gain (0 to 100%), respectively. The selected waveform is displayed on the screen. When a noise generator is selected, waveform and glide have no effect on the resulting sound.
+Select **VOICES* in the main menu (`M`) to display the oscillator parameters. Encoders 1 through 4 adjust waveform, glide time (Off means glide is disabled), noise (Off, White, Pink, or Brown), and gain (0 to 100%), respectively. The selected waveform is displayed on the screen. When a noise generator is selected, waveform and glide have no effect on the resulting sound. All the voice are mixed using the gain settings. It's possible to change the gain of the different voice groups. 
 
-In **QuadPoly** with FM disabled, each note uses two oscillators. Press keypad key 1 (the FM key) on the Voices screen to switch between **Voice 1** and **Voice 2**. The screen shows the selected voice and `FM:2` or `FM:1` as a reminder of which voice the key selects next:
+In **QuadPoly** each note uses two oscillators. Press keypad key 1 on the Voices screen to switch between **Voice 1** and **Voice 2**:
 
-- **Voice 1** controls oscillators 1, 3, 5, and 7.
-- **Voice 2** controls oscillators 2, 4, 6, and 8.
+- **Voice 1** group controls oscillators 1, 3, 5, and 7.
+- **Voice 2** group controls oscillators 2, 4, 6, and 8.
 
 The four encoders edit only the selected voice group. The oscillator settings are saved with the patch; loading a patch or changing machine mode resets the selection to Voice 1. In other modes or when FM is enabled, the existing shared voice controls remain in use and the selector is unavailable.
 
@@ -49,7 +49,7 @@ The four encoders edit only the selected voice group. The oscillator settings ar
 ```ruby
                │ WAVEFORM        │ GLIDE-TIME            │ NOISE           │ GAIN
                │                 │     ╭────────────╮    │                 │
-│              │                 │     │ VOICE 1..8 │    │                 │           ↓     │
+│              │                 │     │ VOICES     │    │                 │           ↓     │
 │             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
 │             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
 │             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
@@ -58,7 +58,7 @@ The four encoders edit only the selected voice group. The oscillator settings ar
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
                │ SELECT VOICE*   │ X                     │ X               │ X
 ```
-*Keypad 1 switches voices only in QuadPoly with FM disabled.
+*Keypad 1 switches voices only in QuadPoly, BiPoly and Mono.
 
 ## Sound shaping
 
@@ -66,14 +66,19 @@ The four encoders edit only the selected voice group. The oscillator settings ar
 
 Select **ENVELOPE** in the main menu (M). With encoder 1, you can adjust the attack of the voices' envelope. Encoder 2 controls the decay, encoder 3 controls the sustain, and encoder 4 controls the release. Each parameter corresponds to a specific stage of the envelope shaping.
 
-In **QuadPoly** with FM disabled, press keypad key 1 (the FM key) on the
-Envelope screen to switch between **Envelope 1** and **Envelope 2**. The
-display shows the selected envelope and which one the FM key selects next.
-Envelope 1 controls oscillators 1, 3, 5, and 7; Envelope 2 controls oscillators
-2, 4, 6, and 8. The four encoders edit only the selected group. Its selection is
-independent of the Voice screen's selection.
+**Synthmode Octopoly**
 
-Both groups' settings are saved with the patch. Loading a patch or changing
+In the Synth mode Octopoly, the envelope corresponds to all the voices being played (8-voice polyphonic).
+
+**Synthmode QuadPoly**
+
+Press keypad key 1 and the
+Envelope screen to switch between **Envelope 1** and **Envelope 2**. The
+display shows the selected envelope. Envelope 1 controls oscillators 1, 3, 5, and 7; Envelope 2 controls oscillators
+2, 4, 6, and 8. 
+
+The four encoders edit only the selected group. Its selection is
+independent of the Voice screen's selection. Both groups' settings are saved with the patch. Loading a patch or changing
 machine mode resets the selection to Envelope 1. In other modes or when FM is
 enabled, the shared envelope controls remain in use. Incoming MIDI envelope
 controls continue to affect all envelopes.
@@ -150,9 +155,11 @@ The display shows both waveforms and their cycle times.
 
 ## Machine mode
 
-Select **MACHINE MODE** in the main menu (`M`). Turn encoder 1 to select Mono, BiPoly, QuadPoly, or OctoPoly; encoders 2–4 are unused. These modes allow one, two, four, or eight simultaneous notes respectively but using eight, four, two and one oscillator per note. In FM mode, the maximum is four simultaneous notes (because we need two oscillators for the carrier and modulation source). Changing the mode stops any held notes. The selected mode is saved with the patch. 
+Select **MACHINE** MODE in the main menu (M). Turn encoder 1 to select Mono, BiPoly, QuadPoly, or OctoPoly; encoders 2–4 are unused. These modes allow one, two, four, or eight simultaneous notes, respectively, using eight, four, two, and one oscillator per note. 
 
-In QuadPoly with FM disabled, use the Voices screen to edit the two oscillator groups independently, as described in [Voice parameters](#voice-parameters). Other modes and FM patches use the existing shared voice controls.
+In FM mode (_not supported yet_), the maximum is four simultaneous notes (because two oscillators are required for the carrier and modulation source). 
+
+Changing the mode stops any held notes. The selected mode is saved with the patch.
 
 ```ruby
                │ MODE.           │ X                       │ X               │ X
