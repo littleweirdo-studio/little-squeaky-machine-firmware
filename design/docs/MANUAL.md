@@ -280,10 +280,10 @@ Select **FX BITCRUNCH** in the main menu (M). Press keypad key 1 to toggle Bitcr
 
 ### Filter
 
-Select **FILTER** in the main menu (`M`). Encoders 1, 2, and 3 adjust cutoff, resonance, and filter kind. Key 1 toggles the filter on/off; key 2 switches the slope between 12 and 24 dB/octave.
+Select **FILTER** in the main menu (`M`). Encoders 1, 2, and 3 adjust cutoff, resonance, and filter kind; encoder 4 selects the internal Little Weirdo filter or the SGTL5000 external filter. Key 1 toggles the selected filter on/off; key 2 selects a 12 or 24 dB/octave slope. The external filter supports the selected low-pass, high-pass, band-pass, or notch mode, with the same cutoff, resonance, and slope controls.
 
 ```ruby
-               │ CUT-OFF         │ RESONANCE             │ FILTER KIND     │ X
+               │ CUT-OFF         │ RESONANCE             │ FILTER KIND     │ SOURCE
                │                 │     ╭────────────╮    │                 │
 │              │                 │     │   FILTER   │    │                 │                 │
 │             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │

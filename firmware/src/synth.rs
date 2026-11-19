@@ -13,6 +13,7 @@ use esp_hal::{
 };
 use esp_println::println;
 use esp_storage::FlashStorage;
+use little_weirdo::effects::filter::FilterSlope;
 use little_weirdo::synth::noise::NoiseKind;
 use little_weirdo::{
     math,
@@ -47,12 +48,14 @@ use crate::{
     MIDI_MESSAGE_CHANNEL, MIX_INPUT, PATCH_SAVE_DMA_PAUSE_CHANNEL, PATCH_SAVE_DMA_PAUSED_CHANNEL,
     PATCH_SAVE_DMA_RESUME_CHANNEL, PATCH_SAVE_DMA_RESUMED_CHANNEL, PATCH_SAVE_REQUEST_CHANNEL,
     PATCH_SAVE_RESULT_CHANNEL,
+    codec::{CODEC_FILTER_SIGNAL, CodecFilterConfiguration, CodecFilterSlope, CodecFilterType},
     mapping::{
         BITCRUNCH_ENABLE_CONTROL, BITCRUNCH_QUANTIZE_STEP_CONTROL,
         BITCRUNCH_SAMPLE_HOLD_INTERVAL_CONTROL, BITCRUNCH_STATUS_CONTROL, DELAY_ENABLE_CONTROL,
         DELAY_FEEDBACK_CONTROL, DELAY_MIX_CONTROL, DELAY_STATUS_CONTROL, DELAY_TIME_CONTROL,
         ENVELOPE_CONTROL, FILTER_CUTOFF_CONTROL, FILTER_ENABLE_CONTROL, FILTER_KIND_CONTROL,
-        FILTER_RESONANCE_CONTROL, FILTER_SLOPE_CONTROL, FILTER_STATUS_CONTROL,
+        FILTER_RESONANCE_CONTROL, FILTER_SLOPE_CONTROL, FILTER_SOURCE_CONTROL,
+        FILTER_STATUS_CONTROL,
         FLANGER_BASE_DELAY_CONTROL, FLANGER_DEPTH_CONTROL, FLANGER_ENABLE_CONTROL,
         FLANGER_MIX_CONTROL, FLANGER_RATE_CONTROL, FLANGER_STATUS_CONTROL,
         FM_CARRIER_WAVEFORM_CONTROL, FM_DEPTH_CONTROL, FM_RATIO_CONTROL, FM_STATUS_CONTROL,
@@ -272,6 +275,34 @@ fn balance_lfo_active(source: i8) -> bool {
     matches!(source, 0..=3)
 }
 
+fn set_synth_filter_enabled(synth: &mut Synth, enabled: bool) {
+    if synth.control().filter_settings().0 != enabled {
+        synth.control().toggle_filter();
+    }
+}
+
+fn notify_codec_filter_state(synth: &mut Synth, enabled: bool) {
+    let (_, cutoff, resonance, kind) = synth.control().filter_settings();
+    let filter_type = match kind {
+        0 => CodecFilterType::LowPass,
+        1 => CodecFilterType::HighPass,
+        2 => CodecFilterType::BandPass,
+        3 => CodecFilterType::Notch,
+        _ => unreachable!("filter settings return a supported filter kind"),
+    };
+    let slope = match synth.control().filter_slope() {
+        FilterSlope::Db12 => CodecFilterSlope::Db12,
+        FilterSlope::Db24 => CodecFilterSlope::Db24,
+    };
+    CODEC_FILTER_SIGNAL.signal(CodecFilterConfiguration {
+        enabled,
+        cutoff,
+        resonance,
+        filter_type,
+        slope,
+    });
+}
+
 fn apply_mix_pan(left: i16, right: i16, pan: i8, lfo_active: bool) -> [i16; 2] {
     if lfo_active {
         return [left, right];
@@ -401,6 +432,8 @@ pub fn synth_loop() {
 
     let mut synth: synth::Synth = Synth::new(SAMPLE_RATE as u16, 0, patches, Arc::clone(&wt));
     let initial_patch = synth.control().get_current_patch();
+    let mut filter_enabled = initial_patch.filter_config.enabled;
+    let mut external_filter = false;
     let mut mix_pan = initial_patch.mixer_config.balance;
     let mut lfo_balance_active = balance_lfo_active(initial_patch.routering_config.lfo_to_balance);
     let mut patch_save_index_high = 0u8;
@@ -579,6 +612,15 @@ pub fn synth_loop() {
                         Channel::Ch2 | Channel::Ch1 => match msg {
                             midi_msg::ChannelVoiceMsg::ProgramChange { program } => {
                                 synth.load_patch(program);
+                                filter_enabled =
+                                    synth.control().get_current_patch().filter_config.enabled;
+                                set_synth_filter_enabled(
+                                    &mut synth,
+                                    filter_enabled && !external_filter,
+                                );
+                                if external_filter {
+                                    notify_codec_filter_state(&mut synth, filter_enabled);
+                                }
                                 selected_voice = VoiceSelection::default();
                                 selected_envelope = VoiceSelection::default();
                                 let patch = synth.control().get_current_patch();
@@ -612,7 +654,15 @@ pub fn synth_loop() {
                                     synth.control().change_cutoff(value);
                                     let cutoff = synth.control().filter_settings().1;
                                     if !event.local {
-                                        notify_filter_setting(&mut synth, 1);
+                                        notify_filter_setting(
+                                            &mut synth,
+                                            1,
+                                            filter_enabled,
+                                            external_filter,
+                                        );
+                                    }
+                                    if external_filter {
+                                        notify_codec_filter_state(&mut synth, filter_enabled);
                                     }
                                     if let Some(value) =
                                         crate::midi_output::PatchValue::changed_filter_cutoff(
@@ -804,15 +854,35 @@ pub fn synth_loop() {
                                 midi_msg::ControlChange::CC { control, .. }
                                     if control == FILTER_ENABLE_CONTROL =>
                                 {
-                                    synth.control().toggle_filter();
-                                    notify_filter_setting(&mut synth, 0);
+                                    filter_enabled = !filter_enabled;
+                                    set_synth_filter_enabled(
+                                        &mut synth,
+                                        filter_enabled && !external_filter,
+                                    );
+                                    notify_filter_setting(
+                                        &mut synth,
+                                        0,
+                                        filter_enabled,
+                                        external_filter,
+                                    );
+                                    if external_filter {
+                                        notify_codec_filter_state(&mut synth, filter_enabled);
+                                    }
                                 }
                                 midi_msg::ControlChange::CC { control, value }
                                     if control == FILTER_CUTOFF_CONTROL =>
                                 {
                                     let previous = synth.control().filter_settings().1;
                                     synth.control().adjust_filter_cutoff(value != 0);
-                                    notify_filter_setting(&mut synth, 1);
+                                    notify_filter_setting(
+                                        &mut synth,
+                                        1,
+                                        filter_enabled,
+                                        external_filter,
+                                    );
+                                    if external_filter {
+                                        notify_codec_filter_state(&mut synth, filter_enabled);
+                                    }
                                     let cutoff = synth.control().filter_settings().1;
                                     if let Some(value) =
                                         crate::midi_output::PatchValue::changed_filter_cutoff(
@@ -826,24 +896,71 @@ pub fn synth_loop() {
                                     if control == FILTER_RESONANCE_CONTROL =>
                                 {
                                     synth.control().adjust_filter_resonance(value != 0);
-                                    notify_filter_setting(&mut synth, 2);
+                                    notify_filter_setting(
+                                        &mut synth,
+                                        2,
+                                        filter_enabled,
+                                        external_filter,
+                                    );
+                                    if external_filter {
+                                        notify_codec_filter_state(&mut synth, filter_enabled);
+                                    }
                                 }
                                 midi_msg::ControlChange::CC { control, value }
                                     if control == FILTER_KIND_CONTROL =>
                                 {
                                     synth.control().cycle_filter_kind(value != 0);
-                                    notify_filter_setting(&mut synth, 3);
+                                    notify_filter_setting(
+                                        &mut synth,
+                                        3,
+                                        filter_enabled,
+                                        external_filter,
+                                    );
+                                    if external_filter {
+                                        notify_codec_filter_state(&mut synth, filter_enabled);
+                                    }
                                 }
                                 midi_msg::ControlChange::CC { control, .. }
                                     if control == FILTER_SLOPE_CONTROL =>
                                 {
                                     synth.control().cycle_filter_slope();
-                                    notify_filter_setting(&mut synth, 4);
+                                    notify_filter_setting(
+                                        &mut synth,
+                                        4,
+                                        filter_enabled,
+                                        external_filter,
+                                    );
+                                    if external_filter {
+                                        notify_codec_filter_state(&mut synth, filter_enabled);
+                                    }
+                                }
+                                midi_msg::ControlChange::CC { control, value }
+                                    if control == FILTER_SOURCE_CONTROL =>
+                                {
+                                    external_filter = value != 0;
+                                    set_synth_filter_enabled(
+                                        &mut synth,
+                                        filter_enabled && !external_filter,
+                                    );
+                                    notify_codec_filter_state(
+                                        &mut synth,
+                                        filter_enabled && external_filter,
+                                    );
+                                    notify_filter_setting(
+                                        &mut synth,
+                                        5,
+                                        filter_enabled,
+                                        external_filter,
+                                    );
                                 }
                                 midi_msg::ControlChange::CC { control, .. }
                                     if control == FILTER_STATUS_CONTROL =>
                                 {
-                                    notify_filter_settings(&mut synth);
+                                    notify_filter_settings(
+                                        &mut synth,
+                                        filter_enabled,
+                                        external_filter,
+                                    );
                                 }
                                 midi_msg::ControlChange::CC { control, .. }
                                     if control == OVERDRIVE_ENABLE_CONTROL =>
@@ -942,9 +1059,11 @@ pub fn synth_loop() {
                                 {
                                     let patch_index = ((patch_save_index_high as u16) << 7)
                                         | (value & 0x7F) as u16;
+                                    let mut patch = synth.control().get_current_patch();
+                                    patch.filter_config.enabled = filter_enabled;
                                     let request = PatchSaveRequest {
                                         patch_index,
-                                        patch: synth.control().get_current_patch(),
+                                        patch,
                                     };
                                     if PATCH_SAVE_REQUEST_CHANNEL.try_send(request).is_err() {
                                         println!("patch save request dropped: mapping queue full");

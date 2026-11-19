@@ -23,6 +23,8 @@ patch index 0, program 1 selects patch index 1, and so on.
 CC values are in the MIDI range 0–127. For the directional controls below, a
 value of 0 steps down/backward and any nonzero value steps up/forward. Toggle
 and status-request controls ignore the CC value.
+Filter source is set directly: 0 selects the internal filter and any nonzero
+value selects the external SGTL5000 filter.
 
 ### Numeric CC mappings
 
@@ -30,6 +32,7 @@ These are the numbered `CC { control, value }` mappings handled by the synth.
 
 | CC (decimal) | CC (hex) | Function | Behavior |
 | ---: | ---: | --- | --- |
+| 79 | `0x4F` | Filter source | Select internal (0) or external (nonzero) filter |
 | 85 | `0x55` | Bitcrunch quantize step | Step among 8, 16, 32, 64, 128, 256, 512, and 1024 |
 | 86 | `0x56` | Bitcrunch sample-hold interval | Step among 1–10 |
 | 90 | `0x5A` | Flanger enable | Toggle flanger |

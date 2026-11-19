@@ -15,7 +15,7 @@ use crate::{
     MIDI_MESSAGE_CHANNEL, PATCH_SAVE_DMA_PAUSE_CHANNEL, PATCH_SAVE_DMA_PAUSED_CHANNEL,
     PATCH_SAVE_DMA_RESUME_CHANNEL, PATCH_SAVE_DMA_RESUMED_CHANNEL, PATCH_SAVE_REQUEST_CHANNEL,
     PATCH_SAVE_RESULT_CHANNEL,
-    codec::{CODEC_SIGNAL, CodecEvent, CodecEventType},
+    codec::{CODEC_SIGNAL, CodecEvent},
     encoder, keyboard_input,
     led::{
         INITIAL_BRIGHTNESS, LED_BRIGHTNESS_CHANNEL, LED_MESSAGE_CHANNEL, LED_POWER_CHANNEL,
@@ -533,6 +533,7 @@ pub const FILTER_CUTOFF_CONTROL: u8 = 124;
 pub const FILTER_RESONANCE_CONTROL: u8 = 125;
 pub const FILTER_KIND_CONTROL: u8 = 126;
 pub const FILTER_SLOPE_CONTROL: u8 = 127;
+pub const FILTER_SOURCE_CONTROL: u8 = 79;
 pub const FILTER_ENABLE_KEY_ID: u8 = FM_KEY_ID;
 pub const FILTER_SLOPE_KEY_ID: u8 = 15;
 
@@ -570,7 +571,31 @@ fn handle_filter_submenu(event: &Event) -> Option<(u8, u8)> {
         0 => Some((FILTER_CUTOFF_CONTROL, value)),
         1 => Some((FILTER_RESONANCE_CONTROL, value)),
         2 => Some((FILTER_KIND_CONTROL, value)),
+        3 => Some((FILTER_SOURCE_CONTROL, value)),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod filter_menu_tests {
+    use super::*;
+
+    #[test]
+    fn fourth_encoder_selects_the_filter_source() {
+        let event = |value| Event {
+            event_identifier: 0,
+            id: 3,
+            value,
+        };
+
+        assert_eq!(
+            handle_filter_submenu(&event(encoder::ENCODER_CLOCKWISE)),
+            Some((FILTER_SOURCE_CONTROL, 1))
+        );
+        assert_eq!(
+            handle_filter_submenu(&event(0)),
+            Some((FILTER_SOURCE_CONTROL, 0))
+        );
     }
 }
 
@@ -1172,10 +1197,7 @@ pub async fn mapping_task() {
                                         .await;
 
                                     CODEC_SIGNAL
-                                        .send(CodecEvent {
-                                            event: CodecEventType::ChangeVolume,
-                                            value: event.value,
-                                        })
+                                        .send(CodecEvent::ChangeVolume(event.value as u8))
                                         .await;
                                 }
                             }
@@ -1382,10 +1404,7 @@ pub async fn mapping_task() {
                             };
 
                             CODEC_SIGNAL
-                                .send(CodecEvent {
-                                    event: CodecEventType::ChangeVolume,
-                                    value: volume as u16,
-                                })
+                                .send(CodecEvent::ChangeVolume(volume))
                                 .await;
                             NAVIGATION_SIGNAL
                                 .send(Event {
@@ -1617,10 +1636,7 @@ pub async fn mapping_task() {
                         }
 
                         CODEC_SIGNAL
-                            .send(CodecEvent {
-                                event: CodecEventType::ChangeVolume,
-                                value: volume as u16,
-                            })
+                            .send(CodecEvent::ChangeVolume(volume))
                             .await;
                         NAVIGATION_SIGNAL
                             .send(Event {

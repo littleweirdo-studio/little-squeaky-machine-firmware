@@ -125,8 +125,8 @@ fn notify_key1_led(enabled: bool) {
     }
 }
 
-pub(super) fn notify_filter_settings(synth: &mut Synth) {
-    let (enabled, cutoff, resonance, kind) = synth.control().filter_settings();
+pub(super) fn notify_filter_settings(synth: &mut Synth, enabled: bool, external_filter: bool) {
+    let (_, cutoff, resonance, kind) = synth.control().filter_settings();
     notify_key1_led(enabled);
     let slope = match synth.control().filter_slope() {
         FilterSlope::Db12 => 0,
@@ -138,6 +138,7 @@ pub(super) fn notify_filter_settings(synth: &mut Synth) {
         (2, resonance),
         (3, kind as u16),
         (4, slope),
+        (5, external_filter as u16),
     ] {
         if NAVIGATION_SIGNAL
             .try_send(Event {
@@ -152,8 +153,13 @@ pub(super) fn notify_filter_settings(synth: &mut Synth) {
     }
 }
 
-pub(super) fn notify_filter_setting(synth: &mut Synth, id: u8) {
-    let (enabled, cutoff, resonance, kind) = synth.control().filter_settings();
+pub(super) fn notify_filter_setting(
+    synth: &mut Synth,
+    id: u8,
+    enabled: bool,
+    external_filter: bool,
+) {
+    let (_, cutoff, resonance, kind) = synth.control().filter_settings();
     if id == 0 {
         notify_key1_led(enabled);
     }
@@ -166,6 +172,7 @@ pub(super) fn notify_filter_setting(synth: &mut Synth, id: u8) {
             FilterSlope::Db12 => 0,
             FilterSlope::Db24 => 1,
         },
+        5 => external_filter as u16,
         _ => return,
     };
 

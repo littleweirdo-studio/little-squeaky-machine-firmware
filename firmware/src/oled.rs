@@ -630,6 +630,11 @@ where
         Some(1) => "24dB",
         _ => "○",
     };
+    let source_text = match parameters.source {
+        Some(false) => "Internal",
+        Some(true) => "External",
+        None => "--",
+    };
 
     let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
     Text::new(
@@ -641,7 +646,7 @@ where
     EncoderDisplay::new(1, "Cutoff", Some(&cutoff_text), Point::new(7, 27)).draw(display)?;
     EncoderDisplay::new(2, "Resonance", Some(&resonance_text), Point::new(7, 37)).draw(display)?;
     EncoderDisplay::new(3, "Kind", Some(kind_text), Point::new(7, 47)).draw(display)?;
-    EncoderDisplay::new(4, "■x■", None, Point::new(7, 57)).draw(display)?;
+    EncoderDisplay::new(4, "Source", Some(source_text), Point::new(7, 57)).draw(display)?;
 
     draw_screen_border(display)
 }
@@ -1000,6 +1005,7 @@ struct FilterParameters {
     resonance: Option<u16>,
     kind: Option<u8>,
     slope: Option<u8>,
+    source: Option<bool>,
 }
 
 #[derive(Default)]
@@ -1138,6 +1144,7 @@ impl DisplayState {
                 FilterSlope::Db12 => 0,
                 FilterSlope::Db24 => 1,
             }),
+            source: None,
         };
         self.cutoff = (filter.cutoff_frequency as u32 * 127 / u16::MAX as u32) as u8;
         let routing = patch.routering_config;
@@ -2249,7 +2256,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         esp_println::println!("unknown envelope parameter index {}", event.id);
                     }
                 }
-                // Filter mode toggles the screen; IDs 0-4 update enable, cutoff, resonance, kind, slope.
+                // Filter mode toggles the screen; IDs 0-5 update enable, cutoff, resonance, kind, slope, source.
                 FILTER_CHANGED_EVENT_IDENTIFIER => match event.id {
                     FILTER_MODE_EVENT_ID => {
                         state.filter_active = event.value != 0;
@@ -2285,6 +2292,12 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                     }
                     4 => {
                         state.filter_parameters.slope = Some(event.value.min(1) as u8);
+                        if state.filter_active {
+                            state.setting = Some(DisplaySetting::Filter);
+                        }
+                    }
+                    5 => {
+                        state.filter_parameters.source = Some(event.value != 0);
                         if state.filter_active {
                             state.setting = Some(DisplaySetting::Filter);
                         }
