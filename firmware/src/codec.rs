@@ -1,6 +1,6 @@
 extern crate alloc;
 
-use driver_sgtl5000::SGTL5000;
+use driver_sgtl5000::{DacInput, DapInput, FilterError, SGTL5000};
 use embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel};
 use embassy_time::{Duration, Timer};
@@ -47,6 +47,14 @@ pub async fn codec_task(i2c_bus: &'static I2c1Bus) {
                let _ = sgtl500.lineout_level(20).await;
                let _ = sgtl500.linein_level(10).await;
               let _ = sgtl500.enable_audio_processing().await;
+
+              sgtl500.set_dap_powered(true).await.map_err(FilterError::I2c);
+sgtl500.configure_low_pass(20_000, 32_000).await;
+sgtl500.set_parametric_eq_enabled(true).await.map_err(FilterError::I2c);
+sgtl500.set_dap_input(DapInput::I2s).await.map_err(FilterError::I2c);
+sgtl500.set_dap_enabled(true).await.map_err(FilterError::I2c);
+sgtl500.set_dac_input(DacInput::Dap).await.map_err(FilterError::I2c);
+
              //sgtl500.enable_mixer().await;
                 // sgtl500.set_mix_channel_volume_level().await;
            //   let _ = sgtl500.enable_surround().await;
