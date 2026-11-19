@@ -40,6 +40,7 @@ use crate::notifications::{
     notify_filter_settings, notify_flanger_setting, notify_flanger_settings, notify_fm_setting,
     notify_fm_settings, notify_lfo_setting, notify_lfo_settings, notify_machine_mode, notify_mix_settings, notify_overdrive_setting, notify_overdrive_settings,
     notify_patch_save_result, notify_routing_setting, notify_routing_settings, notify_voice_parameters,
+    notify_voice_tuning,
 };
 
 use crate::{
@@ -65,10 +66,11 @@ use crate::{
         ROUTING_AMOUNT_CONTROL, ROUTING_BALANCE_CONTROL, ROUTING_FILTER_CONTROL,
         ROUTING_FREQ_CONTROL, ROUTING_STATUS_CONTROL,
         VOICE_GAIN_CONTROL, VOICE_GLIDE_CONTROL, VOICE_NOISE_CONTROL, VOICE_SELECT_CONTROL,
-        VOICE_STATUS_CONTROL, VOICE_WAVEFORM_CONTROL, envelope_time_ms,
+        VOICE_STATUS_CONTROL, VOICE_TUNING_CONTROL, VOICE_WAVEFORM_CONTROL, envelope_time_ms,
     },
     voice_selection::{
         EnvelopeCommand, VoiceSelection, envelope_values, routed_envelope, step_envelope_value,
+        step_tuning,
     },
 };
 
@@ -404,7 +406,7 @@ pub fn synth_loop() {
     let mut patch_save_index_high = 0u8;
     let mut selected_voice = VoiceSelection::default();
     let mut selected_envelope = VoiceSelection::default();
-    crate::QUAD_ENVELOPE_ENABLED.store(
+    crate::GROUP_ENVELOPE_ENABLED.store(
         selected_envelope.group(&initial_patch) != little_weirdo::synth::control::VoiceGroup::All,
         core::sync::atomic::Ordering::Release,
     );
@@ -580,7 +582,7 @@ pub fn synth_loop() {
                                 selected_voice = VoiceSelection::default();
                                 selected_envelope = VoiceSelection::default();
                                 let patch = synth.control().get_current_patch();
-                                crate::QUAD_ENVELOPE_ENABLED.store(
+                                crate::GROUP_ENVELOPE_ENABLED.store(
                                     selected_envelope.group(&patch) != little_weirdo::synth::control::VoiceGroup::All,
                                     core::sync::atomic::Ordering::Release,
                                 );
@@ -698,7 +700,7 @@ pub fn synth_loop() {
                                     selected_envelope = VoiceSelection::default();
                                     notify_machine_mode(&mut synth);
                                     let patch = synth.control().get_current_patch();
-                                    crate::QUAD_ENVELOPE_ENABLED.store(
+                                    crate::GROUP_ENVELOPE_ENABLED.store(
                                         selected_envelope.group(&patch) != little_weirdo::synth::control::VoiceGroup::All,
                                         core::sync::atomic::Ordering::Release,
                                     );
@@ -1085,6 +1087,31 @@ pub fn synth_loop() {
                                     };
                                     synth.control().change_voices_volume(group, next);
                                     notify_voice_parameters(&mut synth, group);
+                                }
+                                midi_msg::ControlChange::CC { control, value }
+                                    if event.local && control == VOICE_TUNING_CONTROL =>
+                                {
+                                    if value > 3 {
+                                        println!("invalid voice tuning command {}", value);
+                                        continue;
+                                    }
+                                    let patch = synth.control().get_current_patch();
+                                    let group = selected_voice.group(&patch);
+                                    let voice = patch.voices[group.representative_index()];
+                                    if value < 2 {
+                                        synth.control().set_voices_detune(
+                                            group, step_tuning(voice.detune, value % 2 != 0),
+                                        );
+                                    } else {
+                                        synth.control().set_voices_freq_detune(
+                                            group, step_tuning(voice.freq_detune, value % 2 != 0),
+                                        );
+                                    }
+                                    let patch = synth.control().get_current_patch();
+                                    notify_voice_tuning(
+                                        patch.voices[group.representative_index()],
+                                        group,
+                                    );
                                 }
                                 midi_msg::ControlChange::CC { control, value }
                                     if control == MIX_GAIN_CONTROL =>

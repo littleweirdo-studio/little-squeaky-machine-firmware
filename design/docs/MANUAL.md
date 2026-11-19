@@ -43,7 +43,13 @@ In **QuadPoly** each note uses two oscillators. Press keypad key 1 on the Voices
 - **Voice 1** group controls oscillators 1, 3, 5, and 7.
 - **Voice 2** group controls oscillators 2, 4, 6, and 8.
 
-The four encoders edit only the selected voice group. The oscillator settings are saved with the patch; loading a patch or changing machine mode resets the selection to Voice 1. In other modes or when FM is enabled, the existing shared voice controls remain in use and the selector is unavailable.
+In **BiPoly**, each note uses four oscillators. Keypad key 1 cycles through Voice 1 to Voice 4, controlling oscillators 1 and 5, 2 and 6, 3 and 7, or 4 and 8 respectively.
+
+In **Mono**, each note uses all eight oscillators. Keypad key 1 cycles through Voice 1 to Voice 8, editing each oscillator separately.
+
+The four encoders edit only the selected voice group. The oscillator settings are saved with the patch; loading a patch or changing machine mode resets the selection to Voice 1. In OctoPoly or when FM is enabled, the existing shared voice controls remain in use and the selector is unavailable.
+
+Press keypad key 2 to toggle between the main Voices page and the tuning page. The main page is shown when entering Voices. On the tuning page, encoder 1 adjusts detune in semitones and encoder 2 adjusts frequency detune in Hz; encoders 3 and 4 are unused. Both values range from -128 to 127, in steps of one. Keypad 1 continues to select the voice group where available, and tuning changes affect held notes immediately and are saved with the patch. If a resulting pitch is outside the supported frequency range, the affected oscillator is silent until its pitch becomes supported again.
 
 
 ```ruby
@@ -56,9 +62,9 @@ The four encoders edit only the selected voice group. The oscillator settings ar
 │            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
 │            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
-               │ SELECT VOICE*   │ X                     │ X               │ X
+               │ SELECT VOICE*   │ TOGGLE VOICE PAGE     │ X               │ X
 ```
-*Keypad 1 switches voices only in QuadPoly, BiPoly and Mono.
+*Keypad 1 switches voices in Mono, BiPoly and QuadPoly when FM is disabled.
 
 ## Sound shaping
 
@@ -77,9 +83,17 @@ Envelope screen to switch between **Envelope 1** and **Envelope 2**. The
 display shows the selected envelope. Envelope 1 controls oscillators 1, 3, 5, and 7; Envelope 2 controls oscillators
 2, 4, 6, and 8. 
 
+**Synthmode BiPoly**
+
+Keypad key 1 cycles through Envelopes 1 to 4, corresponding to oscillator pairs 1 and 5, 2 and 6, 3 and 7, or 4 and 8. Each note uses one oscillator from each pair.
+
+**Synthmode Mono**
+
+Keypad key 1 cycles through Envelopes 1 to 8, one for each oscillator in the note.
+
 The four encoders edit only the selected group. Its selection is
-independent of the Voice screen's selection. Both groups' settings are saved with the patch. Loading a patch or changing
-machine mode resets the selection to Envelope 1. In other modes or when FM is
+independent of the Voice screen's selection. All groups' settings are saved with the patch. Loading a patch or changing
+machine mode resets the selection to Envelope 1. In OctoPoly or when FM is
 enabled, the shared envelope controls remain in use. Incoming MIDI envelope
 controls continue to affect all envelopes.
 

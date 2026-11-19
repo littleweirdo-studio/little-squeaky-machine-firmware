@@ -74,7 +74,8 @@ use crate::mapping::{
     PATCH_SAVE_EVENT_IDENTIFIER, PATCH_SAVE_STARTED_EVENT_IDENTIFIER,
     PATCH_SELECTION_EVENT_IDENTIFIER, PATCHES_MENU_OPTION_INDEX,
     ROUTING_CHANGED_EVENT_IDENTIFIER, ROUTING_MENU_OPTION_INDEX,
-    VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER, VOLUME_CHANGED_EVENT_IDENTIFIER,
+    VOICE_PAGE_CHANGED_EVENT_IDENTIFIER, VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
+    VOICE_TUNING_CHANGED_EVENT_IDENTIFIER, VOLUME_CHANGED_EVENT_IDENTIFIER,
     WAVEFORM_CHANGED_EVENT_IDENTIFIER, envelope_time_ms,
 };
 use crate::synth::SoundBank;
@@ -559,6 +560,18 @@ where
     let title = match selected {
         Some(VoiceGroup::First) => "ENV 1   FM:2",
         Some(VoiceGroup::Second) => "ENV 2   FM:1",
+        Some(VoiceGroup::BiFirst) => "ENV 1   FM:2",
+        Some(VoiceGroup::BiSecond) => "ENV 2   FM:3",
+        Some(VoiceGroup::BiThird) => "ENV 3   FM:4",
+        Some(VoiceGroup::BiFourth) => "ENV 4   FM:1",
+        Some(VoiceGroup::MonoFirst) => "ENV 1   FM:2",
+        Some(VoiceGroup::MonoSecond) => "ENV 2   FM:3",
+        Some(VoiceGroup::MonoThird) => "ENV 3   FM:4",
+        Some(VoiceGroup::MonoFourth) => "ENV 4   FM:5",
+        Some(VoiceGroup::MonoFifth) => "ENV 5   FM:6",
+        Some(VoiceGroup::MonoSixth) => "ENV 6   FM:7",
+        Some(VoiceGroup::MonoSeventh) => "ENV 7   FM:8",
+        Some(VoiceGroup::MonoEighth) => "ENV 8   FM:1",
         _ => "■ ADSR ■ ⠁⠃⠇⡇ ■",
     };
     Text::new(title, Point::new(7, 12), text_style).draw(display)?;
@@ -970,6 +983,8 @@ struct VoiceParameters {
     glide_time: Option<u8>,
     noise: Option<u8>,
     gain: Option<u8>,
+    detune: Option<i8>,
+    freq_detune: Option<i8>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -1001,6 +1016,7 @@ struct DisplayState {
     keypad_octave_shift: i8,
     cutoff: u8,
     voice_parameters: VoiceParameters,
+    voice_tuning_page: bool,
     mix_parameters: MixParameters,
     filter_parameters: FilterParameters,
     routing_values: [Option<u16>; 4],
@@ -1048,6 +1064,7 @@ impl DisplayState {
             keypad_octave_shift: INITIAL_KEYPAD_OCTAVE_SHIFT,
             cutoff: 64,
             voice_parameters: VoiceParameters::default(),
+            voice_tuning_page: false,
             mix_parameters: MixParameters::default(),
             filter_parameters: FilterParameters::default(),
             routing_values: [None; 4],
@@ -1090,9 +1107,8 @@ impl DisplayState {
 
     fn load_patch(&mut self, patch: Patch) {
         let voice = patch.voices[0];
-        self.voice_parameters.selected =
-            (patch.synth_config.mode == SynthMode::QuadPoly && !patch.fm_config.enabled)
-                .then_some(VoiceGroup::First);
+        let group = crate::voice_selection::VoiceSelection::default().group(&patch);
+        self.voice_parameters.selected = (group != VoiceGroup::All).then_some(group);
         self.voice_parameters.waveform = Some(voice.soundbank_index);
         self.voice_parameters.glide_time = Some(if voice.glide { voice.glide_rate } else { 0 });
         self.voice_parameters.noise = Some(match voice.noise {
@@ -1102,6 +1118,8 @@ impl DisplayState {
             NoiseKind::Brown => 3,
         });
         self.voice_parameters.gain = Some(patch.mixer_config.gain_voices[0]);
+        self.voice_parameters.detune = Some(voice.detune);
+        self.voice_parameters.freq_detune = Some(voice.freq_detune);
         self.mix_parameters.main_gain = Some(patch.mixer_config.gain_main);
         self.mix_parameters.pan = Some(patch.mixer_config.balance);
 
@@ -1136,11 +1154,9 @@ impl DisplayState {
         }
         self.lfo_waveform_samples = [None; 2];
 
-        self.envelope_selected =
-            (patch.synth_config.mode == SynthMode::QuadPoly && !patch.fm_config.enabled)
-                .then_some(VoiceGroup::First);
+        self.envelope_selected = (group != VoiceGroup::All).then_some(group);
         self.envelope_values = crate::voice_selection::envelope_values(
-            crate::voice_selection::routed_envelope(&patch, VoiceGroup::First),
+            crate::voice_selection::routed_envelope(&patch, group),
         );
 
         self.overdrive_enabled = Some(patch.overdrive_config.enabled);
@@ -1336,12 +1352,16 @@ fn draw_screen<D>(
             );
         }
         Some(DisplaySetting::Voices) => {
-            let _ = draw_voice_parameters(
-                display,
-                state.voice_parameters,
-                waveform_names,
-                state.voice_waveform_samples.as_ref(),
-            );
+            if state.voice_tuning_page {
+                let _ = draw_voice_tuning(display, state.voice_parameters);
+            } else {
+                let _ = draw_voice_parameters(
+                    display,
+                    state.voice_parameters,
+                    waveform_names,
+                    state.voice_waveform_samples.as_ref(),
+                );
+            }
         }
         Some(DisplaySetting::LfoPair { first }) => {
             let _ = draw_lfo_pair(display, state, *first);
@@ -1519,6 +1539,18 @@ where
     let title = match parameters.selected {
         Some(VoiceGroup::First) => "VOICE 1  FM:2",
         Some(VoiceGroup::Second) => "VOICE 2  FM:1",
+        Some(VoiceGroup::BiFirst) => "VOICE 1  FM:2",
+        Some(VoiceGroup::BiSecond) => "VOICE 2  FM:3",
+        Some(VoiceGroup::BiThird) => "VOICE 3  FM:4",
+        Some(VoiceGroup::BiFourth) => "VOICE 4  FM:1",
+        Some(VoiceGroup::MonoFirst) => "VOICE 1  FM:2",
+        Some(VoiceGroup::MonoSecond) => "VOICE 2  FM:3",
+        Some(VoiceGroup::MonoThird) => "VOICE 3  FM:4",
+        Some(VoiceGroup::MonoFourth) => "VOICE 4  FM:5",
+        Some(VoiceGroup::MonoFifth) => "VOICE 5  FM:6",
+        Some(VoiceGroup::MonoSixth) => "VOICE 6  FM:7",
+        Some(VoiceGroup::MonoSeventh) => "VOICE 7  FM:8",
+        Some(VoiceGroup::MonoEighth) => "VOICE 8  FM:1",
         _ => "■ VOICES ■",
     };
     Text::new(title, Point::new(7, 12), text_style).draw(display)?;
@@ -1531,6 +1563,38 @@ where
     EncoderDisplay::new(2, "Gl", Some(&glide_time), Point::new(64, 49)).draw(display)?;
     EncoderDisplay::new(3, "Ns", Some(noise), Point::new(7, 59)).draw(display)?;
     EncoderDisplay::new(4, "Gn", Some(&gain), Point::new(64, 59)).draw(display)?;
+    draw_screen_border(display)
+}
+
+fn draw_voice_tuning<D>(display: &mut D, parameters: VoiceParameters) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    let title = match parameters.selected {
+        Some(VoiceGroup::First | VoiceGroup::BiFirst | VoiceGroup::MonoFirst) => "VOICE 1  TUNE 2/2",
+        Some(VoiceGroup::Second | VoiceGroup::BiSecond | VoiceGroup::MonoSecond) => "VOICE 2  TUNE 2/2",
+        Some(VoiceGroup::BiThird | VoiceGroup::MonoThird) => "VOICE 3  TUNE 2/2",
+        Some(VoiceGroup::BiFourth | VoiceGroup::MonoFourth) => "VOICE 4  TUNE 2/2",
+        Some(VoiceGroup::MonoFifth) => "VOICE 5  TUNE 2/2",
+        Some(VoiceGroup::MonoSixth) => "VOICE 6  TUNE 2/2",
+        Some(VoiceGroup::MonoSeventh) => "VOICE 7  TUNE 2/2",
+        Some(VoiceGroup::MonoEighth) => "VOICE 8  TUNE 2/2",
+        _ => "VOICES  TUNE 2/2",
+    };
+    Text::new(title, Point::new(7, 12), style).draw(display)?;
+    let detune = parameters
+        .detune
+        .map(|value| format!("{value:+} st"))
+        .unwrap_or_else(|| "--".to_string());
+    let frequency = parameters
+        .freq_detune
+        .map(|value| format!("{value:+} Hz"))
+        .unwrap_or_else(|| "--".to_string());
+    Text::new("Detune", Point::new(7, 25), style).draw(display)?;
+    EncoderDisplay::new(1, "Detune", Some(&detune), Point::new(7, 36)).draw(display)?;
+    Text::new("Freq detune", Point::new(7, 47), style).draw(display)?;
+    EncoderDisplay::new(2, "Freq detune", Some(&frequency), Point::new(7, 58)).draw(display)?;
     draw_screen_border(display)
 }
 
@@ -1866,7 +1930,10 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         menu_state.gui_selected_index = event.id as usize;
                         about_selected |= menu_state.gui_selected_index == ABOUT_MENU_OPTION_INDEX;
                         match menu_state.gui_selected_index {
-                            0 => state.setting = Some(DisplaySetting::Voices),
+                            0 => {
+                                state.voice_tuning_page = false;
+                                state.setting = Some(DisplaySetting::Voices);
+                            }
                             MIX_MENU_OPTION_INDEX => state.setting = Some(DisplaySetting::Mix),
                             FILTER_MENU_OPTION_INDEX => {
                                 state.setting = Some(DisplaySetting::Filter)
@@ -1998,6 +2065,30 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                     }
                 }
                 // Voice and mix events refresh the parameter summaries shown on those screens.
+                VOICE_PAGE_CHANGED_EVENT_IDENTIFIER => {
+                    state.voice_tuning_page = event.value != 0;
+                }
+                VOICE_TUNING_CHANGED_EVENT_IDENTIFIER => {
+                    match crate::voice_selection::decode_parameter_event(event.id) {
+                        Some((group, parameter @ 0..=1)) => {
+                            state.voice_parameters.selected = match group {
+                                VoiceGroup::All => None,
+                                _ => Some(group),
+                            };
+                            let Some(value) = crate::voice_selection::decode_tuning(event.value)
+                            else {
+                                esp_println::println!("invalid voice tuning value {}", event.value);
+                                continue;
+                            };
+                            if parameter == 0 {
+                                state.voice_parameters.detune = Some(value);
+                            } else {
+                                state.voice_parameters.freq_detune = Some(value);
+                            }
+                        }
+                        _ => esp_println::println!("unknown voice tuning index {}", event.id),
+                    }
+                }
                 VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER => {
                     let value = event.value.min(u8::MAX as u16) as u8;
                     let (group, parameter) =
@@ -2010,7 +2101,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         };
                     state.voice_parameters.selected = match group {
                         VoiceGroup::All => None,
-                        VoiceGroup::First | VoiceGroup::Second => Some(group),
+                        _ => Some(group),
                     };
                     match parameter {
                         0 => {
@@ -2147,7 +2238,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                     {
                         state.envelope_selected = match group {
                             VoiceGroup::All => None,
-                            VoiceGroup::First | VoiceGroup::Second => Some(group),
+                            _ => Some(group),
                         };
                         state.envelope_values[usize::from(parameter)] =
                             event.value.min(if parameter == 2 { 100 } else { 127 }) as u8;

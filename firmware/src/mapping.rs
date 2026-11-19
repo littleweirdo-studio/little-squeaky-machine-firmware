@@ -23,7 +23,7 @@ use crate::{
     },
     synth::{PatchSaveResult, SoundBank},
     touch_input::{TOUCH_BUTTON_EVENT_DOWN, TOUCH_BUTTON_EVENT_UP},
-    voice_selection::EnvelopeCommand,
+    voice_selection::{EnvelopeCommand, VoicePage, VOICE_PAGE_KEY_ID},
 };
 
 pub const CHORD_CHANGED_EVENT_IDENTIFIER: u8 = 248;
@@ -34,6 +34,8 @@ pub const PATCH_SAVE_STARTED_EVENT_IDENTIFIER: u8 = 228;
 pub const ROUTING_CHANGED_EVENT_IDENTIFIER: u8 = 227;
 pub const LFO_CHANGED_EVENT_IDENTIFIER: u8 = 226;
 pub const MACHINE_MODE_CHANGED_EVENT_IDENTIFIER: u8 = 225;
+pub const VOICE_PAGE_CHANGED_EVENT_IDENTIFIER: u8 = 224;
+pub const VOICE_TUNING_CHANGED_EVENT_IDENTIFIER: u8 = 223;
 pub const PATCH_SAVE_EVENT_IDENTIFIER: u8 = 229;
 pub const GUI_MENU_BUTTON_EVENT_IDENTIFIER: u8 = 240;
 pub const GUI_MENU_ROTATION_EVENT_IDENTIFIER: u8 = 239;
@@ -104,6 +106,7 @@ pub const VOICE_NOISE_CONTROL: u8 = 106;
 pub const VOICE_GAIN_CONTROL: u8 = 107;
 pub const VOICE_STATUS_CONTROL: u8 = 108;
 pub const VOICE_SELECT_CONTROL: u8 = 87;
+pub const VOICE_TUNING_CONTROL: u8 = 89;
 pub const PATCH_SAVE_INDEX_HIGH_CONTROL: u8 = 98;
 pub const PATCH_SAVE_CONTROL: u8 = 99;
 pub const LED_SHOW_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::LedShow);
@@ -622,6 +625,8 @@ pub async fn mapping_task() {
     let mut suppress_key_release = None;
     let mut menu_option_selected = false;
     let mut voice_parameters_active = false;
+    let mut voice_page = VoicePage::default();
+    let mut suppress_voice_page_release = false;
     let mut overdrive_menu_active = false;
     let mut delay_menu_active = false;
     let mut flanger_menu_active = false;
@@ -817,6 +822,7 @@ pub async fn mapping_task() {
             GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER => {
                 menu_option_selected = true;
                     voice_parameters_active = event.id == 0;
+                    voice_page = VoicePage::default();
                     mix_menu_active = event.id as usize == MIX_MENU_OPTION_INDEX;
                     let selecting_envelope = event.id as usize == ENVELOPE_MENU_OPTION_INDEX;
                     if envelope_edit_mode && !selecting_envelope {
@@ -1459,12 +1465,26 @@ pub async fn mapping_task() {
                         })
                         .await;
                 } else if voice_parameters_active {
-                    let control = match event.id {
-                        0 => VOICE_WAVEFORM_CONTROL,
-                        1 => VOICE_GLIDE_CONTROL,
-                        2 => VOICE_NOISE_CONTROL,
-                        3 => VOICE_GAIN_CONTROL,
-                        _ => continue,
+                    let (control, value) = match voice_page {
+                        VoicePage::Main => {
+                            let control = match event.id {
+                                0 => VOICE_WAVEFORM_CONTROL,
+                                1 => VOICE_GLIDE_CONTROL,
+                                2 => VOICE_NOISE_CONTROL,
+                                3 => VOICE_GAIN_CONTROL,
+                                _ => continue,
+                            };
+                            (control, event.value as u8)
+                        }
+                        VoicePage::Tuning => {
+                            let Some(value) = voice_page.tuning_command(
+                                event.id,
+                                event.value == encoder::ENCODER_CLOCKWISE,
+                            ) else {
+                                continue;
+                            };
+                            (VOICE_TUNING_CONTROL, value)
+                        }
                     };
                     sender
                         .publish(midi_msg::MidiMsg::ChannelVoice {
@@ -1472,7 +1492,7 @@ pub async fn mapping_task() {
                             msg: midi_msg::ChannelVoiceMsg::ControlChange {
                                 control: midi_msg::ControlChange::CC {
                                     control,
-                                    value: event.value as u8,
+                                    value,
                                 },
                             },
                         })
@@ -1697,10 +1717,21 @@ pub async fn mapping_task() {
             }
             // Key press: handles octave shifts, mode/effect toggles, and note-on or sequencer actions.
             keyboard_input::KEYPAD_EVENT_DOWN => {
+                if voice_page.handle_key_down(event.id, voice_parameters_active, gui_menu_open) {
+                    suppress_voice_page_release = true;
+                    NAVIGATION_SIGNAL
+                        .send(Event {
+                            event_identifier: VOICE_PAGE_CHANGED_EVENT_IDENTIFIER,
+                            id: 0,
+                            value: u16::from(voice_page == VoicePage::Tuning),
+                        })
+                        .await;
+                    continue;
+                }
                 if envelope_edit_mode
                     && event.id == FM_KEY_ID
                     && !gui_menu_open
-                    && crate::QUAD_ENVELOPE_ENABLED.load(core::sync::atomic::Ordering::Acquire)
+                    && crate::GROUP_ENVELOPE_ENABLED.load(core::sync::atomic::Ordering::Acquire)
                 {
                     sender
                         .publish(midi_msg::MidiMsg::ChannelVoice {
@@ -2569,6 +2600,10 @@ pub async fn mapping_task() {
 
             // Key release: sends note-off and clears the corresponding key/effect LED.
             keyboard_input::KEYPAD_EVENT_UP => {
+                if event.id == VOICE_PAGE_KEY_ID && suppress_voice_page_release {
+                    suppress_voice_page_release = false;
+                    continue;
+                }
                 if suppress_key_release == Some(event.id) {
                     suppress_key_release = None;
                     continue;

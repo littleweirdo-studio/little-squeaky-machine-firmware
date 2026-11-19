@@ -5,6 +5,51 @@ use little_weirdo::synth::{
     patch::{Patch, SynthMode},
 };
 
+pub(crate) const VOICE_PAGE_KEY_ID: u8 = 15;
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum VoicePage {
+    #[default]
+    Main,
+    Tuning,
+}
+
+impl VoicePage {
+    pub(crate) fn handle_key_down(&mut self, key: u8, active: bool, menu_open: bool) -> bool {
+        if key != VOICE_PAGE_KEY_ID || !active || menu_open {
+            return false;
+        }
+        *self = match self {
+            Self::Main => Self::Tuning,
+            Self::Tuning => Self::Main,
+        };
+        true
+    }
+
+    pub(crate) fn tuning_command(self, encoder: u8, clockwise: bool) -> Option<u8> {
+        match (self, encoder) {
+            (Self::Tuning, 0..=1) => Some(encoder * 2 + u8::from(clockwise)),
+            _ => None,
+        }
+    }
+}
+
+pub(crate) fn step_tuning(current: i8, clockwise: bool) -> i8 {
+    if clockwise {
+        current.saturating_add(1)
+    } else {
+        current.saturating_sub(1)
+    }
+}
+
+pub(crate) fn encode_tuning(value: i8) -> u16 {
+    u16::from(value.to_ne_bytes()[0])
+}
+
+pub(crate) fn decode_tuning(value: u16) -> Option<i8> {
+    u8::try_from(value).ok().map(|value| i8::from_ne_bytes([value]))
+}
+
 pub(crate) fn envelope_time_ms(value: u8) -> u16 {
     MIDI_TO_TIME_MS[usize::from(value.min(127))]
 }
@@ -88,27 +133,55 @@ pub(crate) enum VoiceSelection {
     #[default]
     First,
     Second,
+    Third,
+    Fourth,
+    Fifth,
+    Sixth,
+    Seventh,
+    Eighth,
 }
 
 impl VoiceSelection {
     pub(crate) fn group(self, patch: &Patch) -> VoiceGroup {
-        if patch.synth_config.mode != SynthMode::QuadPoly || patch.fm_config.enabled {
-            VoiceGroup::All
-        } else {
-            match self {
-                Self::First => VoiceGroup::First,
-                Self::Second => VoiceGroup::Second,
-            }
+        match (patch.synth_config.mode, patch.fm_config.enabled, self) {
+            (SynthMode::QuadPoly, false, Self::Second) => VoiceGroup::Second,
+            (SynthMode::QuadPoly, false, _) => VoiceGroup::First,
+            (SynthMode::BiPoly, false, Self::First) => VoiceGroup::BiFirst,
+            (SynthMode::BiPoly, false, Self::Second) => VoiceGroup::BiSecond,
+            (SynthMode::BiPoly, false, Self::Third) => VoiceGroup::BiThird,
+            (SynthMode::BiPoly, false, Self::Fourth) => VoiceGroup::BiFourth,
+            (SynthMode::BiPoly, false, _) => VoiceGroup::BiFirst,
+            (SynthMode::Mono, false, Self::First) => VoiceGroup::MonoFirst,
+            (SynthMode::Mono, false, Self::Second) => VoiceGroup::MonoSecond,
+            (SynthMode::Mono, false, Self::Third) => VoiceGroup::MonoThird,
+            (SynthMode::Mono, false, Self::Fourth) => VoiceGroup::MonoFourth,
+            (SynthMode::Mono, false, Self::Fifth) => VoiceGroup::MonoFifth,
+            (SynthMode::Mono, false, Self::Sixth) => VoiceGroup::MonoSixth,
+            (SynthMode::Mono, false, Self::Seventh) => VoiceGroup::MonoSeventh,
+            (SynthMode::Mono, false, Self::Eighth) => VoiceGroup::MonoEighth,
+            _ => VoiceGroup::All,
         }
     }
 
     pub(crate) fn toggle(&mut self, patch: &Patch) {
-        if self.group(patch) != VoiceGroup::All {
-            *self = match self {
-                Self::First => Self::Second,
-                Self::Second => Self::First,
-            };
-        }
+        *self = match (patch.synth_config.mode, patch.fm_config.enabled, *self) {
+            (SynthMode::BiPoly, false, Self::First) => Self::Second,
+            (SynthMode::BiPoly, false, Self::Second) => Self::Third,
+            (SynthMode::BiPoly, false, Self::Third) => Self::Fourth,
+            (SynthMode::BiPoly, false, Self::Fourth) => Self::First,
+            (SynthMode::BiPoly, false, _) => Self::First,
+            (SynthMode::QuadPoly, false, Self::First) => Self::Second,
+            (SynthMode::QuadPoly, false, _) => Self::First,
+            (SynthMode::Mono, false, Self::First) => Self::Second,
+            (SynthMode::Mono, false, Self::Second) => Self::Third,
+            (SynthMode::Mono, false, Self::Third) => Self::Fourth,
+            (SynthMode::Mono, false, Self::Fourth) => Self::Fifth,
+            (SynthMode::Mono, false, Self::Fifth) => Self::Sixth,
+            (SynthMode::Mono, false, Self::Sixth) => Self::Seventh,
+            (SynthMode::Mono, false, Self::Seventh) => Self::Eighth,
+            (SynthMode::Mono, false, Self::Eighth) => Self::First,
+            _ => *self,
+        };
     }
 }
 
@@ -118,6 +191,18 @@ pub(crate) fn parameter_event_id(group: VoiceGroup, parameter: u8) -> u8 {
             VoiceGroup::All => 0,
             VoiceGroup::First => 8,
             VoiceGroup::Second => 12,
+            VoiceGroup::BiFirst => 16,
+            VoiceGroup::BiSecond => 20,
+            VoiceGroup::BiThird => 24,
+            VoiceGroup::BiFourth => 28,
+            VoiceGroup::MonoFirst => 32,
+            VoiceGroup::MonoSecond => 36,
+            VoiceGroup::MonoThird => 40,
+            VoiceGroup::MonoFourth => 44,
+            VoiceGroup::MonoFifth => 48,
+            VoiceGroup::MonoSixth => 52,
+            VoiceGroup::MonoSeventh => 56,
+            VoiceGroup::MonoEighth => 60,
         }
 }
 
@@ -126,6 +211,18 @@ pub(crate) fn decode_parameter_event(id: u8) -> Option<(VoiceGroup, u8)> {
         0..=3 => Some((VoiceGroup::All, id)),
         8..=11 => Some((VoiceGroup::First, id - 8)),
         12..=15 => Some((VoiceGroup::Second, id - 12)),
+        16..=19 => Some((VoiceGroup::BiFirst, id - 16)),
+        20..=23 => Some((VoiceGroup::BiSecond, id - 20)),
+        24..=27 => Some((VoiceGroup::BiThird, id - 24)),
+        28..=31 => Some((VoiceGroup::BiFourth, id - 28)),
+        32..=35 => Some((VoiceGroup::MonoFirst, id - 32)),
+        36..=39 => Some((VoiceGroup::MonoSecond, id - 36)),
+        40..=43 => Some((VoiceGroup::MonoThird, id - 40)),
+        44..=47 => Some((VoiceGroup::MonoFourth, id - 44)),
+        48..=51 => Some((VoiceGroup::MonoFifth, id - 48)),
+        52..=55 => Some((VoiceGroup::MonoSixth, id - 52)),
+        56..=59 => Some((VoiceGroup::MonoSeventh, id - 56)),
+        60..=63 => Some((VoiceGroup::MonoEighth, id - 60)),
         _ => None,
     }
 }
@@ -135,7 +232,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn selection_is_only_active_for_non_fm_quadpoly() {
+    fn voice_pages_route_only_the_tuning_encoders() {
+        let mut page = VoicePage::default();
+        assert!(page.tuning_command(0, true).is_none());
+        assert!(!page.handle_key_down(VOICE_PAGE_KEY_ID, false, false));
+        assert!(!page.handle_key_down(VOICE_PAGE_KEY_ID, true, true));
+        assert!(!page.handle_key_down(0, true, false));
+        assert!(page.handle_key_down(VOICE_PAGE_KEY_ID, true, false));
+        assert_eq!(page.tuning_command(0, false), Some(0));
+        assert_eq!(page.tuning_command(0, true), Some(1));
+        assert_eq!(page.tuning_command(1, false), Some(2));
+        assert_eq!(page.tuning_command(1, true), Some(3));
+        assert_eq!(page.tuning_command(2, true), None);
+        assert_eq!(page.tuning_command(3, true), None);
+        assert!(page.handle_key_down(VOICE_PAGE_KEY_ID, true, false));
+        assert!(page.tuning_command(1, true).is_none());
+    }
+
+    #[test]
+    fn tuning_steps_saturate_and_signed_values_round_trip() {
+        assert_eq!(step_tuning(i8::MIN, false), i8::MIN);
+        assert_eq!(step_tuning(i8::MAX, true), i8::MAX);
+        assert_eq!(step_tuning(-1, true), 0);
+        for value in i8::MIN..=i8::MAX {
+            assert_eq!(decode_tuning(encode_tuning(value)), Some(value));
+        }
+        assert_eq!(decode_tuning(256), None);
+    }
+
+    #[test]
+    fn selection_cycles_for_layered_modes_only_without_fm() {
         let mut patch: Patch = serde_json::from_slice(include_bytes!(
             "../../../little-weirdo/examples/soundbank/synth/patches/original/bass.json"
         ))
@@ -149,11 +275,41 @@ mod tests {
         selected.toggle(&patch);
         assert_eq!(selected.group(&patch), VoiceGroup::First);
 
-        for mode in [SynthMode::Mono, SynthMode::BiPoly, SynthMode::OctoPoly] {
-            patch.synth_config.mode = mode;
-            assert_eq!(selected.group(&patch), VoiceGroup::All);
+        patch.synth_config.mode = SynthMode::BiPoly;
+        for expected in [
+            VoiceGroup::BiFirst,
+            VoiceGroup::BiSecond,
+            VoiceGroup::BiThird,
+            VoiceGroup::BiFourth,
+        ] {
+            assert_eq!(selected.group(&patch), expected);
             selected.toggle(&patch);
         }
+        assert_eq!(selected.group(&patch), VoiceGroup::BiFirst);
+        patch.fm_config.enabled = true;
+        assert_eq!(selected.group(&patch), VoiceGroup::All);
+        selected.toggle(&patch);
+        patch.fm_config.enabled = false;
+        assert_eq!(selected.group(&patch), VoiceGroup::BiFirst);
+
+        patch.synth_config.mode = SynthMode::Mono;
+        for expected in [
+            VoiceGroup::MonoFirst, VoiceGroup::MonoSecond, VoiceGroup::MonoThird,
+            VoiceGroup::MonoFourth, VoiceGroup::MonoFifth, VoiceGroup::MonoSixth,
+            VoiceGroup::MonoSeventh, VoiceGroup::MonoEighth,
+        ] {
+            assert_eq!(selected.group(&patch), expected);
+            selected.toggle(&patch);
+        }
+        assert_eq!(selected.group(&patch), VoiceGroup::MonoFirst);
+        patch.fm_config.enabled = true;
+        assert_eq!(selected.group(&patch), VoiceGroup::All);
+        selected.toggle(&patch);
+        patch.fm_config.enabled = false;
+        assert_eq!(selected.group(&patch), VoiceGroup::MonoFirst);
+        patch.synth_config.mode = SynthMode::OctoPoly;
+        assert_eq!(selected.group(&patch), VoiceGroup::All);
+        selected.toggle(&patch);
         patch.synth_config.mode = SynthMode::QuadPoly;
         patch.fm_config.enabled = true;
         assert_eq!(selected.group(&patch), VoiceGroup::All);
@@ -164,7 +320,23 @@ mod tests {
 
     #[test]
     fn parameter_events_identify_their_group_and_parameter() {
-        for group in [VoiceGroup::All, VoiceGroup::First, VoiceGroup::Second] {
+        for group in [
+            VoiceGroup::All,
+            VoiceGroup::First,
+            VoiceGroup::Second,
+            VoiceGroup::BiFirst,
+            VoiceGroup::BiSecond,
+            VoiceGroup::BiThird,
+            VoiceGroup::BiFourth,
+            VoiceGroup::MonoFirst,
+            VoiceGroup::MonoSecond,
+            VoiceGroup::MonoThird,
+            VoiceGroup::MonoFourth,
+            VoiceGroup::MonoFifth,
+            VoiceGroup::MonoSixth,
+            VoiceGroup::MonoSeventh,
+            VoiceGroup::MonoEighth,
+        ] {
             for parameter in 0..4 {
                 assert_eq!(
                     decode_parameter_event(parameter_event_id(group, parameter)),
@@ -173,7 +345,7 @@ mod tests {
             }
         }
         assert_eq!(decode_parameter_event(4), None);
-        assert_eq!(decode_parameter_event(16), None);
+        assert_eq!(decode_parameter_event(64), None);
     }
 
     #[test]

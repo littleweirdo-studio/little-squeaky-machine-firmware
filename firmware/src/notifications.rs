@@ -3,7 +3,7 @@ use little_weirdo::{
     effects::filter::FilterSlope,
     synth::{
         Synth, control::VoiceGroup, noise::NoiseKind, router::RoutingConfiguration,
-        waveform_oscillator::WaveformLFOConfig,
+        waveform_oscillator::{WaveformLFOConfig, WaveformOscillatorConfig},
     },
 };
 use little_weirdo_gui::{Event, NAVIGATION_SIGNAL};
@@ -19,6 +19,7 @@ use crate::{
         MACHINE_MODE_CHANGED_EVENT_IDENTIFIER, MIX_CHANGED_EVENT_IDENTIFIER,
         OVERDRIVE_CHANGED_EVENT_IDENTIFIER, PATCH_SAVE_EVENT_IDENTIFIER,
         ROUTING_CHANGED_EVENT_IDENTIFIER, VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
+        VOICE_TUNING_CHANGED_EVENT_IDENTIFIER,
     },
 };
 
@@ -423,6 +424,22 @@ pub(super) fn notify_voice_parameters(synth: &mut Synth, group: VoiceGroup) {
             .is_err()
         {
             println!("voice parameter display event dropped: queue full");
+        }
+    }
+    notify_voice_tuning(voice, group);
+}
+
+pub(super) fn notify_voice_tuning(voice: WaveformOscillatorConfig, group: VoiceGroup) {
+    for (id, value) in [(0, voice.detune), (1, voice.freq_detune)] {
+        if NAVIGATION_SIGNAL
+            .try_send(Event {
+                event_identifier: VOICE_TUNING_CHANGED_EVENT_IDENTIFIER,
+                id: crate::voice_selection::parameter_event_id(group, id),
+                value: crate::voice_selection::encode_tuning(value),
+            })
+            .is_err()
+        {
+            println!("voice tuning display event dropped: queue full");
         }
     }
 }
