@@ -56,7 +56,7 @@ use crate::VERSION;
 use crate::led::INITIAL_BRIGHTNESS;
 use crate::mapping::{
     ABOUT_MENU_OPTION_INDEX, BITCRUNCH_CHANGED_EVENT_IDENTIFIER, BITCRUNCH_MENU_OPTION_INDEX,
-    BITCRUNCH_MODE_EVENT_ID,
+    BITCRUNCH_MODE_EVENT_ID, CHORD_CHANGED_EVENT_IDENTIFIER,
     CUTOFF_CHANGED_EVENT_IDENTIFIER, DELAY_CHANGED_EVENT_IDENTIFIER, DELAY_MODE_EVENT_ID,
     ENCODER_USED_EVENT_IDENTIFIER, ENVELOPE_CHANGED_EVENT_IDENTIFIER, ENVELOPE_MENU_OPTION_INDEX,
     ENVELOPE_MODE_EVENT_ID, FILTER_CHANGED_EVENT_IDENTIFIER, FILTER_MENU_OPTION_INDEX,
@@ -74,17 +74,20 @@ use crate::mapping::{
     PATCH_SAVE_EVENT_IDENTIFIER, PATCH_SAVE_STARTED_EVENT_IDENTIFIER,
     PATCH_SELECTION_EVENT_IDENTIFIER, PATCHES_MENU_OPTION_INDEX,
     ROUTING_CHANGED_EVENT_IDENTIFIER, ROUTING_MENU_OPTION_INDEX,
+    SURROUND_CHANGED_EVENT_IDENTIFIER,
     VOICE_PAGE_CHANGED_EVENT_IDENTIFIER, VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
     VOICE_TUNING_CHANGED_EVENT_IDENTIFIER, VOLUME_CHANGED_EVENT_IDENTIFIER,
     WAVEFORM_CHANGED_EVENT_IDENTIFIER, envelope_time_ms,
 };
 use crate::synth::SoundBank;
+use crate::touch_matrix::ChordMode;
 
 const WAVEFORM_SAMPLE_COUNT: usize = 600;
 const WAVEFORM_BYTE_COUNT: usize = WAVEFORM_SAMPLE_COUNT * 2;
 const WAVEFORM_NAMES_KEY: u32 = 600;
 const WELCOME_SCREEN_DURATION: Duration = Duration::from_secs(3);
 const OCTAVE_OVERLAY_DURATION: Duration = Duration::from_millis(800);
+const CHORD_MODE_OVERLAY_DURATION: Duration = Duration::from_millis(800);
 const PATCH_NOTICE_DURATION: Duration = Duration::from_millis(1600);
 const ABOUT_TEXT: &str =
     "LttL Hi SQυεΛκY Things Machine v1.0 ♫ §QυεΛΛΛΛκκ Cαη ħαρρεη α⊥ αηψ тıмε! ©'26 HST∞LAB ♥♪♥";
@@ -676,7 +679,12 @@ where
     draw_screen_border(display)
 }
 
-fn draw_machine_mode<D>(display: &mut D, mode: Option<SynthMode>) -> Result<(), D::Error>
+fn draw_machine_mode<D>(
+    display: &mut D,
+    mode: Option<SynthMode>,
+    surround_enabled: bool,
+    surround_depth: u8,
+) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
 {
@@ -691,10 +699,15 @@ where
     };
     EncoderDisplay::new(1, "Mode", Some(&format!("Mode {name}")), Point::new(7, 27))
         .draw(display)?;
-    for index in 2..=4 {
-        EncoderDisplay::new(index, "■x■", None, Point::new(7, 17 + index as i32 * 10))
-            .draw(display)?;
-    }
+    EncoderDisplay::new(
+        2,
+        "Depth",
+        Some(&format!("Depth {surround_depth}")),
+        Point::new(7, 37),
+    )
+    .draw(display)?;
+    let surround = if surround_enabled { "On" } else { "Off" };
+    Text::new(&format!("Key 1 Surround {surround}"), Point::new(7, 47), style).draw(display)?;
     draw_screen_border(display)
 }
 
@@ -840,6 +853,19 @@ where
     bounds.draw_styled(&PrimitiveStyle::with_stroke(BinaryColor::On, 1), display)?;
     let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
     Text::new(&octave_range(octave_shift), Point::new(34, 37), text_style)
+        .draw(display)
+        .map(|_| ())
+}
+
+fn draw_chord_mode_overlay<D>(display: &mut D, chord_mode: ChordMode) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let bounds = Rectangle::new(Point::new(16, 21), Size::new(96, 24));
+    bounds.draw_styled(&PrimitiveStyle::with_fill(BinaryColor::Off), display)?;
+    bounds.draw_styled(&PrimitiveStyle::with_stroke(BinaryColor::On, 1), display)?;
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    Text::new(chord_mode.name(), Point::new(26, 37), text_style)
         .draw(display)
         .map(|_| ())
 }
@@ -1020,6 +1046,7 @@ struct DisplayState {
     setting: Option<DisplaySetting>,
     volume: u8,
     keypad_octave_shift: i8,
+    chord_mode: ChordMode,
     cutoff: u8,
     voice_parameters: VoiceParameters,
     voice_tuning_page: bool,
@@ -1027,6 +1054,8 @@ struct DisplayState {
     filter_parameters: FilterParameters,
     routing_values: [Option<u16>; 4],
     machine_mode: Option<SynthMode>,
+    surround_enabled: bool,
+    surround_depth: u8,
     lfo_waveforms: [Option<u8>; 4],
     lfo_times: [Option<u16>; 4],
     lfo_waveform_samples: [Option<[i16; WAVEFORM_SAMPLE_COUNT]>; 2],
@@ -1068,6 +1097,7 @@ impl DisplayState {
             setting: None,
             volume: INITIAL_VOLUME,
             keypad_octave_shift: INITIAL_KEYPAD_OCTAVE_SHIFT,
+            chord_mode: ChordMode::None,
             cutoff: 64,
             voice_parameters: VoiceParameters::default(),
             voice_tuning_page: false,
@@ -1075,6 +1105,8 @@ impl DisplayState {
             filter_parameters: FilterParameters::default(),
             routing_values: [None; 4],
             machine_mode: None,
+            surround_enabled: true,
+            surround_depth: 7,
             lfo_waveforms: [None; 4],
             lfo_times: [None; 4],
             lfo_waveform_samples: [None; 2],
@@ -1397,7 +1429,12 @@ fn draw_screen<D>(
             let _ = draw_routing(display, &state.routing_values);
         }
         Some(DisplaySetting::MachineMode) => {
-            let _ = draw_machine_mode(display, state.machine_mode);
+            let _ = draw_machine_mode(
+                display,
+                state.machine_mode,
+                state.surround_enabled,
+                state.surround_depth,
+            );
         }
         Some(DisplaySetting::Delay) => {
             let _ = draw_delay(
@@ -1805,11 +1842,15 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
     let mut state = DisplayState::new();
     let mut waveform_bytes = [0u8; WAVEFORM_BYTE_COUNT];
     let mut octave_overlay_deadline = None;
+    let mut chord_mode_overlay_deadline = None;
     let mut patch_notice: Option<PatchNotice> = None;
     let mut patch_notice_deadline = None;
     loop {
         if octave_overlay_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             octave_overlay_deadline = None;
+        }
+        if chord_mode_overlay_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            chord_mode_overlay_deadline = None;
         }
         if patch_notice_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             patch_notice_deadline = None;
@@ -1834,10 +1875,13 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
         if octave_overlay_deadline.is_some() {
             let _ = draw_octave_overlay(&mut display, state.keypad_octave_shift);
         }
+        if chord_mode_overlay_deadline.is_some() {
+            let _ = draw_chord_mode_overlay(&mut display, state.chord_mode);
+        }
         let _ = display.flush().await;
         let mut events: [Option<Event>; 50] = core::array::from_fn(|_| None);
         let mut wait_deadline = welcome_visible.then_some(welcome_deadline);
-        for deadline in [octave_overlay_deadline, patch_notice_deadline]
+        for deadline in [octave_overlay_deadline, chord_mode_overlay_deadline, patch_notice_deadline]
             .into_iter()
             .flatten()
         {
@@ -1855,6 +1899,9 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                     }
                     if octave_overlay_deadline.is_some_and(|deadline| now >= deadline) {
                         octave_overlay_deadline = None;
+                    }
+                    if chord_mode_overlay_deadline.is_some_and(|deadline| now >= deadline) {
+                        chord_mode_overlay_deadline = None;
                     }
                     if patch_notice_deadline.is_some_and(|deadline| now >= deadline) {
                         patch_notice_deadline = None;
@@ -2012,15 +2059,24 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         esp_println::println!("unknown routing parameter index {}", event.id);
                     }
                 }
-                MACHINE_MODE_CHANGED_EVENT_IDENTIFIER => {
-                    match event.value {
-                        1 => state.machine_mode = Some(SynthMode::Mono),
-                        2 => state.machine_mode = Some(SynthMode::BiPoly),
-                        4 => state.machine_mode = Some(SynthMode::QuadPoly),
-                        8 => state.machine_mode = Some(SynthMode::OctoPoly),
-                        _ => esp_println::println!("unknown machine mode {}", event.value),
+                MACHINE_MODE_CHANGED_EVENT_IDENTIFIER => match event.value {
+                    1 => state.machine_mode = Some(SynthMode::Mono),
+                    2 => state.machine_mode = Some(SynthMode::BiPoly),
+                    4 => state.machine_mode = Some(SynthMode::QuadPoly),
+                    8 => state.machine_mode = Some(SynthMode::OctoPoly),
+                    _ => esp_println::println!("unknown machine mode {}", event.value),
+                },
+                SURROUND_CHANGED_EVENT_IDENTIFIER => match event.id {
+                    0 => state.surround_enabled = event.value != 0,
+                    1 if (1..=7).contains(&event.value) => {
+                        state.surround_depth = event.value as u8;
                     }
-                }
+                    _ => esp_println::println!(
+                        "invalid surround display event {}: {}",
+                        event.id,
+                        event.value
+                    ),
+                },
                 LFO_CHANGED_EVENT_IDENTIFIER => match event.id {
                     0 | 2 | 4 | 6 if event.value <= u8::MAX as u16 => {
                         let index = (event.id / 2) as usize;
@@ -2230,6 +2286,20 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                 KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER => {
                     state.keypad_octave_shift = event.value as u8 as i8;
                     octave_overlay_deadline = Some(Instant::now() + OCTAVE_OVERLAY_DURATION);
+                }
+                CHORD_CHANGED_EVENT_IDENTIFIER => {
+                    state.chord_mode = match event.id {
+                        0 => ChordMode::Major,
+                        1 => ChordMode::Minor,
+                        2 => ChordMode::Diminished,
+                        3 => ChordMode::Augmented,
+                        4 => ChordMode::Sus2,
+                        5 => ChordMode::Sus4,
+                        6 => ChordMode::Maj7,
+                        7 => ChordMode::Min7,
+                        _ => ChordMode::None,
+                    };
+                    chord_mode_overlay_deadline = Some(Instant::now() + CHORD_MODE_OVERLAY_DURATION);
                 }
                 // Envelope mode toggles the screen; IDs 0-3 update attack, decay, sustain, release.
                 ENVELOPE_CHANGED_EVENT_IDENTIFIER => {

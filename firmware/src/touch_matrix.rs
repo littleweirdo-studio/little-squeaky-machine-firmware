@@ -1,50 +1,76 @@
-/// Touch matrix modes for playing notes and chords.
-/// Provides two modes:
-/// - Mode 1: Single note per touch button (C, D, E, F, G, A, B, C)
-/// - Mode 2: Major 7 chord per touch button
+/// Touch matrix modes for selecting chord types when playing keyboard.
+/// When a touch button is pressed, it selects a chord mode.
+/// When a keyboard key is then pressed, it plays that chord.
+/// If no touch button is selected, keyboard plays single notes.
 ///
-/// Usage:
-/// - Each touch button (0-7) plays a specific note based on the diatonic scale
-/// - In SingleNote mode, pressing a button plays that single note
-/// - In Chord mode, pressing a button plays a major 7 chord built on that note
-/// - Switch modes via MIDI CC 110 (TOUCH_MODE_CONTROL)
-///
-/// Note layout:
-/// Button 0 → C,  Button 1 → D,  Button 2 → E,  Button 3 → F
-/// Button 4 → G,  Button 5 → A,  Button 6 → B,  Button 7 → C (octave up)
-///
-/// Major 7 chord intervals (semitones): root (0), major 3rd (4), perfect 5th (7), major 7th (11)
-
+/// Touch button mapping:
+/// Button 0 → Major (0, 4, 7)
+/// Button 1 → Minor (0, 3, 7)
+/// Button 2 → Diminished (0, 3, 6)
+/// Button 3 → Augmented (0, 4, 8)
+/// Button 4 → Suspended 2 (0, 2, 7)
+/// Button 5 → Suspended 4 (0, 5, 7)
+/// Button 6 → Major 7 (0, 4, 7, 11)
+/// Button 7 → Minor 7 (0, 3, 7, 10)
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TouchMode {
-    SingleNote = 0,
-    Chord = 1,
+pub enum ChordMode {
+    None = 255,
+    Major = 0,
+    Minor = 1,
+    Diminished = 2,
+    Augmented = 3,
+    Sus2 = 4,
+    Sus4 = 5,
+    Maj7 = 6,
+    Min7 = 7,
 }
 
-/// Maps touch button (0-7) to note within an octave.
-/// Returns the note offset from the root (0-11 semitones).
-pub fn touch_button_to_note(button: u8) -> u8 {
-    match button % 8 {
-        0 => 0,  // C
-        1 => 2,  // D
-        2 => 4,  // E
-        3 => 5,  // F
-        4 => 7,  // G
-        5 => 9,  // A
-        6 => 11, // B
-        7 => 12, // C (octave up)
-        _ => 0,
+impl ChordMode {
+    /// Convert touch button index to chord mode.
+    pub fn from_touch_button(button: u8) -> Self {
+        match button {
+            0 => ChordMode::Major,
+            1 => ChordMode::Minor,
+            2 => ChordMode::Diminished,
+            3 => ChordMode::Augmented,
+            4 => ChordMode::Sus2,
+            5 => ChordMode::Sus4,
+            6 => ChordMode::Maj7,
+            7 => ChordMode::Min7,
+            _ => ChordMode::None,
+        }
     }
-}
 
-/// Major 7 chord intervals (in semitones): root, major 3rd, perfect 5th, major 7th.
-const MAJ7_INTERVALS: &[u8] = &[0, 4, 7, 11];
+    /// Get the name of the chord mode.
+    pub fn name(self) -> &'static str {
+        match self {
+            ChordMode::None => "Single Note",
+            ChordMode::Major => "Major",
+            ChordMode::Minor => "Minor",
+            ChordMode::Diminished => "Diminished",
+            ChordMode::Augmented => "Augmented",
+            ChordMode::Sus2 => "Sus 2",
+            ChordMode::Sus4 => "Sus 4",
+            ChordMode::Maj7 => "Maj 7",
+            ChordMode::Min7 => "Min 7",
+        }
+    }
 
-/// Returns the note offsets for a major 7 chord built on the touch button's note.
-/// The base note is determined by `touch_button_to_note`.
-pub fn touch_button_to_maj7_chord(button: u8) -> &'static [u8] {
-    MAJ7_INTERVALS
+    /// Get the intervals for this chord mode (in semitones).
+    pub fn intervals(self) -> &'static [u8] {
+        match self {
+            ChordMode::None => &[0],
+            ChordMode::Major => &[0, 4, 7],
+            ChordMode::Minor => &[0, 3, 7],
+            ChordMode::Diminished => &[0, 3, 6],
+            ChordMode::Augmented => &[0, 4, 8],
+            ChordMode::Sus2 => &[0, 2, 7],
+            ChordMode::Sus4 => &[0, 5, 7],
+            ChordMode::Maj7 => &[0, 4, 7, 11],
+            ChordMode::Min7 => &[0, 3, 7, 10],
+        }
+    }
 }
 
 #[cfg(test)]
@@ -52,20 +78,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_single_notes() {
-        assert_eq!(touch_button_to_note(0), 0);  // C
-        assert_eq!(touch_button_to_note(1), 2);  // D
-        assert_eq!(touch_button_to_note(2), 4);  // E
-        assert_eq!(touch_button_to_note(3), 5);  // F
-        assert_eq!(touch_button_to_note(4), 7);  // G
-        assert_eq!(touch_button_to_note(5), 9);  // A
-        assert_eq!(touch_button_to_note(6), 11); // B
-        assert_eq!(touch_button_to_note(7), 12); // C (octave)
+    fn test_chord_mode_from_buttons() {
+        assert_eq!(ChordMode::from_touch_button(0), ChordMode::Major);
+        assert_eq!(ChordMode::from_touch_button(1), ChordMode::Minor);
+        assert_eq!(ChordMode::from_touch_button(7), ChordMode::Min7);
+        assert_eq!(ChordMode::from_touch_button(99), ChordMode::None);
     }
 
     #[test]
-    fn test_maj7_chord_intervals() {
-        let intervals = touch_button_to_maj7_chord(0);
-        assert_eq!(intervals, &[0, 4, 7, 11]);
+    fn test_chord_intervals() {
+        assert_eq!(ChordMode::Major.intervals(), &[0, 4, 7]);
+        assert_eq!(ChordMode::Min7.intervals(), &[0, 3, 7, 10]);
+        assert_eq!(ChordMode::None.intervals(), &[0]);
+    }
+
+    #[test]
+    fn test_chord_names() {
+        assert_eq!(ChordMode::Major.name(), "Major");
+        assert_eq!(ChordMode::None.name(), "Single Note");
     }
 }

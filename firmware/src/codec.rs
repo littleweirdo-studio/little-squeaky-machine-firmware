@@ -16,6 +16,8 @@ use crate::I2c1Bus;
 pub enum CodecEvent {
     ChangeVolume(u8),
     ConfigureFilter(CodecFilterConfiguration),
+    SetSurroundEnabled(bool),
+    SetSurroundDepth(u8),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,7 +122,12 @@ pub async fn codec_task(i2c_bus: &'static I2c1Bus) {
 
                 //sgtl500.enable_mixer().await;
                 // sgtl500.set_mix_channel_volume_level().await;
-                //   let _ = sgtl500.enable_surround().await;
+                if let Err(error) = sgtl500.set_surround_depth(7).await {
+                    println!("failed to set surround depth: {:?}", error);
+                }
+                if let Err(error) = sgtl500.set_surround_enabled(true).await {
+                    println!("failed to enable surround: {:?}", error);
+                }
 
                 // sgtl500.enable_bass_enhance().await;
                 println!(
@@ -146,6 +153,17 @@ pub async fn codec_task(i2c_bus: &'static I2c1Bus) {
             CodecEvent::ChangeVolume(value) => {
                 if let Err(error) = sgtl500.headphone_volume(value).await {
                     println!("failed to change headphone volume: {:?}", error);
+                }
+            }
+            CodecEvent::SetSurroundEnabled(enabled) => {
+                if let Err(error) = sgtl500.set_surround_enabled(enabled).await {
+                    println!("failed to change surround state: {:?}", error);
+                }
+            }
+            CodecEvent::SetSurroundDepth(depth) => {
+                let depth = depth.clamp(1, 7);
+                if let Err(error) = sgtl500.set_surround_depth(depth).await {
+                    println!("failed to change surround depth: {:?}", error);
                 }
             }
             CodecEvent::ConfigureFilter(configuration) => {

@@ -107,8 +107,8 @@ static PATCH_SAVE_DMA_RESUMED_CHANNEL: Channel<CriticalSectionRawMutex, bool, 1>
 // create stack for second core (running the Synth tasks, 220KB stack reserved)
 static mut APP_CORE_STACK: Stack<250_000> = Stack::new();
 
-pub static USB_MIDI_ENABLED: AtomicBool = AtomicBool::new(false);
-pub static UART_MIDI_ENABLED: AtomicBool = AtomicBool::new(false);
+pub static USB_MIDI_ENABLED: AtomicBool = AtomicBool::new(true);
+pub static UART_MIDI_ENABLED: AtomicBool = AtomicBool::new(true);
 static GROUP_ENVELOPE_ENABLED: AtomicBool = AtomicBool::new(false);
 
 

@@ -169,7 +169,7 @@ The display shows both waveforms and their cycle times.
 
 ## Machine mode
 
-Select **MACHINE** MODE in the main menu (M). Turn encoder 1 to select Mono, BiPoly, QuadPoly, or OctoPoly; encoders 2–4 are unused. These modes allow one, two, four, or eight simultaneous notes, respectively, using eight, four, two, and one oscillator per note. 
+Select **MACHINE** MODE in the main menu (M). Turn encoder 1 to select Mono, BiPoly, QuadPoly, or OctoPoly. Keypad 1 toggles SGTL5000 surround processing, and encoder 2 adjusts surround depth from 1 to 7. Encoders 3–4 are unused. These modes allow one, two, four, or eight simultaneous notes, respectively, using eight, four, two, and one oscillator per note.
 
 In FM mode (_not supported yet_), the maximum is four simultaneous notes (because two oscillators are required for the carrier and modulation source). 
 

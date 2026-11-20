@@ -35,6 +35,7 @@ pub const PATCH_SAVE_STARTED_EVENT_IDENTIFIER: u8 = 228;
 pub const ROUTING_CHANGED_EVENT_IDENTIFIER: u8 = 227;
 pub const LFO_CHANGED_EVENT_IDENTIFIER: u8 = 226;
 pub const MACHINE_MODE_CHANGED_EVENT_IDENTIFIER: u8 = 225;
+pub const SURROUND_CHANGED_EVENT_IDENTIFIER: u8 = 222;
 pub const VOICE_PAGE_CHANGED_EVENT_IDENTIFIER: u8 = 224;
 pub const VOICE_TUNING_CHANGED_EVENT_IDENTIFIER: u8 = 223;
 pub const PATCH_SAVE_EVENT_IDENTIFIER: u8 = 229;
@@ -162,6 +163,21 @@ pub const LFO4_WAVEFORM_CONTROL: u8 = 77;
 pub const LFO4_TIME_CONTROL: u8 = 78;
 pub const MACHINE_MODE_CONTROL: u8 = 60;
 pub const MACHINE_MODE_STATUS_CONTROL: u8 = 61;
+const MACHINE_MODE_SURROUND_KEY_ID: u8 = FM_KEY_ID;
+const MACHINE_MODE_SURROUND_ENCODER_ID: u8 = 1;
+const SURROUND_ENABLED_EVENT_ID: u8 = 0;
+const SURROUND_DEPTH_EVENT_ID: u8 = 1;
+const MIN_SURROUND_DEPTH: u8 = 1;
+const MAX_SURROUND_DEPTH: u8 = 7;
+
+fn step_surround_depth(depth: u8, clockwise: bool) -> u8 {
+    let depth = depth.clamp(MIN_SURROUND_DEPTH, MAX_SURROUND_DEPTH);
+    if clockwise {
+        depth.saturating_add(1).min(MAX_SURROUND_DEPTH)
+    } else {
+        depth.saturating_sub(1).max(MIN_SURROUND_DEPTH)
+    }
+}
 pub const ROUTING_FILTER_CONTROL: u8 = 80;
 pub const ROUTING_FREQ_CONTROL: u8 = 81;
 pub const ROUTING_AMOUNT_CONTROL: u8 = 82;
@@ -263,6 +279,21 @@ mod lfo_menu_tests {
         );
         assert_eq!(lfo_menu_control(2, 0), None);
         assert_eq!(lfo_menu_control(1, 4), None);
+    }
+}
+
+#[cfg(test)]
+mod surround_control_tests {
+    use super::*;
+
+    #[test]
+    fn surround_depth_stays_between_one_and_seven() {
+        assert_eq!(step_surround_depth(1, false), 1);
+        assert_eq!(step_surround_depth(1, true), 2);
+        assert_eq!(step_surround_depth(7, true), 7);
+        assert_eq!(step_surround_depth(7, false), 6);
+        assert_eq!(step_surround_depth(0, true), 2);
+        assert_eq!(step_surround_depth(8, false), 6);
     }
 }
 
@@ -663,6 +694,8 @@ pub async fn mapping_task() {
     let mut filter_menu_active = false;
     let mut routing_menu_active = false;
     let mut machine_mode_menu_active = false;
+    let mut surround_enabled = true;
+    let mut surround_depth = MAX_SURROUND_DEPTH;
     let mut lfo_menu_pair: Option<u8> = None;
     let mut mix_menu_active = false;
     let mut led_show_menu_active = false;
@@ -682,8 +715,8 @@ pub async fn mapping_task() {
     let mut pattern = 0;
     let mut selected_chord: Option<usize> = None;
     let mut active_notes: [Option<ActiveNotes>; 25] = [None; 25];
-    let mut touch_mode = touch_matrix::TouchMode::SingleNote;
-    let mut active_touch_notes: [Option<u8>; 8] = [None; 8];
+    let mut selected_chord_mode = touch_matrix::ChordMode::None;
+
 
     loop {
         let event: Event = match select(
@@ -1161,92 +1194,33 @@ pub async fn mapping_task() {
                     }
                 }
             }
-            // Touch press: plays note(s) depending on the touch mode.
+            // Touch press: select a chord mode (0-7) or deselect (press again).
             TOUCH_BUTTON_EVENT_DOWN
                 if (event.id as usize) < 8 => {
-                    let base_note = touch_matrix::touch_button_to_note(event.id);
-                    match touch_mode {
-                        touch_matrix::TouchMode::SingleNote => {
-                            let note = ((base + base_note as i16 + keypad_octave_shift as i16 * 12) as u8).min(127);
-                            active_touch_notes[event.id as usize] = Some(note);
-                            let message = midi_msg::MidiMsg::ChannelVoice {
-                                channel: if synth_active {
-                                    Channel::Ch1
-                                } else {
-                                    Channel::Ch2
-                                },
-                                msg: midi_msg::ChannelVoiceMsg::NoteOn {
-                                    note,
-                                    velocity: VEL,
-                                },
-                            };
-                            crate::midi_output::send_local_note(&message);
-                            sender.publish(message).await;
+                    let new_mode = touch_matrix::ChordMode::from_touch_button(event.id);
+                    if selected_chord_mode == new_mode {
+                        selected_chord_mode = touch_matrix::ChordMode::None;
+                        if DEBUG {
+                            esp_println::println!("Chord mode deselected");
                         }
-                        touch_matrix::TouchMode::Chord => {
-                            let chord_intervals = touch_matrix::touch_button_to_maj7_chord(event.id);
-                            for &interval in chord_intervals {
-                                let note = ((base + base_note as i16 + interval as i16 + keypad_octave_shift as i16 * 12) as u8).min(127);
-                                let message = midi_msg::MidiMsg::ChannelVoice {
-                                    channel: if synth_active {
-                                        Channel::Ch1
-                                    } else {
-                                        Channel::Ch2
-                                    },
-                                    msg: midi_msg::ChannelVoiceMsg::NoteOn {
-                                        note,
-                                        velocity: VEL,
-                                    },
-                                };
-                                crate::midi_output::send_local_note(&message);
-                                sender.publish(message).await;
-                            }
+                    } else {
+                        selected_chord_mode = new_mode;
+                        if DEBUG {
+                            esp_println::println!("Chord mode: {}", new_mode.name());
                         }
                     }
+                    NAVIGATION_SIGNAL
+                        .send(Event {
+                            event_identifier: CHORD_CHANGED_EVENT_IDENTIFIER,
+                            id: selected_chord_mode as u8,
+                            value: 0,
+                        })
+                        .await;
                 }
-            // Touch release: stops playing the notes from that button.
+            // Touch release: ignored, mode selection is handled on press.
             TOUCH_BUTTON_EVENT_UP
                 if (event.id as usize) < 8 => {
-                    let base_note = touch_matrix::touch_button_to_note(event.id);
-                    match touch_mode {
-                        touch_matrix::TouchMode::SingleNote => {
-                            if let Some(note) = active_touch_notes[event.id as usize] {
-                                active_touch_notes[event.id as usize] = None;
-                                let message = midi_msg::MidiMsg::ChannelVoice {
-                                    channel: if synth_active {
-                                        Channel::Ch1
-                                    } else {
-                                        Channel::Ch2
-                                    },
-                                    msg: midi_msg::ChannelVoiceMsg::NoteOff {
-                                        note,
-                                        velocity: VEL,
-                                    },
-                                };
-                                crate::midi_output::send_local_note(&message);
-                                sender.publish(message).await;
-                            }
-                        }
-                        touch_matrix::TouchMode::Chord => {
-                            let chord_intervals = touch_matrix::touch_button_to_maj7_chord(event.id);
-                            for &interval in chord_intervals {
-                                let note = ((base + base_note as i16 + interval as i16 + keypad_octave_shift as i16 * 12) as u8).min(127);
-                                let message = midi_msg::MidiMsg::ChannelVoice {
-                                    channel: if synth_active {
-                                        Channel::Ch1
-                                    } else {
-                                        Channel::Ch2
-                                    },
-                                    msg: midi_msg::ChannelVoiceMsg::NoteOff {
-                                        note,
-                                        velocity: VEL,
-                                    },
-                                };
-                                crate::midi_output::send_local_note(&message);
-                                sender.publish(message).await;
-                            }
-                        }
-                    }
+                    // Mode remains active until another button is pressed or released
                 }
             /*
                         EventType::PotMeterChange => {
@@ -1505,18 +1479,38 @@ pub async fn mapping_task() {
                         _ => {}
                     }
                 } else if machine_mode_menu_active {
-                    if event.id == 0 {
-                        sender
-                            .publish(midi_msg::MidiMsg::ChannelVoice {
-                                channel: Channel::Ch1,
-                                msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                                    control: midi_msg::ControlChange::CC {
-                                        control: MACHINE_MODE_CONTROL,
-                                        value: (event.value == encoder::ENCODER_CLOCKWISE) as u8,
+                    match event.id {
+                        0 => {
+                            sender
+                                .publish(midi_msg::MidiMsg::ChannelVoice {
+                                    channel: Channel::Ch1,
+                                    msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                        control: midi_msg::ControlChange::CC {
+                                            control: MACHINE_MODE_CONTROL,
+                                            value: (event.value == encoder::ENCODER_CLOCKWISE)
+                                                as u8,
+                                        },
                                     },
-                                },
-                            })
-                            .await;
+                                })
+                                .await;
+                        }
+                        MACHINE_MODE_SURROUND_ENCODER_ID => {
+                            surround_depth = step_surround_depth(
+                                surround_depth,
+                                event.value == encoder::ENCODER_CLOCKWISE,
+                            );
+                            CODEC_SIGNAL
+                                .send(CodecEvent::SetSurroundDepth(surround_depth))
+                                .await;
+                            NAVIGATION_SIGNAL
+                                .send(Event {
+                                    event_identifier: SURROUND_CHANGED_EVENT_IDENTIFIER,
+                                    id: SURROUND_DEPTH_EVENT_ID,
+                                    value: u16::from(surround_depth),
+                                })
+                                .await;
+                        }
+                        _ => {}
                     }
                 } else if let Some(pair) = lfo_menu_pair {
                     let Some(control) = lfo_menu_control(pair, event.id) else {
@@ -1802,6 +1796,21 @@ pub async fn mapping_task() {
             }
             // Key press: handles octave shifts, mode/effect toggles, and note-on or sequencer actions.
             keyboard_input::KEYPAD_EVENT_DOWN => {
+                if machine_mode_menu_active && event.id == MACHINE_MODE_SURROUND_KEY_ID {
+                    surround_enabled = !surround_enabled;
+                    CODEC_SIGNAL
+                        .send(CodecEvent::SetSurroundEnabled(surround_enabled))
+                        .await;
+                    NAVIGATION_SIGNAL
+                        .send(Event {
+                            event_identifier: SURROUND_CHANGED_EVENT_IDENTIFIER,
+                            id: SURROUND_ENABLED_EVENT_ID,
+                            value: u16::from(surround_enabled),
+                        })
+                        .await;
+                    suppress_key_release = Some(event.id);
+                    continue;
+                }
                 if voice_page.handle_key_down(event.id, voice_parameters_active, gui_menu_open) {
                     suppress_voice_page_release = true;
                     NAVIGATION_SIGNAL
@@ -2443,9 +2452,7 @@ pub async fn mapping_task() {
 
                 if remap != 99 {
                     if !seq_active {
-                        let intervals = selected_chord
-                            .map(|chord| CHORD_INTERVALS[chord])
-                            .unwrap_or(&[0]);
+                        let intervals = selected_chord_mode.intervals();
                         let mut notes = ActiveNotes::default();
                         for (index, interval) in intervals.iter().enumerate() {
                             let note = ((base as i16 + remap as i16 + *interval as i16)
