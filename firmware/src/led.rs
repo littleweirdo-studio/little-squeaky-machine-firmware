@@ -1,3 +1,4 @@
+use crate::REVISION_4;
 use embassy_futures::select::{Either, select};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
@@ -19,8 +20,20 @@ pub static LED_MESSAGE_CHANNEL: Channel<CriticalSectionRawMutex, LedMessage, 10>
 pub static LED_BRIGHTNESS_CHANNEL: Channel<CriticalSectionRawMutex, u8, 1> = Channel::new();
 pub static LED_POWER_CHANNEL: Channel<CriticalSectionRawMutex, bool, 1> = Channel::new();
 
+// Revision 4 boards lack the first two leds (LED_ID_GENERAL_0/1); logical ids stay
+// the same and are shifted down by this amount when addressing the chain.
+const LED_ID_OFFSET: usize = if REVISION_4 { 2 } else { 0 };
 // total leds in the led chains
-pub const AMOUNT_OF_LEDS: usize = 35;
+pub const AMOUNT_OF_LEDS: usize = 35 - LED_ID_OFFSET;
+
+fn set_led(data: &mut [RGB8; AMOUNT_OF_LEDS], logical_id: usize, color: RGB8) {
+    if let Some(slot) = logical_id
+        .checked_sub(LED_ID_OFFSET)
+        .and_then(|index| data.get_mut(index))
+    {
+        *slot = color;
+    }
+}
 // initial brightness of the leds
 pub const INITIAL_BRIGHTNESS: u8 = 10;
 // the two leds left of encoders
@@ -49,13 +62,13 @@ pub async fn led_task() {
     let mut rmt_buffer = smart_led_buffer!(AMOUNT_OF_LEDS);
     let mut led = SmartLedsAdapter::new(rmt.channel0, led_pin, &mut rmt_buffer);
     let mut data: [RGB8; AMOUNT_OF_LEDS] = [colors::BLACK; AMOUNT_OF_LEDS];
-    data[LED_ID_GENERAL_0] = colors::GREEN;
-    data[LED_ID_GENERAL_1] = colors::YELLOW;
+    set_led(&mut data, LED_ID_GENERAL_0, colors::GREEN);
+    set_led(&mut data, LED_ID_GENERAL_1, colors::YELLOW);
 
-    data[LED_ID_ENCODER_0] = colors::PINK;
-    data[LED_ID_ENCODER_1] = colors::PINK;
-    data[LED_ID_ENCODER_2] = colors::PINK;
-    data[LED_ID_ENCODER_3] = colors::PINK;
+    set_led(&mut data, LED_ID_ENCODER_0, colors::PINK);
+    set_led(&mut data, LED_ID_ENCODER_1, colors::PINK);
+    set_led(&mut data, LED_ID_ENCODER_2, colors::PINK);
+    set_led(&mut data, LED_ID_ENCODER_3, colors::PINK);
 
     let mut brightness_level = INITIAL_BRIGHTNESS;
     let mut leds_enabled = true;
@@ -76,7 +89,7 @@ pub async fn led_task() {
         )
         .await
         {
-            Either::First(message) => data[message.id as usize] = message.color,
+            Either::First(message) => set_led(&mut data, message.id as usize, message.color),
             Either::Second(Either::First(new_brightness)) => brightness_level = new_brightness,
             Either::Second(Either::Second(enabled)) => leds_enabled = enabled,
         }

@@ -111,6 +111,8 @@ pub static UART_MIDI_ENABLED: AtomicBool = AtomicBool::new(false);
 static GROUP_ENVELOPE_ENABLED: AtomicBool = AtomicBool::new(false);
 
 
+// Board revision switch: false = revision 3, true = revision 4 (keyboard matrix and leds).
+pub const REVISION_4: bool = true;
 const TILT_ENABLED: bool = false;
 const TOUCH_ENABLED: bool = false;
 const MIX_INPUT: bool = false;

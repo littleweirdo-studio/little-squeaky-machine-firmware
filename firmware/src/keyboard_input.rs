@@ -1,3 +1,4 @@
+use crate::REVISION_4;
 use alloc::vec;
 use embassy_time::{Duration, Timer};
 use esp_backtrace as _;
@@ -44,8 +45,6 @@ pub const KEYPAD_EVENT_UP: u8 = 41;
 pub const GPIO0_MENU_BUTTON_PRESSED: u8 = 39;
 const DEBUG: bool = false;
 const GPIO0_DEBOUNCE_SAMPLES: u8 = 5;
-const REVISION_4: bool = true;
-
 /// Maps driven/sensed line indices to a key id. Revision 4 keeps the
 /// revision 3 ids by swapping the driven and sensed axes.
 fn key_id(driven: usize, sensed: usize) -> u8 {
@@ -138,7 +137,7 @@ pub async fn keyboard_input_task() {
                             if DEBUG {
                                 esp_println::println!(
                                     "key down ({})",
-                                    col_counter * 5 + row_counter
+                                    key_id(col_counter, row_counter)
                                 )
                             };
                             let event = Event {
@@ -160,7 +159,7 @@ pub async fn keyboard_input_task() {
                             if DEBUG {
                                 esp_println::println!(
                                     "key up   ({})",
-                                    col_counter * 5 + row_counter
+                                    key_id(col_counter, row_counter)
                                 );
                                 esp_println::println!("--");
                             }
