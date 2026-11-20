@@ -883,7 +883,11 @@ pub fn synth_loop() {
                                     if control == FILTER_CUTOFF_CONTROL =>
                                 {
                                     let previous = synth.control().filter_settings().1;
-                                    synth.control().adjust_filter_cutoff(value != 0);
+                                    crate::filter_control::adjust_cutoff(
+                                        &mut synth,
+                                        value != 0,
+                                        event.local,
+                                    );
                                     notify_filter_setting(
                                         &mut synth,
                                         1,

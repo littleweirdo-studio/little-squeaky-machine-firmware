@@ -9,6 +9,7 @@ use crate::led::led_task;
 mod codec;
 use crate::codec::codec_task;
 
+mod filter_control;
 mod synth;
 use synth::synth_loop;
 

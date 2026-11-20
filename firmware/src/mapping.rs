@@ -1171,6 +1171,7 @@ pub async fn mapping_task() {
                                     value,
                                 })
                                 .await;
+                        }
                     }
                     if filter_menu_active {
                         NAVIGATION_SIGNAL
@@ -1192,7 +1193,6 @@ pub async fn mapping_task() {
                             })
                             .await;
                     }
-                }
             }
             // Touch press: select a chord mode (0-7) or deselect (press again).
             TOUCH_BUTTON_EVENT_DOWN

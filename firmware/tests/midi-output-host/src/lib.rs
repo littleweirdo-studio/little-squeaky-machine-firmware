@@ -1,5 +1,7 @@
 #![cfg(test)]
 
+extern crate alloc;
+
 use core::sync::atomic::AtomicBool;
 
 static USB_MIDI_ENABLED: AtomicBool = AtomicBool::new(false);
@@ -10,6 +12,9 @@ mod midi_output;
 
 #[path = "../../../src/midi_input.rs"]
 mod midi_input;
+
+#[path = "../../../src/filter_control.rs"]
+mod filter_control;
 
 #[path = "../../../src/voice_selection.rs"]
 mod voice_selection;
