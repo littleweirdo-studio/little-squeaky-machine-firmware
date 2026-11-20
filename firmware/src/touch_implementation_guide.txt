@@ -1,0 +1,74 @@
+# Touch Input Implementation Guide
+
+## Overview
+Touch input is now fully enabled on the Little Squeaky Machine. The touch matrix supports two playing modes:
+
+**Mode 1: Single Note (default)**
+- Each touch button plays a single note
+- Buttons map to: C, D, E, F, G, A, B, C (octave up)
+
+**Mode 2: Chord**
+- Each touch button plays a major 7 chord built on that note
+- Chord intervals: Root (0), Major 3rd (4), Perfect 5th (7), Major 7th (11)
+
+## Configuration
+
+### Enable/Disable Touch Input
+In main.rs:
+```rust
+const TOUCH_ENABLED: bool = true;  // Set to false to disable
+```
+
+### Touch Mode Module
+Located in: `touch_matrix.rs`
+
+Provides:
+- `TouchMode` enum: `SingleNote` or `Chord`
+- `touch_button_to_note(button)`: Maps button 0-7 to semitone offset
+- `touch_button_to_maj7_chord(button)`: Returns major 7 chord intervals
+
+### Integration Points
+
+**touch_input.rs**
+- Reads CY8CMBR3108 capacitive touch IC
+- Sends TOUCH_BUTTON_EVENT_DOWN/UP events to MAPPING_SIGNAL
+
+**mapping.rs**
+- Handles touch button press/release events
+- Respects the current `touch_mode` state
+- Sends MIDI Note On/Off messages
+- Supports both single voice and chord playing
+
+**LED Feedback**
+- Touch buttons don't have dedicated LEDs
+- Consider using MIDI CC 110 (TOUCH_MODE_CONTROL) to toggle modes
+- Or add a touch-mode indicator on the OLED display
+
+## Usage
+
+1. Press a touch button to play a note or chord
+2. Release to stop playing
+3. The octave follows the keypad octave shift setting
+4. Velocity is constant (VEL = 100)
+5. Notes are sent to both synth and MIDI output
+
+## Testing
+
+The touch_matrix module includes tests:
+```bash
+cargo test touch_matrix
+```
+
+Build and deploy:
+```bash
+cargo build --release
+./build_upload_data.sh  # Upload firmware
+```
+
+## Future Enhancements
+
+- Add mode switching via encoder or keypad
+- Add LED feedback for active touch buttons
+- Display current mode on OLED
+- Add different chord types (minor, diminished, aug, sus2, sus4, maj7, min7)
+- Add velocity sensitivity based on touch pressure (if IC supports)

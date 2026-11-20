@@ -12,6 +12,7 @@ use midi_msg::Channel;
 use smart_leds::{RGB8, colors};
 
 use crate::{
+    touch_matrix,
     MIDI_MESSAGE_CHANNEL, PATCH_SAVE_DMA_PAUSE_CHANNEL, PATCH_SAVE_DMA_PAUSED_CHANNEL,
     PATCH_SAVE_DMA_RESUME_CHANNEL, PATCH_SAVE_DMA_RESUMED_CHANNEL, PATCH_SAVE_REQUEST_CHANNEL,
     PATCH_SAVE_RESULT_CHANNEL,
@@ -538,6 +539,9 @@ pub const FILTER_ENABLE_KEY_ID: u8 = FM_KEY_ID;
 pub const FILTER_SLOPE_KEY_ID: u8 = 15;
 
 // led assignment
+pub const TOUCH_MODE_CONTROL: u8 = 110;
+
+// led assignment
 pub const PATCH_KEY_LED_ID: u8 = 2;
 pub const OVERDRIVE_KEY_LED_ID: u8 = 5;
 pub const DELAY_KEY_ID: u8 = 12;
@@ -678,6 +682,8 @@ pub async fn mapping_task() {
     let mut pattern = 0;
     let mut selected_chord: Option<usize> = None;
     let mut active_notes: [Option<ActiveNotes>; 25] = [None; 25];
+    let mut touch_mode = touch_matrix::TouchMode::SingleNote;
+    let mut active_touch_notes: [Option<u8>; 8] = [None; 8];
 
     loop {
         let event: Event = match select(
@@ -1155,29 +1161,92 @@ pub async fn mapping_task() {
                     }
                 }
             }
-            // Touch press: selects a chord shape and notifies the OLED.
+            // Touch press: plays note(s) depending on the touch mode.
             TOUCH_BUTTON_EVENT_DOWN
-                if (event.id as usize) < CHORD_INTERVALS.len() => {
-                    selected_chord = Some(event.id as usize);
-                    NAVIGATION_SIGNAL
-                        .send(Event {
-                            event_identifier: CHORD_CHANGED_EVENT_IDENTIFIER,
-                            id: event.id,
-                            value: 0,
-                        })
-                        .await;
+                if (event.id as usize) < 8 => {
+                    let base_note = touch_matrix::touch_button_to_note(event.id);
+                    match touch_mode {
+                        touch_matrix::TouchMode::SingleNote => {
+                            let note = ((base + base_note as i16 + keypad_octave_shift as i16 * 12) as u8).min(127);
+                            active_touch_notes[event.id as usize] = Some(note);
+                            let message = midi_msg::MidiMsg::ChannelVoice {
+                                channel: if synth_active {
+                                    Channel::Ch1
+                                } else {
+                                    Channel::Ch2
+                                },
+                                msg: midi_msg::ChannelVoiceMsg::NoteOn {
+                                    note,
+                                    velocity: VEL,
+                                },
+                            };
+                            crate::midi_output::send_local_note(&message);
+                            sender.publish(message).await;
+                        }
+                        touch_matrix::TouchMode::Chord => {
+                            let chord_intervals = touch_matrix::touch_button_to_maj7_chord(event.id);
+                            for &interval in chord_intervals {
+                                let note = ((base + base_note as i16 + interval as i16 + keypad_octave_shift as i16 * 12) as u8).min(127);
+                                let message = midi_msg::MidiMsg::ChannelVoice {
+                                    channel: if synth_active {
+                                        Channel::Ch1
+                                    } else {
+                                        Channel::Ch2
+                                    },
+                                    msg: midi_msg::ChannelVoiceMsg::NoteOn {
+                                        note,
+                                        velocity: VEL,
+                                    },
+                                };
+                                crate::midi_output::send_local_note(&message);
+                                sender.publish(message).await;
+                            }
+                        }
+                    }
                 }
-            // Touch release: clears the selected chord and resets the OLED chord display.
+            // Touch release: stops playing the notes from that button.
             TOUCH_BUTTON_EVENT_UP
-                if selected_chord == Some(event.id as usize) => {
-                    selected_chord = None;
-                    NAVIGATION_SIGNAL
-                        .send(Event {
-                            event_identifier: CHORD_CHANGED_EVENT_IDENTIFIER,
-                            id: CHORD_NAMES.len() as u8,
-                            value: 0,
-                        })
-                        .await;
+                if (event.id as usize) < 8 => {
+                    let base_note = touch_matrix::touch_button_to_note(event.id);
+                    match touch_mode {
+                        touch_matrix::TouchMode::SingleNote => {
+                            if let Some(note) = active_touch_notes[event.id as usize] {
+                                active_touch_notes[event.id as usize] = None;
+                                let message = midi_msg::MidiMsg::ChannelVoice {
+                                    channel: if synth_active {
+                                        Channel::Ch1
+                                    } else {
+                                        Channel::Ch2
+                                    },
+                                    msg: midi_msg::ChannelVoiceMsg::NoteOff {
+                                        note,
+                                        velocity: VEL,
+                                    },
+                                };
+                                crate::midi_output::send_local_note(&message);
+                                sender.publish(message).await;
+                            }
+                        }
+                        touch_matrix::TouchMode::Chord => {
+                            let chord_intervals = touch_matrix::touch_button_to_maj7_chord(event.id);
+                            for &interval in chord_intervals {
+                                let note = ((base + base_note as i16 + interval as i16 + keypad_octave_shift as i16 * 12) as u8).min(127);
+                                let message = midi_msg::MidiMsg::ChannelVoice {
+                                    channel: if synth_active {
+                                        Channel::Ch1
+                                    } else {
+                                        Channel::Ch2
+                                    },
+                                    msg: midi_msg::ChannelVoiceMsg::NoteOff {
+                                        note,
+                                        velocity: VEL,
+                                    },
+                                };
+                                crate::midi_output::send_local_note(&message);
+                                sender.publish(message).await;
+                            }
+                        }
+                    }
                 }
             /*
                         EventType::PotMeterChange => {
@@ -2379,7 +2448,7 @@ pub async fn mapping_task() {
                             .unwrap_or(&[0]);
                         let mut notes = ActiveNotes::default();
                         for (index, interval) in intervals.iter().enumerate() {
-                            let note = ((base + remap + *interval) as i16
+                            let note = ((base as i16 + remap as i16 + *interval as i16)
                                 + keypad_octave_shift as i16 * 12)
                                 as u8;
                             notes.notes[index] = note;
@@ -2709,7 +2778,7 @@ pub async fn mapping_task() {
                     let notes = active_notes[event.id as usize].take().unwrap_or_else(|| {
                         let mut notes = ActiveNotes::default();
                         notes.notes[0] =
-                            ((base + remap) as i16 + keypad_octave_shift as i16 * 12) as u8;
+                            ((base as i16 + remap as i16) + keypad_octave_shift as i16 * 12) as u8;
                         notes.len = 1;
                         notes
                     });

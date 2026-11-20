@@ -31,6 +31,7 @@ mod encoder;
 use crate::encoder::encoder_task;
 
 mod keyboard_input;
+mod touch_matrix;
 use crate::keyboard_input::keyboard_input_task;
 
 mod sequence;
@@ -114,7 +115,7 @@ static GROUP_ENVELOPE_ENABLED: AtomicBool = AtomicBool::new(false);
 // Board revision switch: false = revision 3, true = revision 4 (keyboard matrix and leds).
 pub const REVISION_4: bool = true;
 const TILT_ENABLED: bool = false;
-const TOUCH_ENABLED: bool = false;
+const TOUCH_ENABLED: bool = true;
 const MIX_INPUT: bool = false;
 
 type I2c1Bus = Mutex<NoopRawMutex, esp_hal::i2c::master::I2c<'static, Async>>;
