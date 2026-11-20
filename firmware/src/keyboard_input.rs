@@ -44,6 +44,17 @@ pub const KEYPAD_EVENT_UP: u8 = 41;
 pub const GPIO0_MENU_BUTTON_PRESSED: u8 = 39;
 const DEBUG: bool = false;
 const GPIO0_DEBOUNCE_SAMPLES: u8 = 5;
+const REVISION_4: bool = true;
+
+/// Maps driven/sensed line indices to a key id. Revision 4 keeps the
+/// revision 3 ids by swapping the driven and sensed axes.
+fn key_id(driven: usize, sensed: usize) -> u8 {
+    if REVISION_4 {
+        (sensed * 5 + driven) as u8
+    } else {
+        (driven * 5 + sensed) as u8
+    }
+}
 
 #[embassy_executor::task]
 pub async fn keyboard_input_task() {
@@ -57,21 +68,38 @@ pub async fn keyboard_input_task() {
         let gpio0_button_config = InputConfig::default().with_pull(Pull::Up);
         let output_pin_config = OutputConfig::default();
 
-        cols = [
-            Output::new(peripherals.GPIO14, Level::Low, output_pin_config),
-            Output::new(peripherals.GPIO13, Level::Low, output_pin_config),
-            Output::new(peripherals.GPIO12, Level::Low, output_pin_config),
-            Output::new(peripherals.GPIO11, Level::Low, output_pin_config),
-            Output::new(peripherals.GPIO10, Level::Low, output_pin_config),
-        ];
-
-        rows = [
-            Input::new(peripherals.GPIO4, input_pin_config),
-            Input::new(peripherals.GPIO5, input_pin_config),
-            Input::new(peripherals.GPIO6, input_pin_config),
-            Input::new(peripherals.GPIO7, input_pin_config),
-            Input::new(peripherals.GPIO15, input_pin_config),
-        ];
+        if REVISION_4 {
+            // Revision 4 swaps the matrix: the old rows are driven, the old cols are sensed.
+            cols = [
+                Output::new(peripherals.GPIO4, Level::Low, output_pin_config),
+                Output::new(peripherals.GPIO5, Level::Low, output_pin_config),
+                Output::new(peripherals.GPIO6, Level::Low, output_pin_config),
+                Output::new(peripherals.GPIO7, Level::Low, output_pin_config),
+                Output::new(peripherals.GPIO15, Level::Low, output_pin_config),
+            ];
+            rows = [
+                Input::new(peripherals.GPIO14, input_pin_config),
+                Input::new(peripherals.GPIO13, input_pin_config),
+                Input::new(peripherals.GPIO12, input_pin_config),
+                Input::new(peripherals.GPIO11, input_pin_config),
+                Input::new(peripherals.GPIO10, input_pin_config),
+            ];
+        } else {
+            cols = [
+                Output::new(peripherals.GPIO14, Level::Low, output_pin_config),
+                Output::new(peripherals.GPIO13, Level::Low, output_pin_config),
+                Output::new(peripherals.GPIO12, Level::Low, output_pin_config),
+                Output::new(peripherals.GPIO11, Level::Low, output_pin_config),
+                Output::new(peripherals.GPIO10, Level::Low, output_pin_config),
+            ];
+            rows = [
+                Input::new(peripherals.GPIO4, input_pin_config),
+                Input::new(peripherals.GPIO5, input_pin_config),
+                Input::new(peripherals.GPIO6, input_pin_config),
+                Input::new(peripherals.GPIO7, input_pin_config),
+                Input::new(peripherals.GPIO15, input_pin_config),
+            ];
+        }
         gpio0_button = Input::new(peripherals.GPIO0, gpio0_button_config);
     }
 
@@ -115,7 +143,7 @@ pub async fn keyboard_input_task() {
                             };
                             let event = Event {
                                 event_identifier: KEYPAD_EVENT_DOWN,
-                                id: (col_counter * 5 + row_counter) as u8,
+                                id: key_id(col_counter, row_counter),
                                 value: 0,
                             };
                             let _ = MAPPING_SIGNAL
@@ -139,7 +167,7 @@ pub async fn keyboard_input_task() {
                             status.key_down_trigger = false;
                             let event = Event {
                                 event_identifier: KEYPAD_EVENT_UP,
-                                id: (col_counter * 5 + row_counter) as u8,
+                                id: key_id(col_counter, row_counter),
                                 value: 0,
                             };
                             let _ = MAPPING_SIGNAL

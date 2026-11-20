@@ -282,7 +282,16 @@ fn set_synth_filter_enabled(synth: &mut Synth, enabled: bool) {
 }
 
 fn notify_codec_filter_state(synth: &mut Synth, enabled: bool) {
-    let (_, cutoff, resonance, kind) = synth.control().filter_settings();
+    let (_, cutoff, _, _) = synth.control().filter_settings();
+    notify_codec_filter(synth, enabled, cutoff);
+}
+
+fn notify_codec_filter_state_with_cutoff(synth: &mut Synth, cutoff: u16) {
+    notify_codec_filter(synth, true, cutoff);
+}
+
+fn notify_codec_filter(synth: &mut Synth, enabled: bool, cutoff: u16) {
+    let (_, _, resonance, kind) = synth.control().filter_settings();
     let filter_type = match kind {
         0 => CodecFilterType::LowPass,
         1 => CodecFilterType::HighPass,
@@ -434,6 +443,7 @@ pub fn synth_loop() {
     let initial_patch = synth.control().get_current_patch();
     let mut filter_enabled = initial_patch.filter_config.enabled;
     let mut external_filter = false;
+    let mut last_lfo_codec_cutoff: Option<u16> = None;
     let mut mix_pan = initial_patch.mixer_config.balance;
     let mut lfo_balance_active = balance_lfo_active(initial_patch.routering_config.lfo_to_balance);
     let mut patch_save_index_high = 0u8;
@@ -938,6 +948,7 @@ pub fn synth_loop() {
                                     if control == FILTER_SOURCE_CONTROL =>
                                 {
                                     external_filter = value != 0;
+                                    synth.control().set_external_filter(external_filter);
                                     set_synth_filter_enabled(
                                         &mut synth,
                                         filter_enabled && !external_filter,
@@ -1426,6 +1437,17 @@ pub fn synth_loop() {
                 // Encode to buffer
                 buffer[base..base + 2].copy_from_slice(&out_l.to_le_bytes());
                 buffer[base + 2..base + 4].copy_from_slice(&out_r.to_le_bytes());
+            }
+
+            if external_filter && filter_enabled {
+                if let Some(cutoff) = synth.control().lfo_filter_cutoff() {
+                    if last_lfo_codec_cutoff != Some(cutoff) {
+                        last_lfo_codec_cutoff = Some(cutoff);
+                        notify_codec_filter_state_with_cutoff(&mut synth, cutoff);
+                    }
+                }
+            } else {
+                last_lfo_codec_cutoff = None;
             }
 
             if transfer.push(&buffer[..push_len]).is_err() {

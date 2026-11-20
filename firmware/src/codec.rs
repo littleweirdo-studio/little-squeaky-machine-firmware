@@ -189,6 +189,7 @@ pub async fn codec_task(i2c_bus: &'static I2c1Bus) {
                                 configuration.resonance,
                                 step,
                             ),
+                            filter_type: configuration.filter_type,
                             slope: configuration.slope,
                         }
                     } else {
