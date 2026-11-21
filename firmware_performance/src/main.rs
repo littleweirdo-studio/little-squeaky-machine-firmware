@@ -104,8 +104,7 @@ async fn main(_spawner: Spawner) {
         let length_of_patch = filesystem
             .read_key_value(100 + pt, &mut patch_read_buffer)
             .unwrap();
-        let patch: Patch =
-            postcard::from_bytes(&patch_read_buffer[..length_of_patch as usize]).unwrap();
+        let patch = Patch::from_postcard(&patch_read_buffer[..length_of_patch as usize]).unwrap();
         println!("patch {}", patch.name);
         patches_on_heap.add(BoxedPatch::new(patch));
     }

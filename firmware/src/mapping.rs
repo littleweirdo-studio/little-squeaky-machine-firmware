@@ -474,7 +474,7 @@ fn save_patch_to_flash(
         }
     };
     let target_patch =
-        match postcard::from_bytes::<little_weirdo::synth::patch::Patch>(&buffer[..bytes_read]) {
+        match little_weirdo::synth::patch::Patch::from_postcard(&buffer[..bytes_read]) {
             Ok(patch) => patch,
             Err(error) => {
                 println!(

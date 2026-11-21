@@ -47,7 +47,7 @@ pub static CODEC_SIGNAL: Channel<CriticalSectionRawMutex, CodecEvent, 50> = Chan
 pub static CODEC_FILTER_SIGNAL: Signal<CriticalSectionRawMutex, CodecFilterConfiguration> =
     Signal::new();
 
-const FILTER_RAMP_STEPS: u16 = 8;
+const FILTER_RAMP_STEPS: u16 = 1;
 
 fn interpolate_filter_control(start: u16, target: u16, step: u16) -> u16 {
     let delta = u32::from(start.abs_diff(target)) * u32::from(step) / u32::from(FILTER_RAMP_STEPS);
@@ -151,9 +151,11 @@ pub async fn codec_task(i2c_bus: &'static I2c1Bus) {
         };
         match event {
             CodecEvent::ChangeVolume(value) => {
+                let _ = sgtl500.mute_headphone().await;
                 if let Err(error) = sgtl500.headphone_volume(value).await {
                     println!("failed to change headphone volume: {:?}", error);
                 }
+                  let _ = sgtl500.unmute_headphone().await;
             }
             CodecEvent::SetSurroundEnabled(enabled) => {
                 if let Err(error) = sgtl500.set_surround_enabled(enabled).await {

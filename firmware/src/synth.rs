@@ -294,12 +294,6 @@ fn balance_lfo_active(source: i8) -> bool {
     matches!(source, 0..=3)
 }
 
-fn set_synth_filter_enabled(synth: &mut Synth, enabled: bool) {
-    if synth.control().filter_settings().0 != enabled {
-        synth.control().toggle_filter();
-    }
-}
-
 fn notify_codec_filter_state(synth: &mut Synth, enabled: bool) {
     let (_, cutoff, _, _) = synth.control().filter_settings();
     notify_codec_filter(synth, enabled, cutoff);
@@ -442,8 +436,7 @@ pub fn synth_loop() {
         let length_of_patch = filesystem
             .read_key_value(100 + pt, &mut patch_read_buffer)
             .unwrap();
-        let patch: Patch =
-            postcard::from_bytes(&patch_read_buffer[..length_of_patch as usize]).unwrap();
+        let patch = Patch::from_postcard(&patch_read_buffer[..length_of_patch as usize]).unwrap();
         println!("patch {}", patch.name);
         patches_on_heap.add(BoxedPatch::new(patch));
     }
@@ -471,7 +464,8 @@ pub fn synth_loop() {
     let mut synth: synth::Synth = Synth::new(SAMPLE_RATE as u16, 0, patches, Arc::clone(&wt));
     let initial_patch = synth.control().get_current_patch();
     let mut filter_enabled = initial_patch.filter_config.enabled;
-    let mut external_filter = false;
+    let mut external_filter = initial_patch.external_filter;
+    notify_codec_filter_state(&mut synth, filter_enabled && external_filter);
     let mut last_lfo_codec_cutoff: Option<u16> = None;
     let mut mix_pan = initial_patch.mixer_config.balance;
     let mut lfo_balance_active = balance_lfo_active(initial_patch.routering_config.lfo_to_balance);
@@ -651,18 +645,17 @@ pub fn synth_loop() {
                         Channel::Ch2 | Channel::Ch1 => match msg {
                             midi_msg::ChannelVoiceMsg::ProgramChange { program } => {
                                 synth.load_patch(program);
-                                filter_enabled =
-                                    synth.control().get_current_patch().filter_config.enabled;
-                                set_synth_filter_enabled(
+                                let patch = synth.control().get_current_patch();
+                                filter_enabled = patch.filter_config.enabled;
+                                external_filter = patch.external_filter;
+                                last_lfo_codec_cutoff = None;
+                                notify_codec_filter_state(
                                     &mut synth,
-                                    filter_enabled && !external_filter,
+                                    filter_enabled && external_filter,
                                 );
-                                if external_filter {
-                                    notify_codec_filter_state(&mut synth, filter_enabled);
-                                }
+                                notify_filter_settings(&mut synth, filter_enabled, external_filter);
                                 selected_voice = VoiceSelection::default();
                                 selected_envelope = VoiceSelection::default();
-                                let patch = synth.control().get_current_patch();
                                 crate::GROUP_ENVELOPE_ENABLED.store(
                                     selected_envelope.group(&patch)
                                         != little_weirdo::synth::control::VoiceGroup::All,
@@ -944,10 +937,7 @@ pub fn synth_loop() {
                                         if control == FILTER_ENABLE_CONTROL =>
                                     {
                                         filter_enabled = !filter_enabled;
-                                        set_synth_filter_enabled(
-                                            &mut synth,
-                                            filter_enabled && !external_filter,
-                                        );
+                                        synth.control().toggle_filter();
                                         notify_filter_setting(
                                             &mut synth,
                                             0,
@@ -1034,10 +1024,6 @@ pub fn synth_loop() {
                                     {
                                         external_filter = value != 0;
                                         synth.control().set_external_filter(external_filter);
-                                        set_synth_filter_enabled(
-                                            &mut synth,
-                                            filter_enabled && !external_filter,
-                                        );
                                         notify_codec_filter_state(
                                             &mut synth,
                                             filter_enabled && external_filter,
@@ -1155,8 +1141,7 @@ pub fn synth_loop() {
                                     {
                                         let patch_index = ((patch_save_index_high as u16) << 7)
                                             | (value & 0x7F) as u16;
-                                        let mut patch = synth.control().get_current_patch();
-                                        patch.filter_config.enabled = filter_enabled;
+                                        let patch = synth.control().get_current_patch();
                                         let request = PatchSaveRequest { patch_index, patch };
                                         if PATCH_SAVE_REQUEST_CHANNEL.try_send(request).is_err() {
                                             println!(

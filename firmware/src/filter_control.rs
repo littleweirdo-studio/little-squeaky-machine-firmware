@@ -61,4 +61,15 @@ mod tests {
         adjust_cutoff(&mut synth, false, false);
         assert_eq!(synth.control().filter_settings().1, 10_000);
     }
+
+    #[test]
+    fn existing_soundbank_patches_use_the_internal_filter() {
+        for bytes in [
+            include_bytes!("../../soundbank/data/patches/basic_test.lwp").as_slice(),
+            include_bytes!("../../soundbank/data/patches/fm.lwp").as_slice(),
+        ] {
+            let patch = Patch::from_postcard(bytes).unwrap();
+            assert!(!patch.external_filter);
+        }
+    }
 }

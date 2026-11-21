@@ -265,7 +265,7 @@ fn read_patch(filesystem: &mut WeirdoFileSystem<FlashStorage>, index: u8) -> Opt
             return None;
         }
     };
-    match postcard::from_bytes::<Patch>(&buffer[..bytes_read]) {
+    match Patch::from_postcard(&buffer[..bytes_read]) {
         Ok(patch) => Some(patch),
         Err(error) => {
             esp_println::println!("failed to decode patch {}: {:?}", index, error);
@@ -1147,7 +1147,7 @@ impl DisplayState {
                 FilterSlope::Db12 => 0,
                 FilterSlope::Db24 => 1,
             }),
-            source: None,
+            source: Some(patch.external_filter),
         };
         self.cutoff = (filter.cutoff_frequency as u32 * 127 / u16::MAX as u32) as u8;
         let routing = patch.routering_config;
@@ -1279,6 +1279,7 @@ impl DisplayState {
                         FilterSlope::Db24
                     };
                 }
+                5 => patch.external_filter = value != 0,
                 _ => {}
             },
             OVERDRIVE_CHANGED_EVENT_IDENTIFIER => match event.id {
