@@ -7,6 +7,7 @@ use core::ptr::addr_of_mut;
 use crate::led::led_task;
 
 mod codec;
+mod display_diff;
 use crate::codec::codec_task;
 
 mod filter_control;

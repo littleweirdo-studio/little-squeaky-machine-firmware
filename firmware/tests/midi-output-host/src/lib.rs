@@ -18,3 +18,6 @@ mod filter_control;
 
 #[path = "../../../src/voice_selection.rs"]
 mod voice_selection;
+
+#[path = "../../../src/display_diff.rs"]
+mod display_diff;

@@ -54,6 +54,7 @@ use ssd1306::{I2CDisplayInterface, Ssd1306Async};
 
 use crate::I2c1Bus;
 use crate::VERSION;
+use crate::display_diff::{DisplayDiff, Screen};
 use crate::led::INITIAL_BRIGHTNESS;
 use crate::mapping::{
     ABOUT_MENU_OPTION_INDEX, BITCRUNCH_CHANGED_EVENT_IDENTIFIER, BITCRUNCH_MENU_OPTION_INDEX,
@@ -1807,6 +1808,8 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
     let mut chord_mode_overlay_deadline = None;
     let mut patch_notice: Option<PatchNotice> = None;
     let mut patch_notice_deadline = None;
+    let mut screen = Screen::new();
+    let mut display_diff = DisplayDiff::new();
     loop {
         if octave_overlay_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             octave_overlay_deadline = None;
@@ -1823,29 +1826,41 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
         } else {
             &gui_menu
         };
-        let _ = display.clear(BinaryColor::Off);
+        let _ = screen.clear(BinaryColor::Off);
         draw_screen(
-            &mut display,
+            &mut screen,
             welcome_visible,
             menu_state.gui_open.then_some(visible_menu),
             &state,
         );
         if let Some(notice) = patch_notice.as_ref() {
-            let _ = draw_patch_notice(&mut display, notice);
+            let _ = draw_patch_notice(&mut screen, notice);
         }
         if octave_overlay_deadline.is_some() {
-            let _ = draw_octave_overlay(&mut display, state.keypad_octave_shift);
+            let _ = draw_octave_overlay(&mut screen, state.keypad_octave_shift);
         }
         if chord_mode_overlay_deadline.is_some() {
-            let _ = draw_chord_mode_overlay(&mut display, state.chord_mode);
+            let _ = draw_chord_mode_overlay(&mut screen, state.chord_mode);
         }
-        let _ = display.flush().await;
+        let _ = display_diff.draw(&screen, &mut display);
+        let display_retry_deadline = match display.flush().await {
+            Ok(()) => {
+                display_diff.mark_flushed(&screen);
+                None
+            }
+            Err(error) => {
+                esp_println::println!("display update failed: {:?}", error);
+                display_diff.invalidate();
+                Some(Instant::now() + Duration::from_millis(100))
+            }
+        };
         let mut events: [Option<Event>; 50] = core::array::from_fn(|_| None);
         let mut wait_deadline = welcome_visible.then_some(welcome_deadline);
         for deadline in [
             octave_overlay_deadline,
             chord_mode_overlay_deadline,
             patch_notice_deadline,
+            display_retry_deadline,
         ]
         .into_iter()
         .flatten()
