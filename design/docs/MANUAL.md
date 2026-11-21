@@ -280,7 +280,7 @@ Select **FX BITCRUNCH** in the main menu (M). Press keypad key 1 to toggle Bitcr
 
 ### Filter
 
-Select **FILTER** in the main menu (`M`). Encoders 1, 2, and 3 adjust cutoff, resonance, and filter kind; encoder 4 selects the internal Little Weirdo filter or the SGTL5000 external filter. Key 1 toggles the selected filter on/off; key 2 selects a 12 or 24 dB/octave slope. The external filter supports the selected low-pass, high-pass, band-pass, or notch mode, with the same cutoff, resonance, and slope controls. The filter source and its on/off state are saved with the patch. Older patches default to the internal filter.
+Select **FILTER** in the main menu (`M`). Encoders 1, 2, and 3 adjust cutoff, resonance, and filter kind; encoder 4 selects the internal Little Weirdo filter or the SGTL5000 external filter. Key 1 toggles the selected filter on/off. The internal filter uses a 12 dB/octave slope; key 2 selects 12 or 24 dB/octave when the external filter is selected. Switching to the internal filter or loading an internal-filter patch set to 24 dB changes the slope to 12 dB. The external filter supports the selected low-pass, high-pass, band-pass, or notch mode, with the same cutoff and resonance controls. The filter source and its on/off state are saved with the patch. Older patches default to the internal filter.
 
 Encoder 1 sweeps the full cutoff range in about 33 detents.
 
@@ -294,7 +294,7 @@ Encoder 1 sweeps the full cutoff range in about 33 detents.
 │            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
 │            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
-               │ ON/OFF          │ SLOPE (12/24DB)
+               │ ON/OFF          │ SLOPE (EXTERNAL: 12/24DB)
 ```
 
 

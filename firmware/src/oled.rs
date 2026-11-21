@@ -267,7 +267,10 @@ fn read_patch(filesystem: &mut WeirdoFileSystem<FlashStorage>, index: u8) -> Opt
         }
     };
     match Patch::from_postcard(&buffer[..bytes_read]) {
-        Ok(patch) => Some(patch),
+        Ok(mut patch) => {
+            crate::filter_control::normalize_patch_slope(&mut patch);
+            Some(patch)
+        }
         Err(error) => {
             esp_println::println!("failed to decode patch {}: {:?}", index, error);
             None

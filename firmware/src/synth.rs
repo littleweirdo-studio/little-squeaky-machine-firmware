@@ -462,6 +462,12 @@ pub fn synth_loop() {
     esp_println::println!("-:= > \n{}-:= >", esp_alloc::HEAP.stats());
 
     let mut synth: synth::Synth = Synth::new(SAMPLE_RATE as u16, 0, patches, Arc::clone(&wt));
+    synth.set_filter_cache_capacity(512).unwrap();
+
+    let initial_external = synth.control().get_current_patch().external_filter;
+    if crate::filter_control::normalize_slope(&mut synth, initial_external) {
+        println!("internal filter limited to 12 dB/octave");
+    }
     let initial_patch = synth.control().get_current_patch();
     let mut filter_enabled = initial_patch.filter_config.enabled;
     let mut external_filter = initial_patch.external_filter;
@@ -648,6 +654,11 @@ pub fn synth_loop() {
                                 let patch = synth.control().get_current_patch();
                                 filter_enabled = patch.filter_config.enabled;
                                 external_filter = patch.external_filter;
+                                if crate::filter_control::normalize_slope(&mut synth, external_filter)
+                                {
+                                    println!("internal filter limited to 12 dB/octave");
+                                }
+                                let patch = synth.control().get_current_patch();
                                 last_lfo_codec_cutoff = None;
                                 notify_codec_filter_state(
                                     &mut synth,
@@ -1008,7 +1019,12 @@ pub fn synth_loop() {
                                     midi_msg::ControlChange::CC { control, .. }
                                         if control == FILTER_SLOPE_CONTROL =>
                                     {
-                                        synth.control().cycle_filter_slope();
+                                        if !crate::filter_control::cycle_slope(
+                                            &mut synth,
+                                            external_filter,
+                                        ) {
+                                            println!("internal filter supports 12 dB/octave only");
+                                        }
                                         notify_filter_setting(
                                             &mut synth,
                                             4,
@@ -1023,6 +1039,18 @@ pub fn synth_loop() {
                                         if control == FILTER_SOURCE_CONTROL =>
                                     {
                                         external_filter = value != 0;
+                                        if crate::filter_control::normalize_slope(
+                                            &mut synth,
+                                            external_filter,
+                                        ) {
+                                            println!("internal filter limited to 12 dB/octave");
+                                            notify_filter_setting(
+                                                &mut synth,
+                                                4,
+                                                filter_enabled,
+                                                external_filter,
+                                            );
+                                        }
                                         synth.control().set_external_filter(external_filter);
                                         notify_codec_filter_state(
                                             &mut synth,
