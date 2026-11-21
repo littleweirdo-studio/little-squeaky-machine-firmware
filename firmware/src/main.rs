@@ -21,8 +21,8 @@ use midi_uart::midi_uart_task;
 mod midi_usb;
 use midi_usb::midi_usb_task;
 
-mod midi_output;
 mod midi_input;
+mod midi_output;
 mod voice_selection;
 
 mod oled;
@@ -111,7 +111,6 @@ static mut APP_CORE_STACK: Stack<250_000> = Stack::new();
 pub static USB_MIDI_ENABLED: AtomicBool = AtomicBool::new(true);
 pub static UART_MIDI_ENABLED: AtomicBool = AtomicBool::new(true);
 static GROUP_ENVELOPE_ENABLED: AtomicBool = AtomicBool::new(false);
-
 
 // Board revision switch: false = revision 3, true = revision 4 (keyboard matrix and leds).
 pub const REVISION_4: bool = true;

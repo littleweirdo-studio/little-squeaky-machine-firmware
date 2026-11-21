@@ -49,7 +49,6 @@ pub async fn touch_input_task(i2c_bus: &'static I2c1Bus) {
 
         let status = touch.get_button_status().await.unwrap();
 
-    
         for i in 0..8 {
             if (status & (1 << i)) != 0 {
                 if !key_status_array[i].key_down_trigger {

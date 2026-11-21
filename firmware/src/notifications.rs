@@ -2,7 +2,10 @@ use esp_println::println;
 use little_weirdo::{
     effects::filter::FilterSlope,
     synth::{
-        Synth, control::VoiceGroup, noise::NoiseKind, router::RoutingConfiguration,
+        Synth,
+        control::VoiceGroup,
+        noise::NoiseKind,
+        router::RoutingConfiguration,
         waveform_oscillator::{WaveformLFOConfig, WaveformOscillatorConfig},
     },
 };
@@ -13,21 +16,20 @@ use crate::{
     led::{LED_MESSAGE_CHANNEL, LedMessage},
     mapping::{
         BITCRUNCH_CHANGED_EVENT_IDENTIFIER, DELAY_CHANGED_EVENT_IDENTIFIER,
-        ENVELOPE_CHANGED_EVENT_IDENTIFIER,
-        FILTER_CHANGED_EVENT_IDENTIFIER, FLANGER_CHANGED_EVENT_IDENTIFIER,
-        FM_CHANGED_EVENT_IDENTIFIER, FM_KEY_LED_ID, LFO_CHANGED_EVENT_IDENTIFIER,
-        MACHINE_MODE_CHANGED_EVENT_IDENTIFIER, MIX_CHANGED_EVENT_IDENTIFIER,
-        OVERDRIVE_CHANGED_EVENT_IDENTIFIER, PATCH_SAVE_EVENT_IDENTIFIER,
-        ROUTING_CHANGED_EVENT_IDENTIFIER, VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
-        VOICE_TUNING_CHANGED_EVENT_IDENTIFIER,
+        ENVELOPE_CHANGED_EVENT_IDENTIFIER, FILTER_CHANGED_EVENT_IDENTIFIER,
+        FLANGER_CHANGED_EVENT_IDENTIFIER, FM_CHANGED_EVENT_IDENTIFIER, FM_KEY_LED_ID,
+        LFO_CHANGED_EVENT_IDENTIFIER, MACHINE_MODE_CHANGED_EVENT_IDENTIFIER,
+        MIX_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
+        PATCH_SAVE_EVENT_IDENTIFIER, ROUTING_CHANGED_EVENT_IDENTIFIER,
+        VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER, VOICE_TUNING_CHANGED_EVENT_IDENTIFIER,
     },
 };
 
 pub(super) fn notify_envelope_parameters(synth: &mut Synth, group: VoiceGroup) {
     let patch = synth.control().get_current_patch();
-    let values = crate::voice_selection::envelope_values(
-        crate::voice_selection::routed_envelope(&patch, group),
-    );
+    let values = crate::voice_selection::envelope_values(crate::voice_selection::routed_envelope(
+        &patch, group,
+    ));
     for (id, value) in values.into_iter().enumerate() {
         if NAVIGATION_SIGNAL
             .try_send(Event {

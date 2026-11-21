@@ -1,14 +1,14 @@
 extern crate alloc;
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::string::ToString;
 use alloc::{format, vec, vec::Vec};
 use embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice;
-// use embassy_futures::join::join;
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, Timer};
-use embedded_graphics::image::Image;
 use embedded_graphics::Drawable;
-use embedded_graphics::mono_font::{MonoTextStyle};
+use embedded_graphics::image::Image;
+use embedded_graphics::mono_font::MonoTextStyle;
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::{DrawTarget, Point, Size};
 use embedded_graphics::primitives::{
@@ -18,26 +18,27 @@ use embedded_graphics::text::Text;
 use embedded_graphics_unicodefonts::MONO_6X10;
 use embedded_icon::{
     NewIcon,
-    mdi::{
-        size24px::{
-            AccessPoint, Blur, ChartBoxOutline, HeatWave, Keyboard, LedStrip, LockPattern,
-            MidiPort, Numeric0Box, Numeric1Box, Numeric2Box, Numeric3Box, Numeric4Box, Numeric5Box,
-            Numeric6Box, Numeric7Box, Numeric8Box, Numeric9Box, Piano, SawtoothWave, SineWave,
-            SourceBranch, TuneVertical, Wave,
-        },
+    mdi::size24px::{
+        AccessPoint, Blur, ChartBoxOutline, HeatWave, Keyboard, LedStrip, LockPattern, MidiPort,
+        Numeric0Box, Numeric1Box, Numeric2Box, Numeric3Box, Numeric4Box, Numeric5Box, Numeric6Box,
+        Numeric7Box, Numeric8Box, Numeric9Box, Piano, SawtoothWave, SineWave, SourceBranch,
+        TuneVertical, Wave,
     },
 };
 use esp_alloc as _;
 use esp_backtrace as _;
 use esp_hal::peripherals::Peripherals;
-// use esp_println::println;
 use esp_storage::FlashStorage;
 use little_weirdo::{
     effects::{
         filter::{FilterSlope, KindOfFilter},
         overdrive::KindOfOverdrive,
     },
-    synth::{control::VoiceGroup, noise::NoiseKind, patch::{Patch, SynthMode}},
+    synth::{
+        control::VoiceGroup,
+        noise::NoiseKind,
+        patch::{Patch, SynthMode},
+    },
 };
 use little_weirdo_filesystem::WeirdoFileSystem;
 use little_weirdo_gui::about::About;
@@ -56,25 +57,23 @@ use crate::VERSION;
 use crate::led::INITIAL_BRIGHTNESS;
 use crate::mapping::{
     ABOUT_MENU_OPTION_INDEX, BITCRUNCH_CHANGED_EVENT_IDENTIFIER, BITCRUNCH_MENU_OPTION_INDEX,
-    BITCRUNCH_MODE_EVENT_ID, CHORD_CHANGED_EVENT_IDENTIFIER,
-    CUTOFF_CHANGED_EVENT_IDENTIFIER, DELAY_CHANGED_EVENT_IDENTIFIER, DELAY_MODE_EVENT_ID,
-    ENCODER_USED_EVENT_IDENTIFIER, ENVELOPE_CHANGED_EVENT_IDENTIFIER, ENVELOPE_MENU_OPTION_INDEX,
-    ENVELOPE_MODE_EVENT_ID, FILTER_CHANGED_EVENT_IDENTIFIER, FILTER_MENU_OPTION_INDEX,
-    FILTER_MODE_EVENT_ID, FLANGER_CHANGED_EVENT_IDENTIFIER, FLANGER_MENU_OPTION_INDEX,
-    FLANGER_MODE_EVENT_ID, FM_CHANGED_EVENT_IDENTIFIER, FM_MODE_EVENT_ID,
-    GUI_MENU_BUTTON_EVENT_IDENTIFIER, GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER,
-    GUI_MENU_OPTIONS, GUI_MENU_ROTATION_EVENT_IDENTIFIER, GuiMenuOption,
-    INITIAL_ENVELOPE_VALUES, INITIAL_KEYPAD_OCTAVE_SHIFT, INITIAL_LED_COLOR_INDEX,
-    INITIAL_VOLUME, KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER, LED_COLOR_NAMES,
-    LED_SHOW_CHANGED_EVENT_IDENTIFIER, LED_SHOW_MENU_OPTION_INDEX,
-    LFO1_MENU_OPTION_INDEX, LFO2_MENU_OPTION_INDEX, LFO_CHANGED_EVENT_IDENTIFIER,
-    MACHINE_MODE_CHANGED_EVENT_IDENTIFIER, MACHINE_MODE_MENU_OPTION_INDEX,
+    BITCRUNCH_MODE_EVENT_ID, CHORD_CHANGED_EVENT_IDENTIFIER, CUTOFF_CHANGED_EVENT_IDENTIFIER,
+    DELAY_CHANGED_EVENT_IDENTIFIER, DELAY_MODE_EVENT_ID, ENCODER_USED_EVENT_IDENTIFIER,
+    ENVELOPE_CHANGED_EVENT_IDENTIFIER, ENVELOPE_MENU_OPTION_INDEX, ENVELOPE_MODE_EVENT_ID,
+    FILTER_CHANGED_EVENT_IDENTIFIER, FILTER_MENU_OPTION_INDEX, FILTER_MODE_EVENT_ID,
+    FLANGER_CHANGED_EVENT_IDENTIFIER, FLANGER_MENU_OPTION_INDEX, FLANGER_MODE_EVENT_ID,
+    FM_CHANGED_EVENT_IDENTIFIER, FM_MODE_EVENT_ID, GUI_MENU_BUTTON_EVENT_IDENTIFIER,
+    GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER, GUI_MENU_OPTIONS,
+    GUI_MENU_ROTATION_EVENT_IDENTIFIER, GuiMenuOption, INITIAL_ENVELOPE_VALUES,
+    INITIAL_KEYPAD_OCTAVE_SHIFT, INITIAL_LED_COLOR_INDEX, INITIAL_VOLUME,
+    KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER, LED_COLOR_NAMES, LED_SHOW_CHANGED_EVENT_IDENTIFIER,
+    LED_SHOW_MENU_OPTION_INDEX, LFO_CHANGED_EVENT_IDENTIFIER, LFO1_MENU_OPTION_INDEX,
+    LFO2_MENU_OPTION_INDEX, MACHINE_MODE_CHANGED_EVENT_IDENTIFIER, MACHINE_MODE_MENU_OPTION_INDEX,
     MIDI_CHANGED_EVENT_IDENTIFIER, MIDI_MENU_OPTION_INDEX, MIX_CHANGED_EVENT_IDENTIFIER,
     MIX_MENU_OPTION_INDEX, OVERDRIVE_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_MODE_EVENT_ID,
     PATCH_SAVE_EVENT_IDENTIFIER, PATCH_SAVE_STARTED_EVENT_IDENTIFIER,
-    PATCH_SELECTION_EVENT_IDENTIFIER, PATCHES_MENU_OPTION_INDEX,
-    ROUTING_CHANGED_EVENT_IDENTIFIER, ROUTING_MENU_OPTION_INDEX,
-    SURROUND_CHANGED_EVENT_IDENTIFIER,
+    PATCH_SELECTION_EVENT_IDENTIFIER, PATCHES_MENU_OPTION_INDEX, ROUTING_CHANGED_EVENT_IDENTIFIER,
+    ROUTING_MENU_OPTION_INDEX, SURROUND_CHANGED_EVENT_IDENTIFIER,
     VOICE_PAGE_CHANGED_EVENT_IDENTIFIER, VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
     VOICE_TUNING_CHANGED_EVENT_IDENTIFIER, VOLUME_CHANGED_EVENT_IDENTIFIER,
     WAVEFORM_CHANGED_EVENT_IDENTIFIER, envelope_time_ms,
@@ -128,15 +127,9 @@ impl MenuIcon for GuiMenuIcon {
             }
             Self::Flanger => Image::new(&Blur::new(BinaryColor::Off), position).draw(target),
             Self::Delay => Image::new(&AccessPoint::new(BinaryColor::Off), position).draw(target),
-            Self::Distortion => {
-                Image::new(&HeatWave::new(BinaryColor::Off), position).draw(target)
-            }
-            Self::Mix => {
-                Image::new(&TuneVertical::new(BinaryColor::Off), position).draw(target)
-            }
-            Self::Voices => {
-                Image::new(&SawtoothWave::new(BinaryColor::Off), position).draw(target)
-            }
+            Self::Distortion => Image::new(&HeatWave::new(BinaryColor::Off), position).draw(target),
+            Self::Mix => Image::new(&TuneVertical::new(BinaryColor::Off), position).draw(target),
+            Self::Voices => Image::new(&SawtoothWave::new(BinaryColor::Off), position).draw(target),
             Self::Piano => Image::new(&Piano::new(BinaryColor::Off), position).draw(target),
             Self::Lfo => Image::new(&SineWave::new(BinaryColor::Off), position).draw(target),
             Self::Routing => {
@@ -144,7 +137,9 @@ impl MenuIcon for GuiMenuIcon {
             }
             Self::Midi => Image::new(&MidiPort::new(BinaryColor::Off), position).draw(target),
             Self::Led => Image::new(&LedStrip::new(BinaryColor::Off), position).draw(target),
-            Self::Information => Image::new(&Keyboard::new(BinaryColor::Off), position).draw(target),
+            Self::Information => {
+                Image::new(&Keyboard::new(BinaryColor::Off), position).draw(target)
+            }
             Self::Patch => Image::new(&LockPattern::new(BinaryColor::Off), position).draw(target),
             Self::PatchNumber(0) => {
                 Image::new(&Numeric0Box::new(BinaryColor::Off), position).draw(target)
@@ -249,7 +244,6 @@ fn create_patch_menu(
     menu
 }
 
-
 fn read_patch(filesystem: &mut WeirdoFileSystem<FlashStorage>, index: u8) -> Option<Patch> {
     let key = 100 + index as u32;
     let size = match filesystem.size_of_key_value(key) {
@@ -308,13 +302,10 @@ fn read_waveform_samples(
     }
 }
 
-
 fn octave_range(octave_shift: i8) -> String {
     let first_octave = octave_shift + 3;
     format!("C{}-G{}", first_octave, first_octave + 1)
 }
-
-
 
 fn percentage_bar(value: u8) -> String {
     let fill_steps = (value.min(100) as usize * 40 + 50) / 100;
@@ -356,20 +347,6 @@ fn u16_progress_bar(value: u16) -> String {
     let percentage = (value as u32 * 100 + u16::MAX as u32 / 2) / u16::MAX as u32;
     percentage_bar(percentage as u8)
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 fn draw_bitcrunch<D>(
     display: &mut D,
@@ -697,17 +674,22 @@ where
         Some(SynthMode::OctoPoly) => "OctoPoly",
         None => "--",
     };
-    EncoderDisplay::new(1, "Mode", Some(&format!("Mode {name}")), Point::new(7, 27))
+    EncoderDisplay::new(1, "Mode", Some(&format!("{name}")), Point::new(7, 27))
         .draw(display)?;
     EncoderDisplay::new(
         2,
         "Depth",
-        Some(&format!("Depth {surround_depth}")),
+        Some(&format!("{surround_depth}")),
         Point::new(7, 37),
     )
     .draw(display)?;
-    let surround = if surround_enabled { "On" } else { "Off" };
-    Text::new(&format!("Key 1 Surround {surround}"), Point::new(7, 47), style).draw(display)?;
+    let surround = if surround_enabled { "●" } else { "○" };
+    Text::new(
+        &format!("■⠁⇒ ■Surround ╸■{surround}■"),
+        Point::new(7, 47),
+        style,
+    )
+    .draw(display)?;
     draw_screen_border(display)
 }
 
@@ -939,28 +921,15 @@ where
         PatchNoticeAction::SaveFailed => "FAILED",
     };
     let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
-    Text::new(
-        &format!("■ PATCH ■"),
-        Point::new(5, 10),
-        text_style,
-    )
-    .draw(display)?;
+    Text::new(&format!("■ PATCH ■"), Point::new(5, 10), text_style).draw(display)?;
 
-     Text::new(
-        &format!(" {} ■", message),
-        Point::new(5, 58),
-        text_style,
-    )
-    .draw(display)?;
+    Text::new(&format!(" {} ■", message), Point::new(5, 58), text_style).draw(display)?;
 
     RoundedRectangle::with_equal_corners(
         Rectangle::new(Point::new(0, 16), Size::new(128, 30)),
         Size::new(8, 8),
     )
-    .draw_styled(
-        &PrimitiveStyle::with_fill(BinaryColor::On),
-        display,
-    )?;
+    .draw_styled(&PrimitiveStyle::with_fill(BinaryColor::On), display)?;
     let selected_text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::Off);
     if notice.patch_index < 100 {
         GuiMenuIcon::PatchNumber(notice.patch_index / 10).draw(display, Point::new(5, 19))?;
@@ -980,11 +949,13 @@ where
 enum DisplaySetting {
     Waveform {
         name: String,
-        samples: [i16; WAVEFORM_SAMPLE_COUNT],
+        samples: Box<[i16; WAVEFORM_SAMPLE_COUNT]>,
     },
     Controls,
     Voices,
-    LfoPair { first: usize },
+    LfoPair {
+        first: usize,
+    },
     Mix,
     About(About),
     Envelope,
@@ -1360,7 +1331,6 @@ fn draw_screen<D>(
     welcome_visible: bool,
     gui_menu: Option<&Menu<GuiMenuIcon>>,
     state: &DisplayState,
-    waveform_names: Option<&[String]>,
 ) where
     D: DrawTarget<Color = BinaryColor>,
 {
@@ -1376,10 +1346,9 @@ fn draw_screen<D>(
 
     match &state.setting {
         Some(DisplaySetting::Waveform { name, samples }) => {
-            // let _ = EncoderDisplay::new(1, "Waveform", None, Point::new(7, 15)).draw(display);
             let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
             let _ = Text::new(name, Point::new(7, 15), text_style).draw(display);
-            let _ = draw_waveform(display, samples);
+            let _ = draw_waveform(display, samples.as_ref());
             let _ = draw_screen_border(display);
         }
         Some(DisplaySetting::Controls) => {
@@ -1397,7 +1366,6 @@ fn draw_screen<D>(
                 let _ = draw_voice_parameters(
                     display,
                     state.voice_parameters,
-                    waveform_names,
                     state.voice_waveform_samples.as_ref(),
                 );
             }
@@ -1541,18 +1509,11 @@ where
 fn draw_voice_parameters<D>(
     display: &mut D,
     parameters: VoiceParameters,
-    waveform_names: Option<&[String]>,
     waveform_samples: Option<&[i16; WAVEFORM_SAMPLE_COUNT]>,
 ) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
 {
-    let waveform_fallback = parameters.waveform.map(|index| format!("Wave {index}"));
-    let waveform = parameters
-        .waveform
-        .and_then(|index| waveform_names?.get(index as usize))
-        .map(|name| name.chars().take(11).collect::<String>())
-        .unwrap_or_else(|| waveform_fallback.unwrap_or_else(|| "--".to_string()));
     let glide_time = parameters
         .glide_time
         .map(|value| {
@@ -1616,8 +1577,12 @@ where
 {
     let style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
     let title = match parameters.selected {
-        Some(VoiceGroup::First | VoiceGroup::BiFirst | VoiceGroup::MonoFirst) => "VOICE 1  TUNE 2/2",
-        Some(VoiceGroup::Second | VoiceGroup::BiSecond | VoiceGroup::MonoSecond) => "VOICE 2  TUNE 2/2",
+        Some(VoiceGroup::First | VoiceGroup::BiFirst | VoiceGroup::MonoFirst) => {
+            "VOICE 1  TUNE 2/2"
+        }
+        Some(VoiceGroup::Second | VoiceGroup::BiSecond | VoiceGroup::MonoSecond) => {
+            "VOICE 2  TUNE 2/2"
+        }
         Some(VoiceGroup::BiThird | VoiceGroup::MonoThird) => "VOICE 3  TUNE 2/2",
         Some(VoiceGroup::BiFourth | VoiceGroup::MonoFourth) => "VOICE 4  TUNE 2/2",
         Some(VoiceGroup::MonoFifth) => "VOICE 5  TUNE 2/2",
@@ -1664,11 +1629,7 @@ mod lfo_display_tests {
     }
 }
 
-fn draw_lfo_pair<D>(
-    display: &mut D,
-    state: &DisplayState,
-    first: usize,
-) -> Result<(), D::Error>
+fn draw_lfo_pair<D>(display: &mut D, state: &DisplayState, first: usize) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
 {
@@ -1687,7 +1648,10 @@ where
         }
         let time_encoder = if index == 0 { "⠃" } else { "⡇" };
         Text::new(
-            &format!("{time_encoder}{}", lfo_time_text(state.lfo_times[first + index])),
+            &format!(
+                "{time_encoder}{}",
+                lfo_time_text(state.lfo_times[first + index])
+            ),
             Point::new(left, 46),
             style,
         )
@@ -1757,7 +1721,7 @@ fn draw_welcome<D>(display: &mut D) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
 {
-    let mut logo_splash = Splash::new(embedded_graphics::image::ImageRaw::new(LOGO, 64));
+    let logo_splash = Splash::new(embedded_graphics::image::ImageRaw::new(LOGO, 64));
 
     logo_splash.draw(display)?;
 
@@ -1767,7 +1731,6 @@ where
 
     draw_screen_border(display)
 }
-
 
 #[embassy_executor::task]
 pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
@@ -1793,8 +1756,6 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
 
     let mut filesystem: WeirdoFileSystem<FlashStorage> =
         WeirdoFileSystem::new(storage, 0x00220000, 0x100000);
-
-    //get settings
 
     let mut buf = vec![0u8; 256];
 
@@ -1867,7 +1828,6 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
             welcome_visible,
             menu_state.gui_open.then_some(visible_menu),
             &state,
-            waveform_names.as_deref(),
         );
         if let Some(notice) = patch_notice.as_ref() {
             let _ = draw_patch_notice(&mut display, notice);
@@ -1881,9 +1841,13 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
         let _ = display.flush().await;
         let mut events: [Option<Event>; 50] = core::array::from_fn(|_| None);
         let mut wait_deadline = welcome_visible.then_some(welcome_deadline);
-        for deadline in [octave_overlay_deadline, chord_mode_overlay_deadline, patch_notice_deadline]
-            .into_iter()
-            .flatten()
+        for deadline in [
+            octave_overlay_deadline,
+            chord_mode_overlay_deadline,
+            patch_notice_deadline,
+        ]
+        .into_iter()
+        .flatten()
         {
             if wait_deadline.is_none_or(|current| deadline < current) {
                 wait_deadline = Some(deadline);
@@ -1993,11 +1957,12 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                                 state.setting = Some(DisplaySetting::Filter)
                             }
                             LFO1_MENU_OPTION_INDEX | LFO2_MENU_OPTION_INDEX => {
-                                let first = if menu_state.gui_selected_index == LFO1_MENU_OPTION_INDEX {
-                                    0
-                                } else {
-                                    2
-                                };
+                                let first =
+                                    if menu_state.gui_selected_index == LFO1_MENU_OPTION_INDEX {
+                                        0
+                                    } else {
+                                        2
+                                    };
                                 state.lfo_waveform_samples = [None; 2];
                                 state.setting = Some(DisplaySetting::LfoPair { first });
                             }
@@ -2084,13 +2049,20 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         state.lfo_waveforms[index] = Some(waveform);
                         if let Some(DisplaySetting::LfoPair { first }) = &state.setting {
                             if index >= *first && index < *first + 2 {
-                                state.lfo_waveform_samples[index - *first] =
-                                    read_waveform_samples(&mut filesystem, waveform, &mut waveform_bytes);
+                                state.lfo_waveform_samples[index - *first] = read_waveform_samples(
+                                    &mut filesystem,
+                                    waveform,
+                                    &mut waveform_bytes,
+                                );
                             }
                         }
                     }
                     1 | 3 | 5 | 7 => state.lfo_times[(event.id / 2) as usize] = Some(event.value),
-                    _ => esp_println::println!("invalid LFO display event {}: {}", event.id, event.value),
+                    _ => esp_println::println!(
+                        "invalid LFO display event {}: {}",
+                        event.id,
+                        event.value
+                    ),
                 },
                 // LED-show and MIDI events update settings displayed on their respective screens.
                 LED_SHOW_CHANGED_EVENT_IDENTIFIER => {
@@ -2198,7 +2170,10 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                                 .and_then(|names| names.get(event.id as usize))
                                 .cloned()
                                 .unwrap_or_else(|| format!("Wave {}", event.id));
-                            state.setting = Some(DisplaySetting::Waveform { name, samples });
+                            state.setting = Some(DisplaySetting::Waveform {
+                                name,
+                                samples: Box::new(samples),
+                            });
                         }
                     }
                 }
@@ -2299,7 +2274,8 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         7 => ChordMode::Min7,
                         _ => ChordMode::None,
                     };
-                    chord_mode_overlay_deadline = Some(Instant::now() + CHORD_MODE_OVERLAY_DURATION);
+                    chord_mode_overlay_deadline =
+                        Some(Instant::now() + CHORD_MODE_OVERLAY_DURATION);
                 }
                 // Envelope mode toggles the screen; IDs 0-3 update attack, decay, sustain, release.
                 ENVELOPE_CHANGED_EVENT_IDENTIFIER => {

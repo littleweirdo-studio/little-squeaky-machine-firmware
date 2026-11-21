@@ -145,8 +145,7 @@ pub async fn keyboard_input_task() {
                                 id: key_id(col_counter, row_counter),
                                 value: 0,
                             };
-                            let _ = MAPPING_SIGNAL
-                                .try_send(event);
+                            let _ = MAPPING_SIGNAL.try_send(event);
                             status.key_down_trigger = true;
                         }
                     } else {
@@ -169,8 +168,7 @@ pub async fn keyboard_input_task() {
                                 id: key_id(col_counter, row_counter),
                                 value: 0,
                             };
-                            let _ = MAPPING_SIGNAL
-                                .try_send(event.clone());
+                            let _ = MAPPING_SIGNAL.try_send(event.clone());
                         }
                     }
                 }

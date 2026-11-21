@@ -72,20 +72,23 @@ pub async fn led_task() {
 
     let mut brightness_level = INITIAL_BRIGHTNESS;
     let mut leds_enabled = true;
-    led.write(
-        brightness(
-            gamma(data.iter().cloned().map(|color| {
-                if leds_enabled { color } else { colors::BLACK }
-            })),
-            brightness_level,
+    led.write(brightness(
+        gamma(
+            data.iter()
+                .cloned()
+                .map(|color| if leds_enabled { color } else { colors::BLACK }),
         ),
-    )
-        .unwrap();
+        brightness_level,
+    ))
+    .unwrap();
 
     loop {
         match select(
             LED_MESSAGE_CHANNEL.receive(),
-            select(LED_BRIGHTNESS_CHANNEL.receive(), LED_POWER_CHANNEL.receive()),
+            select(
+                LED_BRIGHTNESS_CHANNEL.receive(),
+                LED_POWER_CHANNEL.receive(),
+            ),
         )
         .await
         {
@@ -94,14 +97,14 @@ pub async fn led_task() {
             Either::Second(Either::Second(enabled)) => leds_enabled = enabled,
         }
 
-        led.write(
-            brightness(
-                gamma(data.iter().cloned().map(|color| {
+        led.write(brightness(
+            gamma(data.iter().cloned().map(
+                |color| {
                     if leds_enabled { color } else { colors::BLACK }
-                })),
-                brightness_level,
-            ),
-        )
-            .unwrap();
+                },
+            )),
+            brightness_level,
+        ))
+        .unwrap();
     }
 }

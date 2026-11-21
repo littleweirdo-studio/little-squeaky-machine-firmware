@@ -4,10 +4,10 @@ If you want to know all the details of the machine and how to control it, this m
 
 Have fun! Squeakiness comes in waves—and don’t forget: §QυεΛΛΛΛκκ Cαη ħαρρεη α⊥ αηψ тıмε!
 
-The drawings below illustrate the controls used in each configuration. An X indicates that a control is unused in that configuration. To navigate the menu items, press the main menu (`M`), select the desired item, and press the (`M`) key again to activate it. Encoder 4 is used to scroll through all items, which are explained in this manual. Keypad key 3 and keypad key 4 are used to shift the octave of the keyboard. 
+The drawings below illustrate the controls used in each configuration. An X indicates that a control is unused in that configuration. To navigate the menu items, press the main menu (`M`), select the desired item, and press the (`M`) key again to activate it. While browsing the main menu, encoders 1, 2, and 3 adjust headphone volume, filter cutoff, and filter resonance; encoder 4 scrolls through the items. Patch browsing has its own controls. Keypad key 3 and keypad key 4 are used to shift the octave of the keyboard.
 
 ```ruby
-               │ X               │ X                     │ X               │ SCROLL ITEMS
+               │ HEADPHONES      │ FILTER CUTOFF         │ RESONANCE       │ SCROLL ITEMS
                │                 │     ╭────────────╮    │                 │           
 │              │                 │     │ MENU       │    │                 │        ↓     │
 │             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮     ╭═M═╮   │

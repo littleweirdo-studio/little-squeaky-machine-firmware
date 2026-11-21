@@ -183,15 +183,14 @@ pub async fn codec_task(i2c_bus: &'static I2c1Bus) {
                     continue;
                 }
                 let ramp_from = current_filter_configuration.unwrap_or(configuration);
-                let ramp_steps =
-                    if external_filter_enabled
-                        && ramp_from.slope == configuration.slope
-                        && ramp_from.filter_type == configuration.filter_type
-                    {
-                        FILTER_RAMP_STEPS
-                    } else {
-                        1
-                    };
+                let ramp_steps = if external_filter_enabled
+                    && ramp_from.slope == configuration.slope
+                    && ramp_from.filter_type == configuration.filter_type
+                {
+                    FILTER_RAMP_STEPS
+                } else {
+                    1
+                };
                 let mut configuration_succeeded = true;
                 for step in 1..=ramp_steps {
                     let step_configuration = if ramp_steps > 1 {
@@ -245,10 +244,7 @@ pub async fn codec_task(i2c_bus: &'static I2c1Bus) {
                             );
                         }
                         Err(error) => {
-                            println!(
-                                "failed to configure the external filter: {:?}",
-                                error
-                            );
+                            println!("failed to configure the external filter: {:?}", error);
                             configuration_succeeded = false;
                             if external_filter_enabled {
                                 if let Err(bypass_error) =

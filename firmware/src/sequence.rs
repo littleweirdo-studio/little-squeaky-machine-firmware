@@ -1,4 +1,3 @@
-
 use embassy_time::{Duration, Instant, Timer};
 use esp_backtrace as _;
 use little_weirdo::sequencer::{AMOUNT_OF_LANES, MAX_AMOUNT_OF_PATTERNS};
@@ -25,7 +24,7 @@ pub async fn sequence_task() {
     // map the sequencer
     for pattern_id in 0..MAX_AMOUNT_OF_PATTERNS {
         for lane_id in 0..AMOUNT_OF_LANES {
-            sequencer_1.set_lane_note(pattern_id, lane_id, 36 + lane_id as u8); 
+            sequencer_1.set_lane_note(pattern_id, lane_id, 36 + lane_id as u8);
         }
     }
 
@@ -51,7 +50,7 @@ pub async fn sequence_task() {
     loop {
         let start = Instant::now();
         //let seq_key = SEQUENCE_KEY_CHANNEL.try_receive();
-/* 
+        /*
         match seq_key {
             Ok(e) => match e.event {
                 EventType::ChangeSeqBPM => {
@@ -167,20 +166,19 @@ pub async fn sequence_task() {
         }
 
         for (i, &hit) in trigger_1.iter().enumerate() {
-            if i == active_lane as usize
-                && last_id != i {
-                    LED_MESSAGE_CHANNEL
-                        .send(LedMessage {
-                            color: if last_hit {
-                                smart_leds::colors::RED
-                            } else {
-                                smart_leds::colors::GREEN
-                            },
-                            id: ID_LED_MAP[last_id],
-                            // brightness: 10,
-                        })
-                        .await;
-                }
+            if i == active_lane as usize && last_id != i {
+                LED_MESSAGE_CHANNEL
+                    .send(LedMessage {
+                        color: if last_hit {
+                            smart_leds::colors::RED
+                        } else {
+                            smart_leds::colors::GREEN
+                        },
+                        id: ID_LED_MAP[last_id],
+                        // brightness: 10,
+                    })
+                    .await;
+            }
 
             if hit.0 {
                 let message = MidiMsg::ChannelVoice {

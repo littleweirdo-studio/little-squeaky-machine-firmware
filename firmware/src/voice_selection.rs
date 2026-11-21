@@ -47,7 +47,9 @@ pub(crate) fn encode_tuning(value: i8) -> u16 {
 }
 
 pub(crate) fn decode_tuning(value: u16) -> Option<i8> {
-    u8::try_from(value).ok().map(|value| i8::from_ne_bytes([value]))
+    u8::try_from(value)
+        .ok()
+        .map(|value| i8::from_ne_bytes([value]))
 }
 
 pub(crate) fn envelope_time_ms(value: u8) -> u16 {
@@ -294,9 +296,14 @@ mod tests {
 
         patch.synth_config.mode = SynthMode::Mono;
         for expected in [
-            VoiceGroup::MonoFirst, VoiceGroup::MonoSecond, VoiceGroup::MonoThird,
-            VoiceGroup::MonoFourth, VoiceGroup::MonoFifth, VoiceGroup::MonoSixth,
-            VoiceGroup::MonoSeventh, VoiceGroup::MonoEighth,
+            VoiceGroup::MonoFirst,
+            VoiceGroup::MonoSecond,
+            VoiceGroup::MonoThird,
+            VoiceGroup::MonoFourth,
+            VoiceGroup::MonoFifth,
+            VoiceGroup::MonoSixth,
+            VoiceGroup::MonoSeventh,
+            VoiceGroup::MonoEighth,
         ] {
             assert_eq!(selected.group(&patch), expected);
             selected.toggle(&patch);
