@@ -54,6 +54,7 @@ use ssd1306::{I2CDisplayInterface, Ssd1306Async};
 
 use crate::I2c1Bus;
 use crate::VERSION;
+use crate::dac_volume::{INITIAL_DAC_VOLUME, dac_volume_percentage};
 use crate::display_diff::{DisplayDiff, Screen};
 use crate::led::INITIAL_BRIGHTNESS;
 use crate::mapping::{
@@ -800,6 +801,7 @@ where
 fn draw_mix<D>(
     display: &mut D,
     headphone_volume: u8,
+    dac_volume: u8,
     parameters: MixParameters,
 ) -> Result<(), D::Error>
 where
@@ -825,7 +827,13 @@ where
     )
     .draw(display)?;
     EncoderDisplay::new(2, "Main", Some(&main_gain), Point::new(7, 37)).draw(display)?;
-    EncoderDisplay::new(3, "■x■", None, Point::new(7, 47)).draw(display)?;
+    EncoderDisplay::new(
+        3,
+        "Volume",
+        Some(&percentage_bar(dac_volume_percentage(dac_volume))),
+        Point::new(7, 47),
+    )
+    .draw(display)?;
     EncoderDisplay::new(4, "Pan", Some(&pan), Point::new(7, 57)).draw(display)?;
     draw_screen_border(display)
 }
@@ -1020,6 +1028,7 @@ struct MenuState {
 struct DisplayState {
     setting: Option<DisplaySetting>,
     volume: u8,
+    dac_volume: u8,
     keypad_octave_shift: i8,
     chord_mode: ChordMode,
     cutoff: u8,
@@ -1071,6 +1080,7 @@ impl DisplayState {
         Self {
             setting: None,
             volume: INITIAL_VOLUME,
+            dac_volume: INITIAL_DAC_VOLUME,
             keypad_octave_shift: INITIAL_KEYPAD_OCTAVE_SHIFT,
             chord_mode: ChordMode::None,
             cutoff: 64,
@@ -1379,7 +1389,12 @@ fn draw_screen<D>(
             let _ = draw_lfo_pair(display, state, *first);
         }
         Some(DisplaySetting::Mix) => {
-            let _ = draw_mix(display, state.volume, state.mix_parameters);
+            let _ = draw_mix(
+                display,
+                state.volume,
+                state.dac_volume,
+                state.mix_parameters,
+            );
         }
         Some(DisplaySetting::About(about)) => {
             let _ = about.draw(display);
@@ -2171,6 +2186,11 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                 }
                 MIX_CHANGED_EVENT_IDENTIFIER => match event.id {
                     1 => state.mix_parameters.main_gain = Some(event.value.min(100) as u8),
+                    2 if (u16::from(INITIAL_DAC_VOLUME)..=u16::from(u8::MAX))
+                        .contains(&event.value) =>
+                    {
+                        state.dac_volume = event.value as u8;
+                    }
                     3 => {
                         state.mix_parameters.pan = Some((event.value as i16 as i8).clamp(-100, 100))
                     }

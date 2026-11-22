@@ -189,12 +189,12 @@ Changing the mode stops any held notes. The selected mode is saved with the patc
 
 ## Mixing sounds
 
-### Mix
+### Sound Mix
 
-On the **SOUND MIX** screen, encoder 1 adjusts headphone volume, encoder 2 adjusts main gain, and encoder 4 adjusts panning. 
+On the **SOUND MIX** screen, encoder 1 adjusts headphone volume, encoder 2 adjusts main gain, encoder 3 adjusts the codec's DAC volume from 0 dB to mute, and encoder 4 adjusts panning. DAC volume starts at 0 dB and is not saved with patches.
 
 ```ruby
-               │ HEADPHONE       │ MAIN GAIN             │ X               │ PANNING
+               │ HEADPHONE       │ MAIN GAIN             │ VOLUME          │ PANNING
                │                 │     ╭────────────╮    │                 │
 │              │                 │     │    MIX     │    │                 │                 │
 │             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │

@@ -16,6 +16,9 @@ mod midi_input;
 #[path = "../../../src/filter_control.rs"]
 mod filter_control;
 
+#[path = "../../../src/dac_volume.rs"]
+mod dac_volume;
+
 #[path = "../../../src/voice_selection.rs"]
 mod voice_selection;
 

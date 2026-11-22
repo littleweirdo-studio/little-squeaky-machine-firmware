@@ -10,11 +10,12 @@ use embassy_time::{Duration, Timer};
 use esp_alloc as _;
 use esp_println::println;
 
-use crate::I2c1Bus;
+use crate::{I2c1Bus, dac_volume::INITIAL_DAC_VOLUME};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum CodecEvent {
     ChangeVolume(u8),
+    ChangeDacVolume(u8),
     ConfigureFilter(CodecFilterConfiguration),
     SetSurroundEnabled(bool),
     SetSurroundDepth(u8),
@@ -92,6 +93,9 @@ pub async fn codec_task(i2c_bus: &'static I2c1Bus) {
                     sgtl500.power_up().await
                 );
                 let _ = sgtl500.headphone_volume(volume).await;
+                if let Err(error) = sgtl500.dac_volume(INITIAL_DAC_VOLUME).await {
+                    println!("failed to set initial DAC volume: {:?}", error);
+                }
                 let _ = sgtl500
                     .select_adc_input(driver_sgtl5000::AdcInputSources::LineIn)
                     .await;
@@ -156,6 +160,11 @@ pub async fn codec_task(i2c_bus: &'static I2c1Bus) {
                     println!("failed to change headphone volume: {:?}", error);
                 }
                   let _ = sgtl500.unmute_headphone().await;
+            }
+            CodecEvent::ChangeDacVolume(value) => {
+                if let Err(error) = sgtl500.dac_volume(value).await {
+                    println!("failed to change DAC volume: {:?}", error);
+                }
             }
             CodecEvent::SetSurroundEnabled(enabled) => {
                 if let Err(error) = sgtl500.set_surround_enabled(enabled).await {

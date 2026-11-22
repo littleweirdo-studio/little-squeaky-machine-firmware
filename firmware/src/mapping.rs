@@ -16,6 +16,7 @@ use crate::{
     PATCH_SAVE_DMA_RESUME_CHANNEL, PATCH_SAVE_DMA_RESUMED_CHANNEL, PATCH_SAVE_REQUEST_CHANNEL,
     PATCH_SAVE_RESULT_CHANNEL,
     codec::{CODEC_SIGNAL, CodecEvent},
+    dac_volume::{INITIAL_DAC_VOLUME, step_dac_volume},
     encoder, keyboard_input,
     led::{
         INITIAL_BRIGHTNESS, LED_BRIGHTNESS_CHANNEL, LED_MESSAGE_CHANNEL, LED_POWER_CHANNEL,
@@ -733,6 +734,7 @@ pub async fn mapping_task() {
     let seq_active = false;
 
     let mut volume = INITIAL_VOLUME;
+    let mut dac_volume = INITIAL_DAC_VOLUME;
     let mut voice: u8 = 0;
     let mut cutoff: u8 = 64;
     let mut envelope_edit_mode = false;
@@ -1526,6 +1528,22 @@ pub async fn mapping_task() {
                                 event.value == encoder::ENCODER_CLOCKWISE,
                             )
                             .await;
+                        }
+                        2 => {
+                            dac_volume = step_dac_volume(
+                                dac_volume,
+                                event.value == encoder::ENCODER_CLOCKWISE,
+                            );
+                            CODEC_SIGNAL
+                                .send(CodecEvent::ChangeDacVolume(dac_volume))
+                                .await;
+                            NAVIGATION_SIGNAL
+                                .send(Event {
+                                    event_identifier: MIX_CHANGED_EVENT_IDENTIFIER,
+                                    id: 2,
+                                    value: u16::from(dac_volume),
+                                })
+                                .await;
                         }
                         1 | 3 => {
                             let control = if event.id == 1 {
