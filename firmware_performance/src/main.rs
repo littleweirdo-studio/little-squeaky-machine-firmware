@@ -1,12 +1,27 @@
 #![no_std]
 #![no_main]
 
-use alloc::{string::String, sync::Arc, vec, vec::Vec};
+mod display_text;
+mod encoder_navigation;
+#[path = "../../firmware/src/progress_bar.rs"]
+mod progress_bar;
+
+use alloc::{format, string::String, sync::Arc, vec, vec::Vec};
 use core::hint::black_box;
 
 use embassy_executor::Spawner;
+use embassy_time::{Duration, Timer};
+use embedded_graphics::{
+    Drawable,
+    mono_font::MonoTextStyle,
+    pixelcolor::BinaryColor,
+    prelude::{DrawTarget, Point},
+    text::{Baseline, Text},
+};
+use embedded_graphics_unicodefonts::MONO_6X10;
 use esp_alloc::heap_allocator;
 use esp_backtrace as _;
+use esp_hal::gpio::{Input, InputConfig, Pull};
 use esp_hal::rtc_cntl::Rtc;
 use esp_hal::{peripherals::Peripherals, ram};
 use esp_println::println;
@@ -34,6 +49,10 @@ use little_weirdo::{
     },
 };
 use little_weirdo_filesystem::WeirdoFileSystem;
+use ssd1306::{
+    I2CDisplayInterface, Ssd1306, mode::DisplayConfig, prelude::DisplayRotation,
+    size::DisplaySize128x64,
+};
 
 use esp_hal::timer::timg::TimerGroup;
 
@@ -57,13 +76,78 @@ const MEASURED_BLOCKS: usize = 64;
 const WARMUP_FRAMES: usize = SAMPLE_RATE as usize;
 const SOUNDBANK_SIZE: u32 = 0x200000;
 const WAVEFORM_BYTES: usize = 1200;
+const COMPONENT_WORKLOADS: usize = 13;
 
+#[derive(Clone, Copy)]
 struct BenchmarkResult {
     total_us: u64,
     min_us: u64,
     max_us: u64,
     deadline_misses: u32,
     nonzero_frames: usize,
+}
+
+struct PatchResult {
+    index: u16,
+    notes: usize,
+    reload_us: u64,
+    onset: BenchmarkResult,
+    warmed: BenchmarkResult,
+}
+
+struct ComponentResult {
+    name: &'static str,
+    result: BenchmarkResult,
+}
+
+type DisplayPage = [String; 6];
+
+fn draw_page<D: DrawTarget<Color = BinaryColor>>(display: &mut D, page: &DisplayPage)
+where
+    D::Error: core::fmt::Debug,
+{
+    display.clear(BinaryColor::Off).expect("OLED clear failed");
+    let style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    for (row, line) in page.iter().enumerate() {
+        Text::with_baseline(
+            &display_text::fit_line(line),
+            Point::new(0, row as i32 * 10),
+            style,
+            Baseline::Top,
+        )
+        .draw(display)
+        .expect("OLED drawing failed");
+    }
+}
+
+fn progress_page(completed: usize, total: usize, stage: &str) -> DisplayPage {
+    let percentage = display_text::progress_percentage(completed, total);
+    [
+        "PERFORMANCE TEST".into(),
+        "RUNNING".into(),
+        stage.into(),
+        format!(
+            "{} {}%",
+            progress_bar::percentage_bar(percentage),
+            percentage
+        ),
+        format!("{completed}/{total} workloads"),
+        "Please wait".into(),
+    ]
+}
+
+fn result_page(title: String, name: String, result: &BenchmarkResult) -> DisplayPage {
+    let frames = (MEASURED_BLOCKS * BLOCK_FRAMES) as u64;
+    let mean_ns = result.total_us * 1_000 / frames;
+    let budget = result.total_us * u64::from(SAMPLE_RATE) * 10_000 / (frames * 1_000_000);
+    [
+        title,
+        name,
+        format!("Avg {mean_ns}ns {}.{:02}%", budget / 100, budget % 100),
+        format!("us {}-{}", result.min_us, result.max_us),
+        format!("Miss {}/{}", result.deadline_misses, MEASURED_BLOCKS),
+        format!("NZ {}/{}", result.nonzero_frames, frames),
+    ]
 }
 
 fn print_table_header() {
@@ -110,9 +194,17 @@ fn read_soundbank_value(filesystem: &mut WeirdoFileSystem<FlashStorage>, key: u3
     buffer
 }
 
-fn benchmark(rtc: &Rtc<'_>, name: &str, mut operation: impl FnMut(usize) -> i16) {
+fn benchmark(
+    rtc: &Rtc<'_>,
+    results: &mut Vec<ComponentResult>,
+    progress: &mut impl FnMut(&str),
+    name: &'static str,
+    mut operation: impl FnMut(usize) -> i16,
+) {
     let result = benchmark_after_warmup(rtc, WARMUP_FRAMES, &mut operation);
     print_result(name, &result);
+    results.push(ComponentResult { name, result });
+    progress(name);
 }
 
 fn benchmark_after_warmup(
@@ -152,7 +244,13 @@ fn benchmark_after_warmup(
     }
 }
 
-fn benchmark_components(rtc: &Rtc<'_>, patch: &Patch, waveforms: &Arc<BoxedWaveforms>) {
+fn benchmark_components(
+    rtc: &Rtc<'_>,
+    patch: &Patch,
+    waveforms: &Arc<BoxedWaveforms>,
+    progress: &mut impl FnMut(&str),
+) -> Vec<ComponentResult> {
+    let mut results = Vec::new();
     let input: [i16; 64] = core::array::from_fn(|i| (i as i32 * 900 - 28_000) as i16);
 
     let mut oscillator_config = patch.voices[0];
@@ -162,28 +260,44 @@ fn benchmark_components(rtc: &Rtc<'_>, patch: &Patch, waveforms: &Arc<BoxedWavef
     oscillator_config.noise = NoiseKind::None;
     let mut oscillator =
         WaveformOscillator::new(oscillator_config, SAMPLE_RATE as u16, Arc::clone(waveforms));
-    benchmark(rtc, "component oscillator", |_| oscillator.clock(None));
+    benchmark(rtc, &mut results, progress, "component oscillator", |_| {
+        oscillator.clock(None)
+    });
 
     let mut lfo_config = patch.lfos[0];
     lfo_config.soundbank_index = 0;
     lfo_config.time = 25;
     let mut lfo =
         WaveformOscillator::new_lfo(lfo_config, SAMPLE_RATE as u16, Arc::clone(waveforms));
-    benchmark(rtc, "component LFO", |_| lfo.clock(None));
+    benchmark(rtc, &mut results, progress, "component LFO", |_| {
+        lfo.clock(None)
+    });
 
     let mut envelope_config = patch.envelops[0];
     envelope_config.attack_time = 5_000;
     let mut envelope = EnvelopeGenerator::new(envelope_config, SAMPLE_RATE as u16);
     envelope.open_gate();
-    benchmark(rtc, "component envelope attack", |_| envelope.clock(None));
+    benchmark(
+        rtc,
+        &mut results,
+        progress,
+        "component envelope attack",
+        |_| envelope.clock(None),
+    );
 
     let mut noise = NoiseGenerator::new(NoiseKind::White, 1);
-    benchmark(rtc, "component white noise", |_| noise.sample());
+    benchmark(rtc, &mut results, progress, "component white noise", |_| {
+        noise.sample()
+    });
 
     let mixer = Mixer::new(patch.mixer_config);
-    benchmark(rtc, "component mixer voice gain", |frame| {
-        mixer.apply_voice_gain(black_box(input[frame % input.len()]), 50)
-    });
+    benchmark(
+        rtc,
+        &mut results,
+        progress,
+        "component mixer voice gain",
+        |frame| mixer.apply_voice_gain(black_box(input[frame % input.len()]), 50),
+    );
 
     let mut filter_config = FilterConfig {
         enabled: true,
@@ -198,7 +312,7 @@ fn benchmark_components(rtc: &Rtc<'_>, patch: &Patch, waveforms: &Arc<BoxedWavef
     ] {
         filter_config.slope = slope;
         let mut filter = Filter::new(filter_config);
-        benchmark(rtc, name, |frame| {
+        benchmark(rtc, &mut results, progress, name, |frame| {
             filter.clock(black_box(input[frame % input.len()]))
         });
     }
@@ -212,7 +326,7 @@ fn benchmark_components(rtc: &Rtc<'_>, patch: &Patch, waveforms: &Arc<BoxedWavef
         filter
             .set_coefficient_cache_capacity(cache_entries)
             .expect("filter benchmark cache allocation failed");
-        benchmark(rtc, name, |frame| {
+        benchmark(rtc, &mut results, progress, name, |frame| {
             filter_config.cutoff_frequency = 1_000 + (frame % 101) as u16 * 100;
             filter.reload(filter_config);
             filter.clock(black_box(input[frame % input.len()]))
@@ -225,18 +339,26 @@ fn benchmark_components(rtc: &Rtc<'_>, patch: &Patch, waveforms: &Arc<BoxedWavef
         kind: KindOfOverdrive::Soft,
         gain_percentage: 25,
     });
-    benchmark(rtc, "component overdrive", |frame| {
-        overdrive.clock(black_box(input[frame % input.len()]))
-    });
+    benchmark(
+        rtc,
+        &mut results,
+        progress,
+        "component overdrive",
+        |frame| overdrive.clock(black_box(input[frame % input.len()])),
+    );
 
     let mut bitcrunch = Bitcrunch::new(BitcrunchConfiguration {
         enabled: true,
         quantize_step: 256,
         sample_hold_interval: 4,
     });
-    benchmark(rtc, "component bitcrunch", |frame| {
-        bitcrunch.clock(black_box(input[frame % input.len()]))
-    });
+    benchmark(
+        rtc,
+        &mut results,
+        progress,
+        "component bitcrunch",
+        |frame| bitcrunch.clock(black_box(input[frame % input.len()])),
+    );
 
     let mut delay = Delay::new(
         DelayConfiguration {
@@ -249,7 +371,7 @@ fn benchmark_components(rtc: &Rtc<'_>, patch: &Patch, waveforms: &Arc<BoxedWavef
         },
         SAMPLE_RATE as u16,
     );
-    benchmark(rtc, "component delay", |frame| {
+    benchmark(rtc, &mut results, progress, "component delay", |frame| {
         delay.clock(black_box(input[frame % input.len()]))
     });
 
@@ -263,9 +385,10 @@ fn benchmark_components(rtc: &Rtc<'_>, patch: &Patch, waveforms: &Arc<BoxedWavef
         },
         SAMPLE_RATE as u16,
     );
-    benchmark(rtc, "component flanger", |frame| {
+    benchmark(rtc, &mut results, progress, "component flanger", |frame| {
         flanger.clock(black_box(input[frame % input.len()]))
     });
+    results
 }
 
 esp_bootloader_esp_idf::esp_app_desc!();
@@ -283,6 +406,48 @@ async fn main(_spawner: Spawner) {
 
     // Initialize PSRAM and add it as a heap memory region
     esp_alloc::psram_allocator!(peripherals.PSRAM, esp_hal::psram);
+
+    let i2c_config =
+        esp_hal::i2c::master::Config::default().with_frequency(esp_hal::time::Rate::from_khz(400));
+    let i2c = esp_hal::i2c::master::I2c::new(peripherals.I2C0, i2c_config)
+        .expect("failed to initialize OLED I2C")
+        .with_sda(peripherals.GPIO47)
+        .with_scl(peripherals.GPIO48);
+    let interface = I2CDisplayInterface::new(i2c);
+    let mut display = Ssd1306::new(interface, DisplaySize128x64, DisplayRotation::Rotate180)
+        .into_buffered_graphics_mode();
+    let display_ready = match display.init() {
+        Ok(()) => {
+            println!("> OLED initialized");
+            true
+        }
+        Err(error) => {
+            println!(
+                "> OLED initialization failed: {error:?}; results remain available over serial"
+            );
+            false
+        }
+    };
+    if display_ready {
+        draw_page(
+            &mut display,
+            &[
+                "PERFORMANCE TEST".into(),
+                "RUNNING".into(),
+                "Loading soundbank".into(),
+                format!("{} 0%", progress_bar::percentage_bar(0)),
+                String::new(),
+                "Please wait".into(),
+            ],
+        );
+        if let Err(error) = display.flush() {
+            println!("> OLED update failed: {error:?}");
+        }
+    }
+
+    let input_config = InputConfig::default().with_pull(Pull::Up);
+    let encoder_a = Input::new(peripherals.GPIO16, input_config);
+    let encoder_b = Input::new(peripherals.GPIO8, input_config);
 
     let timg0 = TimerGroup::new(peripherals.TIMG0);
     let software_interrupt =
@@ -351,6 +516,28 @@ async fn main(_spawner: Spawner) {
 
     let patches = Arc::new(patches_on_heap);
 
+    let total_workloads = usize::from(patch_count) * 2 + COMPONENT_WORKLOADS;
+    if display_ready {
+        draw_page(&mut display, &progress_page(0, total_workloads, "Starting"));
+        if let Err(error) = display.flush() {
+            println!("> OLED update failed: {error:?}");
+        }
+    }
+    let mut completed_workloads = 0usize;
+    let mut progress = |stage: &str| {
+        completed_workloads += 1;
+        if display_ready {
+            let stage = stage.strip_prefix("component ").unwrap_or(stage);
+            draw_page(
+                &mut display,
+                &progress_page(completed_workloads, total_workloads, stage),
+            );
+            if let Err(error) = display.flush() {
+                println!("> OLED update failed: {error:?}");
+            }
+        }
+    };
+
     println!("\n=== WHOLE SYNTH: ALL PATCHES ===");
     print_table_header();
     let mut worst_block_us = 0;
@@ -358,6 +545,7 @@ async fn main(_spawner: Spawner) {
     let mut worst_phase = "";
     let mut total_misses = 0u32;
     let mut silent_phases = 0u32;
+    let mut patch_results = Vec::with_capacity(usize::from(patch_count));
     for index in 0..patch_count {
         let patch = &patches.data[usize::from(index)].data;
         println!(
@@ -402,10 +590,12 @@ async fn main(_spawner: Spawner) {
             let [left, right] = synth.clock_and_output();
             black_box(left) | black_box(right)
         });
+        progress(&format!("P{index} onset"));
         let warmed = benchmark_after_warmup(&rtc, WARMUP_FRAMES, |_| {
             let [left, right] = synth.clock_and_output();
             black_box(left) | black_box(right)
         });
+        progress(&format!("P{index} warm"));
         for (phase, result) in [("note onset", onset), ("after warmup", warmed)] {
             print_result(phase, &result);
             total_misses += result.deadline_misses;
@@ -416,11 +606,25 @@ async fn main(_spawner: Spawner) {
                 worst_phase = phase;
             }
         }
+        patch_results.push(PatchResult {
+            index,
+            notes: note_count,
+            reload_us: patch_load_us / 10,
+            onset,
+            warmed,
+        });
     }
 
     println!("\n=== COMPONENTS ===");
     print_table_header();
-    benchmark_components(&rtc, &patches.data[0].data, &wt);
+    let component_results = benchmark_components(&rtc, &patches.data[0].data, &wt, &mut progress);
+    assert_eq!(
+        component_results.len(),
+        COMPONENT_WORKLOADS,
+        "component progress count is out of date"
+    );
+    drop(progress);
+    assert_eq!(completed_workloads, total_workloads);
 
     let deadline_units = BLOCK_FRAMES as i64 * 1_000_000;
     let remaining_units = deadline_units - worst_block_us as i64 * i64::from(SAMPLE_RATE);
@@ -451,4 +655,96 @@ async fn main(_spawner: Spawner) {
         "> Performance run complete; heap free: {} bytes",
         esp_alloc::HEAP.free()
     );
+
+    let mut pages: Vec<DisplayPage> =
+        Vec::with_capacity(1 + patch_results.len() * 3 + component_results.len());
+    pages.push([
+        "DONE turn enc 1".into(),
+        format!("Headroom {sign}{}.{:02}%", magnitude / 100, magnitude % 100),
+        format!(
+            "Worst P{worst_patch_index} {}",
+            if worst_phase == "note onset" {
+                "onset"
+            } else {
+                "warm"
+            }
+        ),
+        format!("Max {worst_block_us}us"),
+        format!(
+            "Miss {total_misses}/{}",
+            u32::from(patch_count) * 2 * MEASURED_BLOCKS as u32
+        ),
+        format!("Silent {silent_phases}/{}", u32::from(patch_count) * 2),
+    ]);
+    for result in &patch_results {
+        let patch = &patches.data[usize::from(result.index)].data;
+        pages.push([
+            format!("P{} info", result.index),
+            patch.name.clone(),
+            format!("{:?} notes {}", patch.synth_config.mode, result.notes),
+            format!(
+                "FM:{} F:{} X:{}",
+                u8::from(patch.fm_config.enabled),
+                u8::from(patch.filter_config.enabled && !patch.external_filter),
+                u8::from(patch.external_filter)
+            ),
+            format!(
+                "D{} F{} O{} B{}",
+                u8::from(patch.delay_config.enabled),
+                u8::from(patch.flanger_config.enabled),
+                u8::from(patch.overdrive_config.enabled),
+                u8::from(patch.bitcrunch_config.enabled)
+            ),
+            format!("Reload {}us", result.reload_us),
+        ]);
+        pages.push(result_page(
+            format!("P{} onset", result.index),
+            patch.name.clone(),
+            &result.onset,
+        ));
+        pages.push(result_page(
+            format!("P{} warm", result.index),
+            patch.name.clone(),
+            &result.warmed,
+        ));
+    }
+    for component in &component_results {
+        let name = match component.name {
+            "component filter modulation / no cache" => "filter mod no cache",
+            "component filter modulation / 512-entry cache" => "filter mod cached",
+            name => name.strip_prefix("component ").unwrap_or(name),
+        };
+        pages.push(result_page("Part".into(), name.into(), &component.result));
+    }
+    let page_count = pages.len();
+    for (index, page) in pages.iter_mut().enumerate() {
+        page[0] = format!("{}/{} {}", index + 1, page_count, page[0]);
+    }
+
+    let mut page_index = 0usize;
+    let mut encoder =
+        encoder_navigation::EncoderNavigation::new(encoder_a.is_high(), encoder_b.is_high());
+    println!("> OLED results: page 1/{page_count}; turn encoder 1 to scroll");
+    if display_ready {
+        draw_page(&mut display, &pages[page_index]);
+        if let Err(error) = display.flush() {
+            println!("> OLED update failed: {error:?}");
+        }
+    }
+    loop {
+        if let Some(clockwise) = encoder.update(encoder_a.is_high(), encoder_b.is_high()) {
+            let next = encoder_navigation::scroll(page_index, page_count, clockwise);
+            if next != page_index {
+                page_index = next;
+                println!("> OLED results: page {}/{}", page_index + 1, page_count);
+                if display_ready {
+                    draw_page(&mut display, &pages[page_index]);
+                    if let Err(error) = display.flush() {
+                        println!("> OLED update failed: {error:?}");
+                    }
+                }
+            }
+        }
+        Timer::after(Duration::from_millis(1)).await;
+    }
 }

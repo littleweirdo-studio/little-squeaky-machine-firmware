@@ -17,6 +17,7 @@ mod synth;
 use synth::synth_loop;
 
 mod notifications;
+mod progress_bar;
 
 mod midi_uart;
 use midi_uart::midi_uart_task;

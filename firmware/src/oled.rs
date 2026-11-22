@@ -55,6 +55,7 @@ use ssd1306::{I2CDisplayInterface, Ssd1306Async};
 use crate::I2c1Bus;
 use crate::VERSION;
 use crate::dac_volume::{INITIAL_DAC_VOLUME, dac_volume_percentage};
+use crate::progress_bar::percentage_bar;
 use crate::display_diff::{DisplayDiff, Screen};
 use crate::led::INITIAL_BRIGHTNESS;
 use crate::mapping::{
@@ -310,17 +311,6 @@ fn read_waveform_samples(
 fn octave_range(octave_shift: i8) -> String {
     let first_octave = octave_shift + 3;
     format!("C{}-G{}", first_octave, first_octave + 1)
-}
-
-fn percentage_bar(value: u8) -> String {
-    let fill_steps = (value.min(100) as usize * 40 + 50) / 100;
-    let fill_levels = [' ', '⢀', '⣀', '⣄', '⣤', '⣴', '⣶', '⣾', '⣿'];
-    let mut bar = String::new();
-    for character_index in 0..5 {
-        let character_fill = fill_steps.saturating_sub(character_index * 8).min(8);
-        bar.push(fill_levels[character_fill]);
-    }
-    bar
 }
 
 fn routing_amount_bar(amount: u16) -> String {

@@ -41,6 +41,12 @@ Alternatively, run `./build_run_performance.sh` from the repository root.
 
 This flashes the performance application and opens the serial monitor, replacing the normal
 application. Reflash the normal firmware afterward. Keep a backup of the soundbank before flashing.
+The OLED shows a progress bar counting completed synth and component workloads, then its headroom
+summary. Turn encoder 1 to scroll through patch details, both synth measurements for every patch, and all component
+measurements. `NZ` is the count of nonzero frames; on patch detail pages `F` means the internal
+filter, `X` the external filter, and `D`, `F`, `O`, and `B` on the following line indicate delay,
+flanger, overdrive, and bitcrunch. Long display lines end in `~`; the complete report is printed
+over serial.
 
 The benchmark loads all declared waveforms and soundbank patches (up to 256, the synth's index
 limit). It reports each patch's configuration, patch reload time, and synth rendering with the
