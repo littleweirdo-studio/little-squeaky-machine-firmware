@@ -25,6 +25,42 @@ modules are not run by that command. The ESP target does not provide Rust's stan
 Test modules remain private children of their corresponding implementation modules so they can
 exercise private functions.
 
+### ESP32-S3 synth performance
+
+The separate [`firmware_performance/`](firmware_performance/) application benchmarks Little
+Weirdo on the ESP32-S3, not in the host test suite. Install the ESP Rust toolchain and `espflash`,
+connect the device, and make sure its flash already contains a compatible soundbank at
+`0x00220000`. From the repository root, run:
+
+```sh
+cd firmware_performance
+cargo run --release
+```
+
+Alternatively, run `./build_run_performance.sh` from the repository root.
+
+This flashes the performance application and opens the serial monitor, replacing the normal
+application. Reflash the normal firmware afterward. Keep a backup of the soundbank before flashing.
+
+The benchmark loads all declared waveforms and soundbank patches (up to 256, the synth's index
+limit). It reports each patch's configuration, patch reload time, and synth rendering with the
+maximum supported held notes, both from note onset and after warmup. It also measures individual
+oscillators, envelopes, noise, mixer, filters (including modulation with and without the
+coefficient cache), and effects.
+
+Each result uses 64 blocks of 1,100 frames at 44.1 kHz. The audio deadline is about 24,943.31 µs
+per block; budget is the average processing time as a percentage of that deadline. Block min/max,
+deadline misses and nonzero frames help identify timing spikes and silent workloads. Results
+include an overall synth headroom score: the percentage of the block deadline remaining after the
+slowest measured whole-synth block across all patches and both phases. A negative score means that
+block exceeded the deadline. The report identifies the slowest patch and phase, totals deadline
+misses, and counts completely silent phases. Individual component timings are excluded from the
+overall score.
+
+Results include measurement and loop overhead and interrupts. They measure standalone processing,
+not I2S, DMA, codec, or other firmware tasks, so they are not end-to-end hardware audio latency or
+a guarantee that the complete firmware meets its deadlines.
+
 ## Credits
 
 - [Small Braille ASCII Font](https://patorjk.com/software/taag/#p=display&f=Small+Braille&t=LITTLE+WEIRDO&x=rainbow1&v=1&h=1&w=80&we=false)
