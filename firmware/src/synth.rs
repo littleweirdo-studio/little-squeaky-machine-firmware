@@ -43,6 +43,7 @@ use crate::notifications::{
     notify_lfo_setting, notify_lfo_settings, notify_machine_mode, notify_mix_settings,
     notify_overdrive_setting, notify_overdrive_settings, notify_patch_save_result,
     notify_routing_setting, notify_routing_settings, notify_voice_parameters, notify_voice_tuning,
+    sync_effect_switches,
 };
 
 use crate::{
@@ -471,6 +472,7 @@ pub fn synth_loop() {
     let initial_patch = synth.control().get_current_patch();
     let mut filter_enabled = initial_patch.filter_config.enabled;
     let mut external_filter = initial_patch.external_filter;
+    sync_effect_switches(&mut synth, filter_enabled);
     notify_codec_filter_state(&mut synth, filter_enabled && external_filter);
     let mut last_lfo_codec_cutoff: Option<u16> = None;
     let mut mix_pan = initial_patch.mixer_config.balance;
@@ -665,6 +667,7 @@ pub fn synth_loop() {
                                     filter_enabled && external_filter,
                                 );
                                 notify_filter_settings(&mut synth, filter_enabled, external_filter);
+                                sync_effect_switches(&mut synth, filter_enabled);
                                 selected_voice = VoiceSelection::default();
                                 selected_envelope = VoiceSelection::default();
                                 crate::GROUP_ENVELOPE_ENABLED.store(

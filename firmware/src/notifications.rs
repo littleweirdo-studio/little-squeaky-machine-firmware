@@ -10,18 +10,18 @@ use little_weirdo::{
     },
 };
 use little_weirdo_gui::{Event, NAVIGATION_SIGNAL};
-use smart_leds::colors;
 
 use crate::{
-    led::{LED_MESSAGE_CHANNEL, LedMessage},
+    encoder_highlights::EffectSwitch,
     mapping::{
         BITCRUNCH_CHANGED_EVENT_IDENTIFIER, DELAY_CHANGED_EVENT_IDENTIFIER,
         ENVELOPE_CHANGED_EVENT_IDENTIFIER, FILTER_CHANGED_EVENT_IDENTIFIER,
-        FLANGER_CHANGED_EVENT_IDENTIFIER, FM_CHANGED_EVENT_IDENTIFIER, FM_KEY_LED_ID,
+        FLANGER_CHANGED_EVENT_IDENTIFIER, FM_CHANGED_EVENT_IDENTIFIER,
         LFO_CHANGED_EVENT_IDENTIFIER, MACHINE_MODE_CHANGED_EVENT_IDENTIFIER,
         MIX_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
         PATCH_SAVE_EVENT_IDENTIFIER, ROUTING_CHANGED_EVENT_IDENTIFIER,
         VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER, VOICE_TUNING_CHANGED_EVENT_IDENTIFIER,
+        update_effect_switch,
     },
 };
 
@@ -115,21 +115,23 @@ pub(super) fn notify_routing_settings(synth: &mut Synth) {
     }
 }
 
-fn notify_key1_led(enabled: bool) {
-    if LED_MESSAGE_CHANNEL
-        .try_send(LedMessage {
-            color: if enabled { colors::GREEN } else { colors::RED },
-            id: FM_KEY_LED_ID,
-        })
-        .is_err()
-    {
-        println!("key 1 LED update dropped: LED queue full");
-    }
+pub(super) fn sync_effect_switches(synth: &mut Synth, filter_enabled: bool) {
+    update_effect_switch(EffectSwitch::Filter, filter_enabled);
+    update_effect_switch(
+        EffectSwitch::Distortion,
+        synth.control().overdrive_settings().0,
+    );
+    update_effect_switch(EffectSwitch::Delay, synth.control().delay_settings().0);
+    update_effect_switch(EffectSwitch::Flanger, synth.control().flanger_settings().0);
+    update_effect_switch(
+        EffectSwitch::Bitcrunch,
+        synth.control().bitcrunch_settings().0,
+    );
 }
 
 pub(super) fn notify_filter_settings(synth: &mut Synth, enabled: bool, external_filter: bool) {
     let (_, cutoff, resonance, kind) = synth.control().filter_settings();
-    notify_key1_led(enabled);
+    update_effect_switch(EffectSwitch::Filter, enabled);
     let slope = match synth.control().filter_slope() {
         FilterSlope::Db12 => 0,
         FilterSlope::Db24 => 1,
@@ -163,7 +165,7 @@ pub(super) fn notify_filter_setting(
 ) {
     let (_, cutoff, resonance, kind) = synth.control().filter_settings();
     if id == 0 {
-        notify_key1_led(enabled);
+        update_effect_switch(EffectSwitch::Filter, enabled);
     }
     let value = match id {
         0 => enabled as u16,
@@ -192,7 +194,7 @@ pub(super) fn notify_filter_setting(
 
 pub(super) fn notify_overdrive_settings(synth: &mut Synth) {
     let (enabled, kind, threshold) = synth.control().overdrive_settings();
-    notify_key1_led(enabled);
+    update_effect_switch(EffectSwitch::Distortion, enabled);
     for (id, value) in [(0, enabled as u16), (1, kind as u16), (2, threshold)] {
         if NAVIGATION_SIGNAL
             .try_send(Event {
@@ -210,7 +212,7 @@ pub(super) fn notify_overdrive_settings(synth: &mut Synth) {
 pub(super) fn notify_overdrive_setting(synth: &mut Synth, id: u8) {
     let (enabled, kind, threshold) = synth.control().overdrive_settings();
     if id == 0 {
-        notify_key1_led(enabled);
+        update_effect_switch(EffectSwitch::Distortion, enabled);
     }
     let value = match id {
         0 => enabled as u16,
@@ -233,7 +235,7 @@ pub(super) fn notify_overdrive_setting(synth: &mut Synth, id: u8) {
 
 pub(super) fn notify_delay_settings(synth: &mut Synth) {
     let (enabled, time, mix, feedback) = synth.control().delay_settings();
-    notify_key1_led(enabled);
+    update_effect_switch(EffectSwitch::Delay, enabled);
     for (id, value) in [
         (0, enabled as u16),
         (1, time),
@@ -256,7 +258,7 @@ pub(super) fn notify_delay_settings(synth: &mut Synth) {
 pub(super) fn notify_delay_setting(synth: &mut Synth, id: u8) {
     let (enabled, time, mix, feedback) = synth.control().delay_settings();
     if id == 0 {
-        notify_key1_led(enabled);
+        update_effect_switch(EffectSwitch::Delay, enabled);
     }
     let value = match id {
         0 => enabled as u16,
@@ -280,7 +282,7 @@ pub(super) fn notify_delay_setting(synth: &mut Synth, id: u8) {
 
 pub(super) fn notify_flanger_settings(synth: &mut Synth) {
     let (enabled, base_delay, depth, rate, mix) = synth.control().flanger_settings();
-    notify_key1_led(enabled);
+    update_effect_switch(EffectSwitch::Flanger, enabled);
     for (id, value) in [
         (0, enabled as u16),
         (1, base_delay),
@@ -304,7 +306,7 @@ pub(super) fn notify_flanger_settings(synth: &mut Synth) {
 pub(super) fn notify_flanger_setting(synth: &mut Synth, id: u8) {
     let (enabled, base_delay, depth, rate, mix) = synth.control().flanger_settings();
     if id == 0 {
-        notify_key1_led(enabled);
+        update_effect_switch(EffectSwitch::Flanger, enabled);
     }
     let value = match id {
         0 => enabled as u16,
@@ -329,7 +331,7 @@ pub(super) fn notify_flanger_setting(synth: &mut Synth, id: u8) {
 
 pub(super) fn notify_bitcrunch_settings(synth: &mut Synth) {
     let (enabled, quantize_step, sample_hold_interval) = synth.control().bitcrunch_settings();
-    notify_key1_led(enabled);
+    update_effect_switch(EffectSwitch::Bitcrunch, enabled);
     for (id, value) in [
         (0, enabled as u16),
         (1, quantize_step),

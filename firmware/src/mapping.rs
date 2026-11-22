@@ -1,4 +1,5 @@
 use embassy_futures::select::{Either, select};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use esp_hal::{
     peripherals::Peripherals,
     system::{Cpu, CpuControl},
@@ -18,7 +19,10 @@ use crate::{
     codec::{CODEC_SIGNAL, CodecEvent},
     dac_volume::{INITIAL_DAC_VOLUME, step_dac_volume},
     encoder,
-    encoder_highlights::{EncoderMode, encoder_led_updates, led_color},
+    encoder_highlights::{
+        ActionSwitchStates, EffectSwitch, EffectSwitchStates, EncoderMode, action_key_colors,
+        action_keys_active, effect_for_mode, encoder_led_updates, led_color, octave_color,
+    },
     keyboard_input,
     led::{
         INITIAL_BRIGHTNESS, LED_BRIGHTNESS_CHANNEL, LED_MESSAGE_CHANNEL, LED_POWER_CHANNEL,
@@ -276,6 +280,60 @@ fn menu_action_key_is_active(
 
 async fn set_encoder_led_colors(color_index: u8, mode: EncoderMode) {
     for (id, color) in encoder_led_updates(color_index, mode) {
+        LED_MESSAGE_CHANNEL.send(LedMessage { color, id }).await;
+    }
+}
+
+static EFFECT_SWITCH_STATES: EffectSwitchStates = EffectSwitchStates::new();
+static EFFECT_SWITCH_CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+pub(crate) fn update_effect_switch(effect: EffectSwitch, enabled: bool) {
+    EFFECT_SWITCH_STATES.set(effect, enabled);
+    EFFECT_SWITCH_CHANGED.signal(());
+}
+
+fn action_key_highlighted(key_id: u8, mode: EncoderMode) -> bool {
+    let index = match key_id {
+        FM_KEY_ID => 0,
+        OVERDRIVE_KEY_ID => 1,
+        _ => return false,
+    };
+    action_keys_active(
+        mode,
+        crate::GROUP_ENVELOPE_ENABLED.load(core::sync::atomic::Ordering::Acquire),
+    )[index]
+}
+
+async fn set_action_key_led_colors(
+    color_index: u8,
+    mode: EncoderMode,
+    leds_enabled: bool,
+    surround_enabled: bool,
+) {
+    let switches = ActionSwitchStates {
+        effect: effect_for_mode(mode).and_then(|effect| EFFECT_SWITCH_STATES.get(effect)),
+        usb: crate::USB_MIDI_ENABLED.load(core::sync::atomic::Ordering::Acquire),
+        uart: crate::UART_MIDI_ENABLED.load(core::sync::atomic::Ordering::Acquire),
+        leds: leds_enabled,
+        surround: surround_enabled,
+    };
+    let key_colors = action_key_colors(
+        color_index,
+        mode,
+        crate::GROUP_ENVELOPE_ENABLED.load(core::sync::atomic::Ordering::Acquire),
+        &switches,
+    );
+    for (id, color) in [FM_KEY_LED_ID, OVERDRIVE_KEY_LED_ID]
+        .into_iter()
+        .zip(key_colors)
+    {
+        LED_MESSAGE_CHANNEL.send(LedMessage { color, id }).await;
+    }
+}
+
+async fn set_octave_led_colors(color_index: u8, octave: i8) {
+    let color = octave_color(color_index, octave);
+    for id in [DELAY_KEY_LED_ID, ENVELOPE_KEY_LED_ID] {
         LED_MESSAGE_CHANNEL.send(LedMessage { color, id }).await;
     }
 }
@@ -706,6 +764,8 @@ pub async fn mapping_task() {
         println!("patch selection unavailable: no patches found in soundbank");
     }
     set_encoder_led_colors(led_color_index, encoder_mode).await;
+    set_action_key_led_colors(led_color_index, encoder_mode, leds_enabled, surround_enabled).await;
+    set_octave_led_colors(led_color_index, keypad_octave_shift).await;
 
     let mut lane = 0;
     let mut pattern = 0;
@@ -716,12 +776,22 @@ pub async fn mapping_task() {
     loop {
         let event: Event = match select(
             MAPPING_SIGNAL.receive(),
-            PATCH_SAVE_REQUEST_CHANNEL.receive(),
+            select(
+                PATCH_SAVE_REQUEST_CHANNEL.receive(),
+                EFFECT_SWITCH_CHANGED.wait(),
+            ),
         )
         .await
         {
             Either::First(event) => event,
-            Either::Second(request) => {
+            Either::Second(Either::Second(())) => {
+                set_action_key_led_colors(
+                    led_color_index, encoder_mode, leds_enabled, surround_enabled,
+                )
+                .await;
+                continue;
+            }
+            Either::Second(Either::First(request)) => {
                 let patch_index = request.patch_index;
                 // Pause DMA before parking the synth core so its streams can be restarted cleanly.
                 PATCH_SAVE_DMA_PAUSE_CHANNEL.send(()).await;
@@ -879,6 +949,10 @@ pub async fn mapping_task() {
                 if gui_menu_open {
                     encoder_mode = EncoderMode::MainMenu;
                     set_encoder_led_colors(led_color_index, encoder_mode).await;
+                    set_action_key_led_colors(
+                        led_color_index, encoder_mode, leds_enabled, surround_enabled,
+                    )
+                    .await;
                 }
             }
             // GUI selection: activates the highlighted menu option or commits a patch choice.
@@ -987,6 +1061,10 @@ pub async fn mapping_task() {
                     }
                 };
                 set_encoder_led_colors(led_color_index, encoder_mode).await;
+                set_action_key_led_colors(
+                    led_color_index, encoder_mode, leds_enabled, surround_enabled,
+                )
+                .await;
                 NAVIGATION_SIGNAL
                     .send(Event {
                         event_identifier: GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER,
@@ -1465,6 +1543,11 @@ pub async fn mapping_task() {
                             };
                             note_led_color = led_color(led_color_index);
                             set_encoder_led_colors(led_color_index, encoder_mode).await;
+                            set_action_key_led_colors(
+                                led_color_index, encoder_mode, leds_enabled, surround_enabled,
+                            )
+                            .await;
+                            set_octave_led_colors(led_color_index, keypad_octave_shift).await;
                             NAVIGATION_SIGNAL
                                 .send(Event {
                                     event_identifier: LED_SHOW_CHANGED_EVENT_IDENTIFIER,
@@ -1783,6 +1866,7 @@ pub async fn mapping_task() {
 
                         if next_shift != keypad_octave_shift {
                             keypad_octave_shift = next_shift;
+                            set_octave_led_colors(led_color_index, keypad_octave_shift).await;
                             NAVIGATION_SIGNAL
                                 .send(Event {
                                     event_identifier: KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER,
@@ -1827,6 +1911,10 @@ pub async fn mapping_task() {
             keyboard_input::KEYPAD_EVENT_DOWN => {
                 if machine_mode_menu_active && event.id == MACHINE_MODE_SURROUND_KEY_ID {
                     surround_enabled = !surround_enabled;
+                    set_action_key_led_colors(
+                        led_color_index, encoder_mode, leds_enabled, surround_enabled,
+                    )
+                    .await;
                     CODEC_SIGNAL
                         .send(CodecEvent::SetSurroundEnabled(surround_enabled))
                         .await;
@@ -1913,12 +2001,10 @@ pub async fn mapping_task() {
                             suppress_key_release = Some(event.id);
                             encoder_mode = EncoderMode::MainMenu;
                             set_encoder_led_colors(led_color_index, encoder_mode).await;
-                            LED_MESSAGE_CHANNEL
-                                .send(LedMessage {
-                                    color: colors::BLACK,
-                                    id: PATCH_KEY_LED_ID,
-                                })
-                                .await;
+                            set_action_key_led_colors(
+                                led_color_index, encoder_mode, leds_enabled, surround_enabled,
+                            )
+                            .await;
                             continue;
                         }
                         PATCH_SAVE_KEY_ID => {
@@ -1956,12 +2042,10 @@ pub async fn mapping_task() {
                             suppress_key_release = Some(event.id);
                             encoder_mode = EncoderMode::MainMenu;
                             set_encoder_led_colors(led_color_index, encoder_mode).await;
-                            LED_MESSAGE_CHANNEL
-                                .send(LedMessage {
-                                    color: colors::BLACK,
-                                    id: PATCH_KEY_LED_ID,
-                                })
-                                .await;
+                            set_action_key_led_colors(
+                                led_color_index, encoder_mode, leds_enabled, surround_enabled,
+                            )
+                            .await;
                             continue;
                         }
                         _ => {}
@@ -1983,6 +2067,7 @@ pub async fn mapping_task() {
                     };
                     if next_shift != keypad_octave_shift {
                         keypad_octave_shift = next_shift;
+                        set_octave_led_colors(led_color_index, keypad_octave_shift).await;
                         NAVIGATION_SIGNAL
                             .send(Event {
                                 event_identifier: KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER,
@@ -2043,6 +2128,10 @@ pub async fn mapping_task() {
                         }
                         (enabled, 1)
                     };
+                    set_action_key_led_colors(
+                        led_color_index, encoder_mode, leds_enabled, surround_enabled,
+                    )
+                    .await;
                     NAVIGATION_SIGNAL
                         .send(Event {
                             event_identifier: MIDI_CHANGED_EVENT_IDENTIFIER,
@@ -2310,6 +2399,10 @@ pub async fn mapping_task() {
 
                 if event.id == FM_KEY_ID && led_show_menu_active && !seq_active && synth_active {
                     leds_enabled = !leds_enabled;
+                    set_action_key_led_colors(
+                        led_color_index, encoder_mode, leds_enabled, surround_enabled,
+                    )
+                    .await;
                     LED_POWER_CHANNEL.send(leds_enabled).await;
                     NAVIGATION_SIGNAL
                         .send(Event {
@@ -2666,6 +2759,9 @@ pub async fn mapping_task() {
                     if bitcrunch_menu_active && event.id == FM_KEY_ID {
                         led_remap = 99;
                     }
+                    if action_key_highlighted(event.id, encoder_mode) {
+                        led_remap = 99;
+                    }
                     if led_remap != 99 {
                         LED_MESSAGE_CHANNEL
                             .send(LedMessage {
@@ -2808,6 +2904,9 @@ pub async fn mapping_task() {
                     && !bitcrunch_menu_active
                 {
                     led_remap = FM_KEY_LED_ID;
+                }
+                if action_key_highlighted(event.id, encoder_mode) {
+                    led_remap = 99;
                 }
 
                 if remap != 99 {
