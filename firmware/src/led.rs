@@ -1,4 +1,4 @@
-use crate::REVISION_4;
+use crate::{REVISION_4, encoder_highlights::ENCODER_LED_IDS};
 use embassy_futures::select::{Either, select};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
@@ -39,12 +39,6 @@ pub const INITIAL_BRIGHTNESS: u8 = 10;
 // the two leds left of encoders
 pub const LED_ID_GENERAL_0: usize = 0;
 pub const LED_ID_GENERAL_1: usize = 1;
-// the leds below the four encoders
-pub const LED_ID_ENCODER_0: usize = 27;
-pub const LED_ID_ENCODER_1: usize = 28;
-pub const LED_ID_ENCODER_2: usize = 29;
-pub const LED_ID_ENCODER_3: usize = 30;
-
 #[embassy_executor::task]
 pub async fn led_task() {
     /*
@@ -65,10 +59,9 @@ pub async fn led_task() {
     set_led(&mut data, LED_ID_GENERAL_0, colors::GREEN);
     set_led(&mut data, LED_ID_GENERAL_1, colors::YELLOW);
 
-    set_led(&mut data, LED_ID_ENCODER_0, colors::PINK);
-    set_led(&mut data, LED_ID_ENCODER_1, colors::PINK);
-    set_led(&mut data, LED_ID_ENCODER_2, colors::PINK);
-    set_led(&mut data, LED_ID_ENCODER_3, colors::PINK);
+    for id in ENCODER_LED_IDS {
+        set_led(&mut data, usize::from(id), colors::PINK);
+    }
 
     let mut brightness_level = INITIAL_BRIGHTNESS;
     let mut leds_enabled = true;

@@ -18,11 +18,11 @@ use crate::{
     codec::{CODEC_SIGNAL, CodecEvent},
     dac_volume::{INITIAL_DAC_VOLUME, step_dac_volume},
     encoder,
-    encoder_highlights::{EncoderMode, encoder_colors, led_color},
+    encoder_highlights::{EncoderMode, encoder_led_updates, led_color},
     keyboard_input,
     led::{
-        INITIAL_BRIGHTNESS, LED_BRIGHTNESS_CHANNEL, LED_ID_ENCODER_0, LED_ID_ENCODER_1,
-        LED_ID_ENCODER_2, LED_ID_ENCODER_3, LED_MESSAGE_CHANNEL, LED_POWER_CHANNEL, LedMessage,
+        INITIAL_BRIGHTNESS, LED_BRIGHTNESS_CHANNEL, LED_MESSAGE_CHANNEL, LED_POWER_CHANNEL,
+        LedMessage,
     },
     synth::{PatchSaveResult, SoundBank},
     touch_input::{TOUCH_BUTTON_EVENT_DOWN, TOUCH_BUTTON_EVENT_UP},
@@ -275,21 +275,8 @@ fn menu_action_key_is_active(
 }
 
 async fn set_encoder_led_colors(color_index: u8, mode: EncoderMode) {
-    for (id, color) in [
-        LED_ID_ENCODER_0,
-        LED_ID_ENCODER_1,
-        LED_ID_ENCODER_2,
-        LED_ID_ENCODER_3,
-    ]
-    .into_iter()
-    .zip(encoder_colors(color_index, mode))
-    {
-        LED_MESSAGE_CHANNEL
-            .send(LedMessage {
-                color,
-                id: id as u8,
-            })
-            .await;
+    for (id, color) in encoder_led_updates(color_index, mode) {
+        LED_MESSAGE_CHANNEL.send(LedMessage { color, id }).await;
     }
 }
 

@@ -1,5 +1,8 @@
 use smart_leds::RGB8;
 
+// Encoder LEDs are ordered right-to-left in the LED chain.
+pub(crate) const ENCODER_LED_IDS: [u8; 4] = [30, 29, 28, 27];
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum GuiMenuOption {
@@ -121,6 +124,11 @@ pub(crate) fn encoder_colors(index: u8, mode: EncoderMode) -> [RGB8; 4] {
     active_encoders(mode).map(|active| if active { active_color } else { inactive_color })
 }
 
+pub(crate) fn encoder_led_updates(index: u8, mode: EncoderMode) -> [(u8, RGB8); 4] {
+    let colors = encoder_colors(index, mode);
+    core::array::from_fn(|encoder| (ENCODER_LED_IDS[encoder], colors[encoder]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -229,5 +237,23 @@ mod tests {
             .unwrap();
         assert!(output.r > 0);
         assert_eq!((output.g, output.b), (0, 0));
+    }
+
+    #[test]
+    fn encoder_led_updates_follow_the_reversed_physical_chain() {
+        let active = led_color(17);
+        let inactive = RGB8::new(160, 0, 0);
+        let bitcrunch = EncoderMode::Menu {
+            option: GuiMenuOption::Bitcrunch,
+            tuning: false,
+        };
+        assert_eq!(
+            encoder_led_updates(17, bitcrunch),
+            [(30, active), (29, active), (28, inactive), (27, inactive)]
+        );
+        assert_eq!(
+            encoder_led_updates(17, EncoderMode::PatchBrowser),
+            [(30, inactive), (29, inactive), (28, inactive), (27, active)]
+        );
     }
 }
