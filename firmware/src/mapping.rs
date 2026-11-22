@@ -1385,6 +1385,10 @@ pub async fn mapping_task() {
             */
             // Encoder rotation: routes knob turns to menu navigation or the active parameter.
             encoder::ENCODER_EVENT_ROTATION => {
+                if event.id >= 4 {
+                    println!("invalid encoder index {}", event.id);
+                    continue;
+                }
                 NAVIGATION_SIGNAL
                     .send(Event {
                         event_identifier: ENCODER_USED_EVENT_IDENTIFIER,
@@ -1392,6 +1396,9 @@ pub async fn mapping_task() {
                         value: event.value,
                     })
                     .await;
+                if !encoder_mode.is_active(event.id) {
+                    continue;
+                }
                 if patch_selection_mode {
                     if event.id == 3 && patch_count > 0 {
                         selected_patch = if event.value == encoder::ENCODER_CLOCKWISE {

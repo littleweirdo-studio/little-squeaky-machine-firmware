@@ -21,7 +21,7 @@ The drawings below illustrate the controls used in each configuration. An X indi
 
 When a menu item is selected, the display shows all the parameters you can tweak. Each encoder (when in use) is assigned to a parameter and is shown in the display. Below you find an explanation of the user interface, for example the Delay effect:
 
-The LEDs under the assigned encoders use a contrasting color from the LED Show palette; unused encoders retain the selected LED Show color. The highlights follow the selected menu, the Voices tuning page, and patch browsing. LED Show brightness and on/off settings apply to them too.
+The LEDs under the assigned encoders use the selected LED Show color; unused encoders are dim red. The LEDs follow the selected menu, the Voices tuning page, and patch browsing. LED Show brightness and on/off settings apply to them too.
 
 ```text
 ╭────────────────────╮ 
@@ -304,7 +304,7 @@ Encoder 1 sweeps the full cutoff range in about 33 detents.
 
 ### MIDI
 
-Select **MIDI** in the main menu. Press keypad key 1 to toggle MIDI over USB, or keypad key 2 to toggle MIDI via the UART (connect devices to the TRS-A in/out MIDI connectors). The screen shows the current state of each connection. 
+Select **MIDI** in the main menu. Press keypad key 1 to toggle MIDI over USB, or keypad key 2 to toggle MIDI via the UART (connect devices to the TRS-A in/out MIDI connectors). The screen shows the current state of each connection. The encoders are unused on this screen.
 
 ```ruby
                │ X               │ X                     │ X               │ X

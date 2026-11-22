@@ -82,6 +82,15 @@ pub(crate) enum EncoderMode {
     Menu { option: GuiMenuOption, tuning: bool },
 }
 
+impl EncoderMode {
+    pub(crate) fn is_active(self, encoder: u8) -> bool {
+        active_encoders(self)
+            .get(usize::from(encoder))
+            .copied()
+            .unwrap_or(false)
+    }
+}
+
 fn active_encoders(mode: EncoderMode) -> [bool; 4] {
     match mode {
         EncoderMode::MainMenu => [true; 4],
@@ -106,23 +115,10 @@ fn active_encoders(mode: EncoderMode) -> [bool; 4] {
     }
 }
 
-fn color_distance(a: RGB8, b: RGB8) -> u32 {
-    let red = i32::from(a.r) - i32::from(b.r);
-    let green = i32::from(a.g) - i32::from(b.g);
-    let blue = i32::from(a.b) - i32::from(b.b);
-    (red * red + green * green + blue * blue) as u32
-}
-
 pub(crate) fn encoder_colors(index: u8, mode: EncoderMode) -> [RGB8; 4] {
-    let base = led_color(index);
-    // Keep the contrasting palette color visible even at low global brightness.
-    let highlight = LED_COLORS
-        .iter()
-        .copied()
-        .filter(|color| color.r.max(color.g).max(color.b) >= 200)
-        .max_by_key(|color| color_distance(base, *color))
-        .expect("the LED palette contains bright colors");
-    active_encoders(mode).map(|active| if active { highlight } else { base })
+    let active_color = led_color(index);
+    let inactive_color = RGB8::new(160, 0, 0);
+    active_encoders(mode).map(|active| if active { active_color } else { inactive_color })
 }
 
 #[cfg(test)]
@@ -150,13 +146,23 @@ mod tests {
             (Midi, [false, false, false, false]),
             (Patches, [false, false, false, false]),
         ] {
-            assert_eq!(
-                active_encoders(EncoderMode::Menu {
-                    option,
-                    tuning: false
-                }),
-                expected
-            );
+            let mode = EncoderMode::Menu {
+                option,
+                tuning: false,
+            };
+            assert_eq!(active_encoders(mode), expected);
+            let actual_colors = encoder_colors(17, mode);
+            for encoder in 0..4 {
+                assert_eq!(mode.is_active(encoder), expected[usize::from(encoder)]);
+                assert_eq!(
+                    actual_colors[usize::from(encoder)],
+                    if expected[usize::from(encoder)] {
+                        led_color(17)
+                    } else {
+                        RGB8::new(160, 0, 0)
+                    }
+                );
+            }
         }
         assert_eq!(
             active_encoders(EncoderMode::Menu {
@@ -173,14 +179,55 @@ mod tests {
     }
 
     #[test]
-    fn highlights_use_a_distinct_bright_palette_color_for_every_selection() {
+    fn encoder_colors_track_menu_and_selected_palette_color() {
         for index in 0..LED_COLORS.len() {
-            let base = led_color(index as u8);
+            let active = led_color(index as u8);
             let colors = encoder_colors(index as u8, EncoderMode::PatchBrowser);
-            assert_eq!(colors[..3], [base; 3]);
-            assert!(LED_COLORS.contains(&colors[3]));
-            assert!(color_distance(base, colors[3]) >= 40_000);
-            assert!(colors[3].r.max(colors[3].g).max(colors[3].b) >= 200);
+            assert_eq!(
+                colors,
+                [
+                    RGB8::new(160, 0, 0),
+                    RGB8::new(160, 0, 0),
+                    RGB8::new(160, 0, 0),
+                    active
+                ]
+            );
+            assert_eq!(
+                encoder_colors(index as u8, EncoderMode::MainMenu),
+                [active; 4]
+            );
         }
+    }
+
+    #[test]
+    fn midi_and_about_have_no_active_encoders() {
+        for option in [GuiMenuOption::Midi, GuiMenuOption::About] {
+            let mode = EncoderMode::Menu {
+                option,
+                tuning: false,
+            };
+            for encoder in 0..4 {
+                assert!(!mode.is_active(encoder));
+            }
+        }
+        let mode = EncoderMode::Menu {
+            option: GuiMenuOption::MachineMode,
+            tuning: false,
+        };
+        assert!(mode.is_active(0));
+        assert!(mode.is_active(1));
+        assert!(!mode.is_active(2));
+        assert!(!mode.is_active(3));
+        assert!(!mode.is_active(4));
+    }
+
+    #[test]
+    fn inactive_red_is_visible_at_the_default_brightness() {
+        let color = encoder_colors(0, EncoderMode::PatchBrowser)[0];
+        let output = smart_leds::brightness(smart_leds::gamma(core::iter::once(color)), 10)
+            .next()
+            .unwrap();
+        assert!(output.r > 0);
+        assert_eq!((output.g, output.b), (0, 0));
     }
 }
