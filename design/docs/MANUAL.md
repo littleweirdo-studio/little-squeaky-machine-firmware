@@ -21,6 +21,8 @@ The drawings below illustrate the controls used in each configuration. An X indi
 
 When a menu item is selected, the display shows all the parameters you can tweak. Each encoder (when in use) is assigned to a parameter and is shown in the display. Below you find an explanation of the user interface, for example the Delay effect:
 
+The LEDs under the assigned encoders use a contrasting color from the LED Show palette; unused encoders retain the selected LED Show color. The highlights follow the selected menu, the Voices tuning page, and patch browsing. LED Show brightness and on/off settings apply to them too.
+
 ```text
 ╭────────────────────╮ 
 │ ■ DELAY ■●■        │ = ■●■ means enabled, ■○■ means disabled (use keypad 1 to enable or disable)
@@ -191,10 +193,10 @@ Changing the mode stops any held notes. The selected mode is saved with the patc
 
 ### Sound Mix
 
-On the **SOUND MIX** screen, encoder 1 adjusts headphone volume, encoder 2 adjusts main gain, encoder 3 adjusts the codec's DAC volume from 0 dB to mute, and encoder 4 adjusts panning. DAC volume starts at 0 dB and is not saved with patches.
+On the **SOUND MIX** screen, encoder 1 adjusts headphone volume, encoder 2 adjusts digital gain from 0% to 300% in 1% steps, encoder 3 adjusts the codec's DAC volume from 0 dB to mute, and encoder 4 adjusts panning. Digital gain is saved with the patch; 100% is unity, and boosting above 100% can clip the signal. DAC volume starts at 0 dB and is not saved with patches. If a patch has a digital gain above 300%, turning encoder 2 brings it into the 0–300% range.
 
 ```ruby
-               │ HEADPHONE       │ MAIN GAIN             │ VOLUME          │ PANNING
+               │ HEADPHONE       │  GAIN                 │ VOLUME          │ PANNING
                │                 │     ╭────────────╮    │                 │
 │              │                 │     │    MIX     │    │                 │                 │
 │             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
@@ -336,12 +338,12 @@ Select **LED** from the main menu. You can select with encoder 2 the different c
 
 ### Patch
 
-Select **PATCHES** from the main menu. The main menu stays visible while encoder 1 scrolls through patches; a brief overlay shows the selected patch name. Press keypad key 1 to load the selected patch or key 2 to save the current synth settings to that patch slot in flash. A brief overlay confirms the result, then you can continue navigating the main menu. The slot keeps its existing name. At the moment we have 99 slots available. 
+Select **PATCHES** from the main menu. The main menu stays visible while encoder 4 scrolls through patches; a brief overlay shows the selected patch name. Press keypad key 1 to load the selected patch or key 2 to save the current synth settings to that patch slot in flash. A brief overlay confirms the result, then you can continue navigating the main menu. The slot keeps its existing name. At the moment we have 99 slots available.
 
 TODO: When you hit save, a sysex message is also send over MIDI with the latest patch data. 
 
 ```ruby
-               │ SCROLL PATCHES  │ X                     │ X               │ X
+               │ X               │ X                     │ X               │ SCROLL PATCHES
                │                 │     ╭────────────╮    │                 │
 │              │                 │     │   PATCH    │    │                 │           │
 │             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │

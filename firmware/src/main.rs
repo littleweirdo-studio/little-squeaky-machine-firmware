@@ -9,6 +9,7 @@ use crate::led::led_task;
 mod codec;
 mod dac_volume;
 mod display_diff;
+mod encoder_highlights;
 use crate::codec::codec_task;
 
 mod filter_control;
@@ -25,6 +26,7 @@ use midi_usb::midi_usb_task;
 
 mod midi_input;
 mod midi_output;
+mod mix_control;
 mod voice_selection;
 
 mod oled;

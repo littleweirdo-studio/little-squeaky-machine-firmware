@@ -808,9 +808,9 @@ where
     D: DrawTarget<Color = BinaryColor>,
 {
     let headphone_percent = (headphone_volume.min(127) as u16 * 100 / 127) as u8;
-    let main_gain = parameters
-        .main_gain
-        .map(percentage_bar)
+    let digital_gain = parameters
+        .digital_gain
+        .map(|gain| format!("{gain}%"))
         .unwrap_or_else(|| "--".to_string());
     let pan = parameters
         .pan
@@ -826,7 +826,7 @@ where
         Point::new(7, 27),
     )
     .draw(display)?;
-    EncoderDisplay::new(2, "Main", Some(&main_gain), Point::new(7, 37)).draw(display)?;
+    EncoderDisplay::new(2, "Gain", Some(&digital_gain), Point::new(7, 37)).draw(display)?;
     EncoderDisplay::new(
         3,
         "Volume",
@@ -1003,7 +1003,7 @@ struct VoiceParameters {
 
 #[derive(Clone, Copy, Default)]
 struct MixParameters {
-    main_gain: Option<u8>,
+    digital_gain: Option<u16>,
     pan: Option<i8>,
 }
 
@@ -1143,7 +1143,7 @@ impl DisplayState {
         self.voice_parameters.gain = Some(patch.mixer_config.gain_voices[0]);
         self.voice_parameters.detune = Some(voice.detune);
         self.voice_parameters.freq_detune = Some(voice.freq_detune);
-        self.mix_parameters.main_gain = Some(patch.mixer_config.gain_main);
+        self.mix_parameters.digital_gain = Some(patch.digital_gain);
         self.mix_parameters.pan = Some(patch.mixer_config.balance);
 
         let filter = patch.filter_config;
@@ -1245,7 +1245,7 @@ impl DisplayState {
                 _ => {}
             },
             MIX_CHANGED_EVENT_IDENTIFIER => match event.id {
-                1 => patch.mixer_config.gain_main = value.min(100) as u8,
+                1 => patch.digital_gain = value,
                 3 => patch.mixer_config.balance = (value as i16 as i8).clamp(-100, 100),
                 _ => {}
             },
@@ -2185,7 +2185,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                     }
                 }
                 MIX_CHANGED_EVENT_IDENTIFIER => match event.id {
-                    1 => state.mix_parameters.main_gain = Some(event.value.min(100) as u8),
+                    1 => state.mix_parameters.digital_gain = Some(event.value),
                     2 if (u16::from(INITIAL_DAC_VOLUME)..=u16::from(u8::MAX))
                         .contains(&event.value) =>
                     {

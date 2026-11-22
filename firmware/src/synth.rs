@@ -1351,18 +1351,10 @@ pub fn synth_loop() {
                                     midi_msg::ControlChange::CC { control, value }
                                         if control == MIX_GAIN_CONTROL =>
                                     {
-                                        let current = synth
-                                            .control()
-                                            .get_current_patch()
-                                            .mixer_config
-                                            .gain_main
-                                            .min(100);
-                                        let next = if value != 0 {
-                                            current.saturating_add(1).min(100)
-                                        } else {
-                                            current.saturating_sub(1)
-                                        };
-                                        synth.control().change_main_volume(next);
+                                        crate::mix_control::adjust_digital_gain(
+                                            &mut synth,
+                                            value != 0,
+                                        );
                                         notify_mix_settings(&mut synth, mix_pan);
                                     }
                                     midi_msg::ControlChange::CC { control, value }

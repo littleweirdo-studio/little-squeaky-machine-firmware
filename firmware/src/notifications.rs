@@ -456,7 +456,7 @@ pub(super) fn notify_voice_tuning(voice: WaveformOscillatorConfig, group: VoiceG
 pub(super) fn notify_mix_settings(synth: &mut Synth, pan: i8) {
     let patch = synth.control().get_current_patch();
     for (id, value) in [
-        (1, patch.mixer_config.gain_main.min(100) as u16),
+        (1, patch.digital_gain),
         (3, pan as i16 as u16),
     ] {
         if NAVIGATION_SIGNAL

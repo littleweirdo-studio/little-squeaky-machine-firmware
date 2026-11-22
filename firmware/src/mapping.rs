@@ -9,7 +9,7 @@ use little_weirdo::sequencer::MAX_AMOUNT_OF_PATTERNS;
 use little_weirdo_filesystem::WeirdoFileSystem;
 use little_weirdo_gui::{Event, MAPPING_SIGNAL, NAVIGATION_SIGNAL};
 use midi_msg::Channel;
-use smart_leds::{RGB8, colors};
+use smart_leds::colors;
 
 use crate::{
     MIDI_MESSAGE_CHANNEL, PATCH_SAVE_DMA_PAUSE_CHANNEL, PATCH_SAVE_DMA_PAUSED_CHANNEL,
@@ -17,16 +17,20 @@ use crate::{
     PATCH_SAVE_RESULT_CHANNEL,
     codec::{CODEC_SIGNAL, CodecEvent},
     dac_volume::{INITIAL_DAC_VOLUME, step_dac_volume},
-    encoder, keyboard_input,
+    encoder,
+    encoder_highlights::{EncoderMode, encoder_colors, led_color},
+    keyboard_input,
     led::{
-        INITIAL_BRIGHTNESS, LED_BRIGHTNESS_CHANNEL, LED_MESSAGE_CHANNEL, LED_POWER_CHANNEL,
-        LedMessage,
+        INITIAL_BRIGHTNESS, LED_BRIGHTNESS_CHANNEL, LED_ID_ENCODER_0, LED_ID_ENCODER_1,
+        LED_ID_ENCODER_2, LED_ID_ENCODER_3, LED_MESSAGE_CHANNEL, LED_POWER_CHANNEL, LedMessage,
     },
     synth::{PatchSaveResult, SoundBank},
     touch_input::{TOUCH_BUTTON_EVENT_DOWN, TOUCH_BUTTON_EVENT_UP},
     touch_matrix,
     voice_selection::{EnvelopeCommand, VOICE_PAGE_KEY_ID, VoicePage},
 };
+
+pub use crate::encoder_highlights::{GuiMenuOption, LED_COLOR_NAMES};
 
 pub const CHORD_CHANGED_EVENT_IDENTIFIER: u8 = 248;
 pub const KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER: u8 = 243;
@@ -43,27 +47,6 @@ pub const PATCH_SAVE_EVENT_IDENTIFIER: u8 = 229;
 pub const GUI_MENU_BUTTON_EVENT_IDENTIFIER: u8 = 240;
 pub const GUI_MENU_ROTATION_EVENT_IDENTIFIER: u8 = 239;
 pub const GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER: u8 = 238;
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum GuiMenuOption {
-    Voices,
-    Filter,
-    Envelope,
-    Mix,
-    Distortion,
-    Delay,
-    Flanger,
-    Bitcrunch,
-    Routing,
-    Lfo1,
-    Lfo2,
-    LedShow,
-    About,
-    MachineMode,
-    Midi,
-    Patches,
-}
-
 // Keep this order as the source of truth for both menu display and event routing.
 pub const GUI_MENU_OPTIONS: &[GuiMenuOption] = &[
     GuiMenuOption::Voices,
@@ -119,30 +102,6 @@ pub const MIX_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Mi
 pub const MIX_GAIN_CONTROL: u8 = 100;
 pub const MIX_PAN_CONTROL: u8 = 101;
 pub const MIX_REFRESH_CONTROL: u8 = 102;
-pub const LED_COLOR_NAMES: [&str; 22] = [
-    "Red",
-    "Coral",
-    "Orange",
-    "Gold",
-    "Yellow",
-    "Lime",
-    "Green",
-    "Mint",
-    "Teal",
-    "Turquoise",
-    "Cyan",
-    "Sky blue",
-    "Blue",
-    "Indigo",
-    "Purple",
-    "Lavender",
-    "Magenta",
-    "Pink",
-    "Rose",
-    "Crimson",
-    "White",
-    "Warm white",
-];
 pub const INITIAL_LED_COLOR_INDEX: u8 = 17;
 pub const ENVELOPE_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Envelope);
 pub const OVERDRIVE_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Distortion);
@@ -194,35 +153,6 @@ pub const CHORD_NAMES: [&str; 8] = [
     "Major 7",
     "Minor 7",
 ];
-
-const LED_COLORS: [RGB8; LED_COLOR_NAMES.len()] = [
-    RGB8::new(255, 0, 0),
-    RGB8::new(255, 127, 80),
-    RGB8::new(255, 96, 0),
-    RGB8::new(255, 190, 0),
-    RGB8::new(255, 220, 0),
-    RGB8::new(128, 255, 0),
-    RGB8::new(0, 200, 0),
-    RGB8::new(152, 255, 152),
-    RGB8::new(0, 128, 128),
-    RGB8::new(0, 200, 170),
-    RGB8::new(0, 255, 220),
-    RGB8::new(80, 190, 255),
-    RGB8::new(0, 0, 255),
-    RGB8::new(75, 0, 130),
-    RGB8::new(128, 0, 255),
-    RGB8::new(181, 126, 220),
-    RGB8::new(255, 0, 255),
-    RGB8::new(255, 20, 147),
-    RGB8::new(255, 105, 180),
-    RGB8::new(220, 20, 60),
-    RGB8::new(255, 255, 255),
-    RGB8::new(255, 244, 214),
-];
-
-fn led_color(index: u8) -> RGB8 {
-    LED_COLORS[index as usize]
-}
 
 fn handle_flanger_submenu(event: &Event) -> Option<(u8, u8)> {
     let value = (event.value == encoder::ENCODER_CLOCKWISE) as u8;
@@ -344,9 +274,22 @@ fn menu_action_key_is_active(
     }
 }
 
-async fn set_encoder_led_color(color: RGB8) {
-    for id in 27..=30 {
-        LED_MESSAGE_CHANNEL.send(LedMessage { color, id }).await;
+async fn set_encoder_led_colors(color_index: u8, mode: EncoderMode) {
+    for (id, color) in [
+        LED_ID_ENCODER_0,
+        LED_ID_ENCODER_1,
+        LED_ID_ENCODER_2,
+        LED_ID_ENCODER_3,
+    ]
+    .into_iter()
+    .zip(encoder_colors(color_index, mode))
+    {
+        LED_MESSAGE_CHANNEL
+            .send(LedMessage {
+                color,
+                id: id as u8,
+            })
+            .await;
     }
 }
 
@@ -770,10 +713,12 @@ pub async fn mapping_task() {
     let mut leds_enabled = true;
     let mut note_led_color = led_color(led_color_index);
     let mut gui_menu_open = true;
+    let mut encoder_mode = EncoderMode::MainMenu;
     let mut selected_patch = 0u8;
     if patch_count == 0 {
         println!("patch selection unavailable: no patches found in soundbank");
     }
+    set_encoder_led_colors(led_color_index, encoder_mode).await;
 
     let mut lane = 0;
     let mut pattern = 0;
@@ -944,9 +889,17 @@ pub async fn mapping_task() {
                         })
                         .await;
                 }
+                if gui_menu_open {
+                    encoder_mode = EncoderMode::MainMenu;
+                    set_encoder_led_colors(led_color_index, encoder_mode).await;
+                }
             }
             // GUI selection: activates the highlighted menu option or commits a patch choice.
             GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER => {
+                let Some(&selected_menu) = GUI_MENU_OPTIONS.get(event.id as usize) else {
+                    println!("selected menu index {} is out of range", event.id);
+                    continue;
+                };
                 menu_option_selected = true;
                 voice_parameters_active = event.id == 0;
                 voice_page = VoicePage::default();
@@ -1038,6 +991,15 @@ pub async fn mapping_task() {
                         })
                         .await;
                 }
+                encoder_mode = if patch_selection_mode {
+                    EncoderMode::PatchBrowser
+                } else {
+                    EncoderMode::Menu {
+                        option: selected_menu,
+                        tuning: false,
+                    }
+                };
+                set_encoder_led_colors(led_color_index, encoder_mode).await;
                 NAVIGATION_SIGNAL
                     .send(Event {
                         event_identifier: GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER,
@@ -1221,7 +1183,6 @@ pub async fn mapping_task() {
                 }
                 if led_show_menu_active {
                     LED_POWER_CHANNEL.send(leds_enabled).await;
-                    set_encoder_led_color(note_led_color).await;
                     for (id, value) in [
                         (0, led_brightness as u16),
                         (1, led_color_index as u16),
@@ -1509,7 +1470,7 @@ pub async fn mapping_task() {
                                     % LED_COLOR_NAMES.len() as u8
                             };
                             note_led_color = led_color(led_color_index);
-                            set_encoder_led_color(note_led_color).await;
+                            set_encoder_led_colors(led_color_index, encoder_mode).await;
                             NAVIGATION_SIGNAL
                                 .send(Event {
                                     event_identifier: LED_SHOW_CHANGED_EVENT_IDENTIFIER,
@@ -1887,6 +1848,11 @@ pub async fn mapping_task() {
                 }
                 if voice_page.handle_key_down(event.id, voice_parameters_active, gui_menu_open) {
                     suppress_voice_page_release = true;
+                    encoder_mode = EncoderMode::Menu {
+                        option: GuiMenuOption::Voices,
+                        tuning: voice_page == VoicePage::Tuning,
+                    };
+                    set_encoder_led_colors(led_color_index, encoder_mode).await;
                     NAVIGATION_SIGNAL
                         .send(Event {
                             event_identifier: VOICE_PAGE_CHANGED_EVENT_IDENTIFIER,
@@ -1951,6 +1917,8 @@ pub async fn mapping_task() {
                             patch_selection_mode = false;
                             menu_option_selected = false;
                             suppress_key_release = Some(event.id);
+                            encoder_mode = EncoderMode::MainMenu;
+                            set_encoder_led_colors(led_color_index, encoder_mode).await;
                             LED_MESSAGE_CHANNEL
                                 .send(LedMessage {
                                     color: colors::BLACK,
@@ -1992,6 +1960,8 @@ pub async fn mapping_task() {
                             patch_selection_mode = false;
                             menu_option_selected = false;
                             suppress_key_release = Some(event.id);
+                            encoder_mode = EncoderMode::MainMenu;
+                            set_encoder_led_colors(led_color_index, encoder_mode).await;
                             LED_MESSAGE_CHANNEL
                                 .send(LedMessage {
                                     color: colors::BLACK,

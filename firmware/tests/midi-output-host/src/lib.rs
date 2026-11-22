@@ -19,6 +19,12 @@ mod filter_control;
 #[path = "../../../src/dac_volume.rs"]
 mod dac_volume;
 
+#[path = "../../../src/encoder_highlights.rs"]
+mod encoder_highlights;
+
+#[path = "../../../src/mix_control.rs"]
+mod mix_control;
+
 #[path = "../../../src/voice_selection.rs"]
 mod voice_selection;
 
