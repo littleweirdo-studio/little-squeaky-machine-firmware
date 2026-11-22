@@ -17,7 +17,7 @@ Firmware unit tests are organized by module in [`firmware/tests/unit/`](firmware
 Run the host-compatible tests from the repository root:
 
 ```sh
-cargo test --offline --manifest-path firmware/tests/midi-output-host/Cargo.toml
+cargo test --offline --manifest-path firmware/tests/firmware-host/Cargo.toml
 ```
 
 The host harness imports only host-compatible firmware modules; tests for hardware-dependent
