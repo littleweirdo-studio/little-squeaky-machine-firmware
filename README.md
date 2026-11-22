@@ -11,6 +11,20 @@
 
 ## Little Squeaky Machine Firmware
 
+## Tests
+
+Firmware unit tests are organized by module in [`firmware/tests/unit/`](firmware/tests/unit/).
+Run the host-compatible tests from the repository root:
+
+```sh
+cargo test --offline --manifest-path firmware/tests/midi-output-host/Cargo.toml
+```
+
+The host harness imports only host-compatible firmware modules; tests for hardware-dependent
+modules are not run by that command. The ESP target does not provide Rust's standard test harness.
+Test modules remain private children of their corresponding implementation modules so they can
+exercise private functions.
+
 ## Credits
 
 - [Small Braille ASCII Font](https://patorjk.com/software/taag/#p=display&f=Small+Braille&t=LITTLE+WEIRDO&x=rainbow1&v=1&h=1&w=80&we=false)

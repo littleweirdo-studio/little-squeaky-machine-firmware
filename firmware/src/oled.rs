@@ -328,16 +328,8 @@ fn routing_amount_bar(amount: u16) -> String {
 }
 
 #[cfg(test)]
-mod routing_display_tests {
-    use super::routing_amount_bar;
-
-    #[test]
-    fn amount_bar_represents_zero_half_and_full_range() {
-        assert_eq!(routing_amount_bar(0), "     ");
-        assert_eq!(routing_amount_bar(150), "⣿⣿⣤  ");
-        assert_eq!(routing_amount_bar(300), "⣿⣿⣿⣿⣿");
-    }
-}
+#[path = "../tests/unit/oled_routing_display_tests.rs"]
+mod routing_display_tests;
 
 fn pan_bar(value: i8) -> String {
     let bar = percentage_bar(value.clamp(-100, 100).unsigned_abs());
@@ -1636,18 +1628,8 @@ fn lfo_time_text(time: Option<u16>) -> String {
 }
 
 #[cfg(test)]
-mod lfo_display_tests {
-    use super::lfo_time_text;
-
-    #[test]
-    fn cycle_time_is_shown_in_seconds_and_zero_is_off() {
-        assert_eq!(lfo_time_text(None), "--");
-        assert_eq!(lfo_time_text(Some(0)), "Off");
-        assert_eq!(lfo_time_text(Some(1)), "0.01s");
-        assert_eq!(lfo_time_text(Some(150)), "1.50s");
-        assert_eq!(lfo_time_text(Some(u16::MAX)), "655.35s");
-    }
-}
+#[path = "../tests/unit/oled_lfo_display_tests.rs"]
+mod lfo_display_tests;
 
 fn draw_lfo_pair<D>(display: &mut D, state: &DisplayState, first: usize) -> Result<(), D::Error>
 where

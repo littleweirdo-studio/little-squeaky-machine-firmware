@@ -30,3 +30,6 @@ mod voice_selection;
 
 #[path = "../../../src/display_diff.rs"]
 mod display_diff;
+
+#[path = "../../../src/touch_matrix.rs"]
+mod touch_matrix;

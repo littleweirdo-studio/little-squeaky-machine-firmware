@@ -87,29 +87,8 @@ fn step_machine_mode(mode: SynthMode, clockwise: bool) -> SynthMode {
 }
 
 #[cfg(test)]
-mod machine_mode_tests {
-    use super::{SynthMode, step_machine_mode};
-
-    #[test]
-    fn mode_selection_cycles_in_both_directions() {
-        let modes = [
-            SynthMode::Mono,
-            SynthMode::BiPoly,
-            SynthMode::QuadPoly,
-            SynthMode::OctoPoly,
-        ];
-        for (index, mode) in modes.iter().enumerate() {
-            assert_eq!(
-                step_machine_mode(*mode, true),
-                modes[(index + 1) % modes.len()]
-            );
-            assert_eq!(
-                step_machine_mode(*mode, false),
-                modes[(index + modes.len() - 1) % modes.len()]
-            );
-        }
-    }
-}
+#[path = "../tests/unit/synth_machine_mode_tests.rs"]
+mod machine_mode_tests;
 
 fn lfo_control_index(control: u8) -> Option<u8> {
     match control {
@@ -147,51 +126,8 @@ fn step_lfo_waveform(waveform: u8, count: usize, clockwise: bool) -> Option<u8> 
 }
 
 #[cfg(test)]
-mod lfo_tests {
-    use super::{
-        LFO_STATUS_CONTROL, LFO1_TIME_CONTROL, LFO1_WAVEFORM_CONTROL, LFO2_TIME_CONTROL,
-        LFO2_WAVEFORM_CONTROL, LFO3_TIME_CONTROL, LFO3_WAVEFORM_CONTROL, LFO4_TIME_CONTROL,
-        LFO4_WAVEFORM_CONTROL, lfo_control_index, step_lfo_time, step_lfo_waveform,
-    };
-
-    #[test]
-    fn controls_target_the_correct_lfo_and_parameter() {
-        for (index, control) in [
-            LFO1_WAVEFORM_CONTROL,
-            LFO1_TIME_CONTROL,
-            LFO2_WAVEFORM_CONTROL,
-            LFO2_TIME_CONTROL,
-            LFO3_WAVEFORM_CONTROL,
-            LFO3_TIME_CONTROL,
-            LFO4_WAVEFORM_CONTROL,
-            LFO4_TIME_CONTROL,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            assert_eq!(lfo_control_index(control), Some(index as u8));
-        }
-        assert_eq!(lfo_control_index(LFO_STATUS_CONTROL), None);
-    }
-
-    #[test]
-    fn cycle_time_steps_and_saturates_at_both_ends() {
-        assert_eq!(step_lfo_time(0, false), 0);
-        assert_eq!(step_lfo_time(0, true), 1);
-        assert_eq!(step_lfo_time(500, true), 501);
-        assert_eq!(step_lfo_time(u16::MAX, true), u16::MAX);
-        assert_eq!(step_lfo_time(u16::MAX, false), u16::MAX - 1);
-    }
-
-    #[test]
-    fn waveform_selection_wraps_and_handles_empty_soundbanks() {
-        assert_eq!(step_lfo_waveform(0, 0, true), None);
-        assert_eq!(step_lfo_waveform(0, 3, false), Some(2));
-        assert_eq!(step_lfo_waveform(2, 3, true), Some(0));
-        assert_eq!(step_lfo_waveform(255, 256, true), Some(0));
-        assert_eq!(step_lfo_waveform(0, 256, false), Some(255));
-    }
-}
+#[path = "../tests/unit/synth_lfo_tests.rs"]
+mod lfo_tests;
 
 fn step_lfo_source(source: i8, clockwise: bool) -> i8 {
     let source = source.clamp(-1, 3);
@@ -214,35 +150,8 @@ fn step_lfo_amount(amount: u16, clockwise: bool) -> u16 {
 }
 
 #[cfg(test)]
-mod routing_tests {
-    use super::{step_lfo_amount, step_lfo_source};
-
-    #[test]
-    fn source_cycles_through_off_and_all_lfos() {
-        let mut source = -1;
-        for expected in [0, 1, 2, 3, -1] {
-            source = step_lfo_source(source, true);
-            assert_eq!(source, expected);
-        }
-        for expected in [3, 2, 1, 0, -1] {
-            source = step_lfo_source(source, false);
-            assert_eq!(source, expected);
-        }
-    }
-
-    #[test]
-    fn amount_covers_zero_to_three_hundred_hz() {
-        let mut amount = 0;
-        assert_eq!(step_lfo_amount(amount, false), 0);
-        for percentage in 1..=100 {
-            amount = step_lfo_amount(amount, true);
-            assert_eq!(amount, percentage * 3);
-        }
-        assert_eq!(step_lfo_amount(amount, true), 300);
-        assert_eq!(step_lfo_amount(amount, false), 297);
-        assert_eq!(step_lfo_amount(1, false), 0);
-    }
-}
+#[path = "../tests/unit/synth_routing_tests.rs"]
+mod routing_tests;
 
 #[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
 pub struct SoundBank {
@@ -345,35 +254,8 @@ fn apply_mix_pan(left: i16, right: i16, pan: i8, lfo_active: bool) -> [i16; 2] {
 }
 
 #[cfg(test)]
-mod balance_tests {
-    use super::{apply_mix_pan, balance_lfo_active};
-
-    #[test]
-    fn routed_lfo_preserves_stereo_and_off_restores_manual_pan() {
-        let synth_output = [1200, 300];
-        for source in 0..=3 {
-            assert_eq!(
-                apply_mix_pan(
-                    synth_output[0],
-                    synth_output[1],
-                    -50,
-                    balance_lfo_active(source)
-                ),
-                synth_output
-            );
-        }
-        assert_eq!(
-            apply_mix_pan(
-                synth_output[0],
-                synth_output[1],
-                -50,
-                balance_lfo_active(-1)
-            ),
-            [1200, 600]
-        );
-        assert_eq!(apply_mix_pan(-300, -1200, 50, false), [-600, -1200]);
-    }
-}
+#[path = "../tests/unit/synth_balance_tests.rs"]
+mod balance_tests;
 
 pub fn synth_loop() {
     const SAMPLE_RATE: u32 = 44100;

@@ -193,52 +193,12 @@ fn lfo_menu_control(pair: u8, encoder: u8) -> Option<u8> {
 }
 
 #[cfg(test)]
-mod lfo_menu_tests {
-    use super::*;
-
-    #[test]
-    fn encoders_target_the_selected_lfo_pair() {
-        assert_eq!(
-            (0..4)
-                .map(|id| lfo_menu_control(0, id))
-                .collect::<alloc::vec::Vec<_>>(),
-            [
-                Some(LFO1_WAVEFORM_CONTROL),
-                Some(LFO1_TIME_CONTROL),
-                Some(LFO2_WAVEFORM_CONTROL),
-                Some(LFO2_TIME_CONTROL),
-            ]
-        );
-        assert_eq!(
-            (0..4)
-                .map(|id| lfo_menu_control(1, id))
-                .collect::<alloc::vec::Vec<_>>(),
-            [
-                Some(LFO3_WAVEFORM_CONTROL),
-                Some(LFO3_TIME_CONTROL),
-                Some(LFO4_WAVEFORM_CONTROL),
-                Some(LFO4_TIME_CONTROL),
-            ]
-        );
-        assert_eq!(lfo_menu_control(2, 0), None);
-        assert_eq!(lfo_menu_control(1, 4), None);
-    }
-}
+#[path = "../tests/unit/mapping_lfo_menu_tests.rs"]
+mod lfo_menu_tests;
 
 #[cfg(test)]
-mod surround_control_tests {
-    use super::*;
-
-    #[test]
-    fn surround_depth_stays_between_one_and_seven() {
-        assert_eq!(step_surround_depth(1, false), 1);
-        assert_eq!(step_surround_depth(1, true), 2);
-        assert_eq!(step_surround_depth(7, true), 7);
-        assert_eq!(step_surround_depth(7, false), 6);
-        assert_eq!(step_surround_depth(0, true), 2);
-        assert_eq!(step_surround_depth(8, false), 6);
-    }
-}
+#[path = "../tests/unit/mapping_surround_control_tests.rs"]
+mod surround_control_tests;
 
 fn menu_action_key_is_active(
     key_id: u8,
@@ -627,47 +587,8 @@ fn handle_main_menu_filter(event: &Event) -> Option<(u8, u8)> {
 }
 
 #[cfg(test)]
-mod filter_menu_tests {
-    use super::*;
-
-    #[test]
-    fn fourth_encoder_selects_the_filter_source() {
-        let event = |value| Event {
-            event_identifier: 0,
-            id: 3,
-            value,
-        };
-
-        assert_eq!(
-            handle_filter_submenu(&event(encoder::ENCODER_CLOCKWISE)),
-            Some((FILTER_SOURCE_CONTROL, 1))
-        );
-        assert_eq!(
-            handle_filter_submenu(&event(0)),
-            Some((FILTER_SOURCE_CONTROL, 0))
-        );
-    }
-
-    #[test]
-    fn main_menu_encoders_adjust_cutoff_and_resonance() {
-        let event = |id, value| Event {
-            event_identifier: 0,
-            id,
-            value,
-        };
-
-        assert_eq!(
-            handle_main_menu_filter(&event(1, encoder::ENCODER_CLOCKWISE)),
-            Some((FILTER_CUTOFF_CONTROL, 1))
-        );
-        assert_eq!(
-            handle_main_menu_filter(&event(2, 0)),
-            Some((FILTER_RESONANCE_CONTROL, 0))
-        );
-        assert_eq!(handle_main_menu_filter(&event(0, 0)), None);
-        assert_eq!(handle_main_menu_filter(&event(3, 0)), None);
-    }
-}
+#[path = "../tests/unit/mapping_filter_menu_tests.rs"]
+mod filter_menu_tests;
 
 async fn change_headphone_volume(volume: &mut u8, clockwise: bool) {
     *volume = if clockwise {
