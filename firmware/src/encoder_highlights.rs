@@ -259,8 +259,6 @@ pub(crate) fn octave_color(index: u8, octave: i8) -> RGB8 {
     };
     let selected = led_color(index);
     let candidates = [
-        RGB8::new(255, 0, 0),
-        RGB8::new(0, 255, 0),
         RGB8::new(0, 0, 255),
         RGB8::new(255, 255, 0),
         RGB8::new(255, 0, 255),
@@ -543,6 +541,11 @@ mod tests {
                 let output = smart_leds::brightness(smart_leds::gamma(core::iter::once(shade)), 10)
                     .next()
                     .unwrap();
+                assert!(
+                    !(output.r > 0 && output.g == 0 && output.b == 0
+                        || output.g > 0 && output.r == 0 && output.b == 0),
+                    "red or green octave LED for color {index}, octave {octave}"
+                );
                 let selected_output =
                     smart_leds::brightness(smart_leds::gamma(core::iter::once(selected)), 10)
                         .next()

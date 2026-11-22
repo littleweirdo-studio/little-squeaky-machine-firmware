@@ -23,7 +23,7 @@ When a menu item is selected, the display shows all the parameters you can tweak
 
 The LEDs under the assigned encoders use the selected LED Show color; unused encoders are dim red. The LEDs follow the selected menu, the Voices tuning page, and patch browsing. LED Show brightness and on/off settings apply to them too.
 
-Keypad keys 1 and 2 light in the selected color when their menu actions are available. On/off controls instead show green when enabled and red when disabled. Keypad keys 3 and 4 use a contrasting color, with darker shades for lower octaves and brighter shades for higher octaves. LED Show brightness and on/off settings also apply to these keys, so turning LEDs off hides the LED Show switch indicator too.
+Keypad keys 1 and 2 light in the selected color when their menu actions are available. On/off controls instead show green when enabled and red when disabled. Keypad keys 3 and 4 use a contrasting color other than red or green, with darker shades for lower octaves and brighter shades for higher octaves. LED Show brightness and on/off settings also apply to these keys, so turning LEDs off hides the LED Show switch indicator too.
 
 ```text
 ╭────────────────────╮ 
