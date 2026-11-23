@@ -12,24 +12,19 @@ where
     D: DrawTarget<Color = BinaryColor>,
 {
     let style = MonoTextStyle::new(&FONT_5X7, BinaryColor::On);
-    for (index, reading) in readings.into_iter().enumerate() {
-        let y = 47 + index as i32 * 9;
-        Text::new(
-            if index == 0 { "X" } else { "Y" },
-            Point::new(8, y + 6),
-            style,
-        )
-        .draw(display)?;
-        Rectangle::new(Point::new(20, y), Size::new(100, 7))
+    for ((label, x), reading) in [("X", 8), ("Y", 68)].into_iter().zip(readings) {
+        let y = 52;
+        Text::new(label, Point::new(x, y + 6), style).draw(display)?;
+        Rectangle::new(Point::new(x + 10, y), Size::new(43, 7))
             .draw_styled(&PrimitiveStyle::with_stroke(BinaryColor::On, 1), display)?;
         if let Some(value) = reading {
-            let width = u32::from(value.min(127)) * 98 / 127;
+            let width = u32::from(value.min(127)) * 41 / 127;
             if width > 0 {
-                Rectangle::new(Point::new(21, y + 1), Size::new(width, 5))
+                Rectangle::new(Point::new(x + 11, y + 1), Size::new(width, 5))
                     .draw_styled(&PrimitiveStyle::with_fill(BinaryColor::On), display)?;
             }
         } else {
-            Text::new("--", Point::new(23, y + 6), style).draw(display)?;
+            Text::new("--", Point::new(x + 13, y + 6), style).draw(display)?;
         }
     }
     Ok(())
