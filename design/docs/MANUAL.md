@@ -145,6 +145,10 @@ oscillators by up to 12 semitones in either direction. Keypad key 2 toggles the
 tilt sensor input on or off; both sensor inputs start with Touch on and Tilt
 off. When Tilt is off or its route is Off, tilt stops updating the sound. The
 filter remains at its last cutoff, while leaving Pitch resets the tilt offset.
+The sensor screen shows live X and Y tilt bars even when routing is off; `--`
+means the sensor is unavailable. The filter route controls the filter selected
+on the Filter screen, which must be enabled to hear the effect. If an LFO is
+routed to the filter, it takes precedence over the tilt-controlled cutoff.
 
 ### LFO 1&2 config
 

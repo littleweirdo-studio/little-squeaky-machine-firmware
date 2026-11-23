@@ -145,6 +145,9 @@ pub const SENSOR_TOUCH_STATE_EVENT: u8 = 0;
 pub const SENSOR_TILT_STATE_EVENT: u8 = 1;
 pub const SENSOR_ROUTE_EVENT: u8 = 2;
 pub const SENSOR_CHORD_MODE_EVENT: u8 = 3;
+pub const SENSOR_TILT_X_EVENT: u8 = 4;
+pub const SENSOR_TILT_Y_EVENT: u8 = 5;
+pub const SENSOR_TILT_UNAVAILABLE_EVENT: u8 = 6;
 static TOUCH_SENSOR_ENABLED: AtomicBool = AtomicBool::new(true);
 static TILT_SENSOR_ENABLED: AtomicBool = AtomicBool::new(false);
 
@@ -699,6 +702,7 @@ pub async fn mapping_task() {
     let mut touch_enabled = true;
     let mut tilt_enabled = false;
     let mut tilt_route = TiltRoute::Off;
+    let mut tilt_readings: [Option<u8>; 2] = [None; 2];
     let mut machine_mode_menu_active = false;
     let mut surround_enabled = true;
     let mut surround_depth = MAX_SURROUND_DEPTH;
@@ -1135,6 +1139,19 @@ pub async fn mapping_task() {
                         selected_chord_mode as u8 as u16,
                     )
                     .await;
+                    if tilt_readings.iter().all(Option::is_none) {
+                        notify_sensor_setting(SENSOR_TILT_UNAVAILABLE_EVENT, 0).await;
+                    } else {
+                        for (axis, reading) in tilt_readings.iter().enumerate() {
+                            if let Some(value) = reading {
+                                notify_sensor_setting(
+                                    SENSOR_TILT_X_EVENT + axis as u8,
+                                    u16::from(*value),
+                                )
+                                .await;
+                            }
+                        }
+                    }
                 }
                 if let Some(pair) = lfo_menu_pair {
                     sender
@@ -1266,23 +1283,42 @@ pub async fn mapping_task() {
                         .await;
                 }
             }
-            TILT_SENSOR_EVENT_IDENTIFIER if tilt_enabled && tilt_route.axis() == Some(event.id) => {
-                let value = normalize_tilt(event.value as i16);
-                let control = if tilt_route.controls_filter() {
-                    TILT_FILTER_CONTROL
-                } else if tilt_route.controls_pitch() {
-                    TILT_PITCH_CONTROL
-                } else {
+            TILT_SENSOR_EVENT_IDENTIFIER => {
+                if event.id == 2 {
+                    tilt_readings = [None; 2];
+                    if sensor_menu_active {
+                        notify_sensor_setting(SENSOR_TILT_UNAVAILABLE_EVENT, 0).await;
+                    }
+                    continue;
+                }
+                let Some(reading) = tilt_readings.get_mut(usize::from(event.id)) else {
+                    println!("invalid tilt sensor axis {}", event.id);
                     continue;
                 };
-                sender
-                    .publish(midi_msg::MidiMsg::ChannelVoice {
-                        channel: Channel::Ch1,
-                        msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                            control: midi_msg::ControlChange::CC { control, value },
-                        },
-                    })
-                    .await;
+                let raw = event.value as i16;
+                let value = normalize_tilt(raw);
+                if *reading != Some(value) {
+                    *reading = Some(value);
+                    if sensor_menu_active {
+                        notify_sensor_setting(SENSOR_TILT_X_EVENT + event.id, u16::from(value))
+                            .await;
+                    }
+                }
+                if let Some(value) = tilt_route.routed_value(tilt_enabled, event.id, raw) {
+                    let control = if tilt_route.controls_filter() {
+                        TILT_FILTER_CONTROL
+                    } else {
+                        TILT_PITCH_CONTROL
+                    };
+                    sender
+                        .publish(midi_msg::MidiMsg::ChannelVoice {
+                            channel: Channel::Ch1,
+                            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                control: midi_msg::ControlChange::CC { control, value },
+                            },
+                        })
+                        .await;
+                }
             }
             // Touch press: select a chord mode (0-7) or deselect (press again).
             TOUCH_BUTTON_EVENT_DOWN if touch_enabled && (event.id as usize) < 8 => {

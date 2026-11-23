@@ -24,9 +24,21 @@ fn tilt_routes_cycle_in_both_directions() {
 #[test]
 fn tilt_inputs_map_to_filter_or_pitch_ranges() {
     assert_eq!(normalize_tilt(i16::MIN), 0);
+    assert_eq!(normalize_tilt(-1024), 0);
     assert_eq!(normalize_tilt(0), 63);
+    assert_eq!(normalize_tilt(1024), 127);
     assert_eq!(normalize_tilt(i16::MAX), 127);
     assert_eq!(pitch_offset(0), -12);
     assert_eq!(pitch_offset(64), 0);
     assert_eq!(pitch_offset(127), 12);
+}
+
+#[test]
+fn tilt_filter_routes_only_the_selected_axis_when_enabled() {
+    assert_eq!(TiltRoute::XFilter.routed_value(true, 0, -1024), Some(0));
+    assert_eq!(TiltRoute::XFilter.routed_value(true, 0, 1024), Some(127));
+    assert_eq!(TiltRoute::XFilter.routed_value(true, 1, 1024), None);
+    assert_eq!(TiltRoute::YFilter.routed_value(true, 1, 0), Some(63));
+    assert_eq!(TiltRoute::YFilter.routed_value(false, 1, 0), None);
+    assert_eq!(TiltRoute::Off.routed_value(true, 0, 0), None);
 }

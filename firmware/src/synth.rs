@@ -903,7 +903,7 @@ pub fn synth_loop() {
                                     midi_msg::ControlChange::CC { control, value }
                                         if control == crate::mapping::TILT_FILTER_CONTROL =>
                                     {
-                                        synth.control().change_cutoff(value);
+                                        crate::filter_control::set_tilt_cutoff(&mut synth, value);
                                         notify_filter_setting(
                                             &mut synth,
                                             1,

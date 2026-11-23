@@ -77,6 +77,7 @@ use crate::mapping::{
     PATCH_SELECTION_EVENT_IDENTIFIER, PATCHES_MENU_OPTION_INDEX, ROUTING_CHANGED_EVENT_IDENTIFIER,
     ROUTING_MENU_OPTION_INDEX, SENSOR_CHORD_MODE_EVENT, SENSOR_MENU_OPTION_INDEX,
     SENSOR_ROUTE_EVENT, SENSOR_SETTINGS_CHANGED_EVENT_IDENTIFIER, SENSOR_TILT_STATE_EVENT,
+    SENSOR_TILT_UNAVAILABLE_EVENT, SENSOR_TILT_X_EVENT, SENSOR_TILT_Y_EVENT,
     SENSOR_TOUCH_STATE_EVENT, SURROUND_CHANGED_EVENT_IDENTIFIER,
     VOICE_PAGE_CHANGED_EVENT_IDENTIFIER, VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
     VOICE_TUNING_CHANGED_EVENT_IDENTIFIER, VOLUME_CHANGED_EVENT_IDENTIFIER,
@@ -709,22 +710,24 @@ fn draw_sensors<D>(
     chord_mode: ChordMode,
     tilt_enabled: bool,
     tilt_route: TiltRoute,
+    tilt_readings: [Option<u8>; 2],
 ) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
 {
     let style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
-    Text::new("■ TOUCH & TILT ■", Point::new(7, 16), style).draw(display)?;
+    Text::new("■ TOUCH & TILT ■", Point::new(7, 10), style).draw(display)?;
     let touch = if touch_enabled { "On" } else { "Off" };
     let tilt = if tilt_enabled { "On" } else { "Off" };
-    EncoderDisplay::new(1, "Chord", Some(chord_mode.name()), Point::new(7, 29)).draw(display)?;
-    EncoderDisplay::new(2, "Route", Some(tilt_route.name()), Point::new(7, 42)).draw(display)?;
+    EncoderDisplay::new(1, "Chord", Some(chord_mode.name()), Point::new(7, 22)).draw(display)?;
+    EncoderDisplay::new(2, "Route", Some(tilt_route.name()), Point::new(7, 32)).draw(display)?;
     Text::new(
         &format!("Touch:{touch}   Tilt:{tilt}"),
-        Point::new(7, 57),
+        Point::new(7, 43),
         style,
     )
     .draw(display)?;
+    crate::sensor_display::draw_tilt_axes(display, tilt_readings)?;
     draw_screen_border(display)
 }
 
@@ -1068,6 +1071,7 @@ struct DisplayState {
     tilt_sensor_enabled: bool,
     touch_chord_mode: ChordMode,
     tilt_route: TiltRoute,
+    tilt_readings: [Option<u8>; 2],
     cutoff: u8,
     voice_parameters: VoiceParameters,
     voice_tuning_page: bool,
@@ -1124,6 +1128,7 @@ impl DisplayState {
             tilt_sensor_enabled: false,
             touch_chord_mode: ChordMode::None,
             tilt_route: TiltRoute::Off,
+            tilt_readings: [None; 2],
             cutoff: 64,
             voice_parameters: VoiceParameters::default(),
             voice_tuning_page: false,
@@ -1511,6 +1516,7 @@ fn draw_screen<D>(
                 state.touch_chord_mode,
                 state.tilt_sensor_enabled,
                 state.tilt_route,
+                state.tilt_readings,
             );
         }
         Some(DisplaySetting::Delay) => {
@@ -2234,6 +2240,11 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                     SENSOR_CHORD_MODE_EVENT if event.value <= u8::MAX as u16 => {
                         state.touch_chord_mode = ChordMode::from_touch_button(event.value as u8);
                     }
+                    SENSOR_TILT_X_EVENT | SENSOR_TILT_Y_EVENT if event.value <= 127 => {
+                        state.tilt_readings[usize::from(event.id - SENSOR_TILT_X_EVENT)] =
+                            Some(event.value as u8);
+                    }
+                    SENSOR_TILT_UNAVAILABLE_EVENT => state.tilt_readings = [None; 2],
                     _ => esp_println::println!("unknown sensor setting index {}", event.id),
                 },
                 // Voice and mix events refresh the parameter summaries shown on those screens.

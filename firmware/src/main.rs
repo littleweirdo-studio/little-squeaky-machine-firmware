@@ -38,6 +38,7 @@ use crate::encoder::encoder_task;
 
 mod keyboard_input;
 mod sensor_control;
+mod sensor_display;
 mod touch_matrix;
 use crate::keyboard_input::keyboard_input_task;
 
@@ -120,7 +121,6 @@ static GROUP_ENVELOPE_ENABLED: AtomicBool = AtomicBool::new(false);
 
 // Board revision switch: false = revision 3, true = revision 4 (keyboard matrix and leds).
 pub const REVISION_4: bool = true;
-const TILT_ENABLED: bool = false;
 const TOUCH_ENABLED: bool = true;
 const MIX_INPUT: bool = false;
 
@@ -198,9 +198,7 @@ async fn main(spawner: Spawner) {
         spawner.spawn(touch_input_task(i2c_bus).unwrap());
     }
 
-    if TILT_ENABLED {
-        spawner.spawn(tilt_task(i2c_bus).unwrap());
-    }
+    spawner.spawn(tilt_task(i2c_bus).unwrap());
 
     loop {
         Timer::after(Duration::from_millis(10)).await;

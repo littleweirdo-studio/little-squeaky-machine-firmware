@@ -36,3 +36,6 @@ mod touch_matrix;
 
 #[path = "../../../src/sensor_control.rs"]
 mod sensor_control;
+
+#[path = "../../../src/sensor_display.rs"]
+mod sensor_display;

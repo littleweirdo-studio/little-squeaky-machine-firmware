@@ -53,6 +53,31 @@ fn received_midi_cutoff_retains_single_step() {
 }
 
 #[test]
+fn tilt_changes_the_selected_filter_over_the_stationary_tilt_range() {
+    use crate::sensor_control::TiltRoute;
+
+    let mut synth = synth_with_cutoff(10_000);
+    for (raw, expected) in [(-1024, 0), (0, 63 * 255), (1024, 127 * 255)] {
+        let value = TiltRoute::XFilter.routed_value(true, 0, raw).unwrap();
+        set_tilt_cutoff(&mut synth, value);
+        assert_eq!(
+            synth.control().filter_config(false).cutoff_frequency,
+            expected
+        );
+    }
+
+    synth.control().set_external_filter(true);
+    let internal_cutoff = synth.control().filter_config(false).cutoff_frequency;
+    let value = TiltRoute::YFilter.routed_value(true, 1, -1024).unwrap();
+    set_tilt_cutoff(&mut synth, value);
+    assert_eq!(synth.control().filter_config(true).cutoff_frequency, 0);
+    assert_eq!(
+        synth.control().filter_config(false).cutoff_frequency,
+        internal_cutoff
+    );
+}
+
+#[test]
 fn existing_soundbank_patches_use_the_internal_filter() {
     for bytes in [
         include_bytes!("../../../soundbank/data/patches/basic_test.lwp").as_slice(),

@@ -64,6 +64,10 @@ impl TiltRoute {
     pub(crate) fn controls_pitch(self) -> bool {
         matches!(self, Self::XPitch | Self::YPitch)
     }
+
+    pub(crate) fn routed_value(self, enabled: bool, axis: u8, raw: i16) -> Option<u8> {
+        (enabled && self.axis() == Some(axis)).then(|| normalize_tilt(raw))
+    }
 }
 
 pub(crate) fn step_chord_mode(current: ChordMode, clockwise: bool) -> ChordMode {
@@ -80,8 +84,9 @@ pub(crate) fn step_chord_mode(current: ChordMode, clockwise: bool) -> ChordMode 
 }
 
 pub(crate) fn normalize_tilt(raw: i16) -> u8 {
-    let raw = i32::from(raw).clamp(-2048, 2047);
-    ((raw + 2048) * 127 / 4095) as u8
+    // At the STK8321's default +/-2g range, stationary tilt spans +/-1024 counts.
+    let raw = i32::from(raw).clamp(-1024, 1024);
+    ((raw + 1024) * 127 / 2048) as u8
 }
 
 pub(crate) fn pitch_offset(value: u8) -> i8 {
