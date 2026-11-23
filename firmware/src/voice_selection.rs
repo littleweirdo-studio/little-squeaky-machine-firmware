@@ -88,14 +88,21 @@ pub(crate) fn step_envelope_value(current: u8, parameter: u8, clockwise: bool) -
     }
 }
 
-pub(crate) fn routed_envelope(patch: &Patch, group: VoiceGroup) -> EnvelopConfiguration {
+fn routed_envelope_index(patch: &Patch, group: VoiceGroup) -> usize {
     let voice_index = group.representative_index();
-    let index = if patch.fm_config.enabled {
+    if patch.fm_config.enabled {
         voice_index
     } else {
         usize::from(patch.routering_config.voices_to_envelop[voice_index])
-    };
-    patch.envelops[index]
+    }
+}
+
+pub(crate) fn routed_envelope(patch: &Patch, group: VoiceGroup) -> EnvelopConfiguration {
+    patch.envelops[routed_envelope_index(patch, group)]
+}
+
+pub(crate) fn routed_envelope_reversed(patch: &Patch, group: VoiceGroup) -> bool {
+    patch.reversed_envelopes & (1 << routed_envelope_index(patch, group)) != 0
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,6 +110,7 @@ pub(crate) enum EnvelopeCommand {
     Adjust { parameter: u8, clockwise: bool },
     Select,
     Refresh,
+    ToggleReverse,
 }
 
 impl EnvelopeCommand {
@@ -114,6 +122,7 @@ impl EnvelopeCommand {
             } => parameter + u8::from(clockwise) * 4,
             Self::Select => 8,
             Self::Refresh => 9,
+            Self::ToggleReverse => 10,
         }
     }
 
@@ -125,6 +134,7 @@ impl EnvelopeCommand {
             }),
             8 => Some(Self::Select),
             9 => Some(Self::Refresh),
+            10 => Some(Self::ToggleReverse),
             _ => None,
         }
     }

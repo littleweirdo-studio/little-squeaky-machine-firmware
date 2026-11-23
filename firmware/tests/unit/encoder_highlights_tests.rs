@@ -148,11 +148,11 @@ fn action_keys_follow_menu_and_group_availability() {
     );
     assert_eq!(
         action_keys_active(menu(GuiMenuOption::Envelope), false),
-        [false, false]
+        [false, true]
     );
     assert_eq!(
         action_keys_active(menu(GuiMenuOption::Envelope), true),
-        [true, false]
+        [true, true]
     );
     for option in [GuiMenuOption::Filter, GuiMenuOption::Midi] {
         assert_eq!(action_keys_active(menu(option), false), [true, true]);

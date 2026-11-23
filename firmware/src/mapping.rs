@@ -506,6 +506,7 @@ pub const CUTOFF_CHANGED_EVENT_IDENTIFIER: u8 = 244;
 pub const ENVELOPE_CHANGED_EVENT_IDENTIFIER: u8 = 247;
 pub const ENVELOPE_CONTROL: u8 = 88;
 pub const ENVELOPE_MODE_EVENT_ID: u8 = 4;
+pub const ENVELOPE_REVERSE_EVENT_ID: u8 = 5;
 pub const ENVELOPE_KEY_ID: u8 = 14;
 const KEYPAD_OCTAVE_DOWN_KEY_ID: u8 = DELAY_KEY_ID;
 pub const INITIAL_ENVELOPE_VALUES: [u8; 4] = [20, 20, 80, 20];
@@ -2079,6 +2080,25 @@ pub async fn mapping_task() {
                             value: u16::from(voice_page == VoicePage::Tuning),
                         })
                         .await;
+                    continue;
+                }
+                if envelope_edit_mode
+                    && envelope_menu_active
+                    && event.id == OVERDRIVE_KEY_ID
+                    && !gui_menu_open
+                {
+                    sender
+                        .publish(midi_msg::MidiMsg::ChannelVoice {
+                            channel: Channel::Ch1,
+                            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                control: midi_msg::ControlChange::CC {
+                                    control: ENVELOPE_CONTROL,
+                                    value: EnvelopeCommand::ToggleReverse.value(),
+                                },
+                            },
+                        })
+                        .await;
+                    suppress_key_release = Some(event.id);
                     continue;
                 }
                 if envelope_edit_mode

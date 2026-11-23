@@ -63,6 +63,7 @@ use crate::mapping::{
     BITCRUNCH_MODE_EVENT_ID, CHORD_CHANGED_EVENT_IDENTIFIER, CUTOFF_CHANGED_EVENT_IDENTIFIER,
     DELAY_CHANGED_EVENT_IDENTIFIER, DELAY_MODE_EVENT_ID, ENCODER_USED_EVENT_IDENTIFIER,
     ENVELOPE_CHANGED_EVENT_IDENTIFIER, ENVELOPE_MENU_OPTION_INDEX, ENVELOPE_MODE_EVENT_ID,
+    ENVELOPE_REVERSE_EVENT_ID,
     FILTER_CHANGED_EVENT_IDENTIFIER, FILTER_MENU_OPTION_INDEX, FILTER_MODE_EVENT_ID,
     FLANGER_CHANGED_EVENT_IDENTIFIER, FLANGER_MENU_OPTION_INDEX, FLANGER_MODE_EVENT_ID,
     FM_CHANGED_EVENT_IDENTIFIER, FM_MODE_EVENT_ID, GUI_MENU_BUTTON_EVENT_IDENTIFIER,
@@ -473,6 +474,7 @@ fn draw_envelope<D>(
     display: &mut D,
     values: &[u8; 4],
     selected: Option<VoiceGroup>,
+    reversed: bool,
 ) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
@@ -492,7 +494,16 @@ where
     let plot_right = 118;
     let plot_top = 17;
     let baseline = 39;
-    let sustain_y = baseline - (values[2] as i32 * (baseline - plot_top) / 100);
+    let sustain_y = if reversed {
+        plot_top + (values[2] as i32 * (baseline - plot_top) / 100)
+    } else {
+        baseline - (values[2] as i32 * (baseline - plot_top) / 100)
+    };
+    let (start_y, peak_y) = if reversed {
+        (plot_top, baseline)
+    } else {
+        (baseline, plot_top)
+    };
 
     let attack = attack_ms as u32;
     let decay = decay_ms as u32;
@@ -515,12 +526,12 @@ where
     let release_end = sustain_end + release_width;
     let line_style = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
     Line::new(
-        Point::new(plot_left, baseline),
-        Point::new(attack_end, plot_top),
+        Point::new(plot_left, start_y),
+        Point::new(attack_end, peak_y),
     )
     .draw_styled(&line_style, display)?;
     Line::new(
-        Point::new(attack_end, plot_top),
+        Point::new(attack_end, peak_y),
         Point::new(decay_end, sustain_y),
     )
     .draw_styled(&line_style, display)?;
@@ -531,28 +542,33 @@ where
     .draw_styled(&line_style, display)?;
     Line::new(
         Point::new(sustain_end, sustain_y),
-        Point::new(release_end, baseline),
+        Point::new(release_end, start_y),
     )
     .draw_styled(&line_style, display)?;
 
     let title = match selected {
-        Some(VoiceGroup::First) => "ENV 1   FM:2",
-        Some(VoiceGroup::Second) => "ENV 2   FM:1",
-        Some(VoiceGroup::BiFirst) => "ENV 1   FM:2",
-        Some(VoiceGroup::BiSecond) => "ENV 2   FM:3",
-        Some(VoiceGroup::BiThird) => "ENV 3   FM:4",
-        Some(VoiceGroup::BiFourth) => "ENV 4   FM:1",
-        Some(VoiceGroup::MonoFirst) => "ENV 1   FM:2",
-        Some(VoiceGroup::MonoSecond) => "ENV 2   FM:3",
-        Some(VoiceGroup::MonoThird) => "ENV 3   FM:4",
-        Some(VoiceGroup::MonoFourth) => "ENV 4   FM:5",
-        Some(VoiceGroup::MonoFifth) => "ENV 5   FM:6",
-        Some(VoiceGroup::MonoSixth) => "ENV 6   FM:7",
-        Some(VoiceGroup::MonoSeventh) => "ENV 7   FM:8",
-        Some(VoiceGroup::MonoEighth) => "ENV 8   FM:1",
-        _ => "■ ADSR ■ ⠁⠃⠇⡇ ■",
+        Some(VoiceGroup::First) => "ENV 1 FM:2",
+        Some(VoiceGroup::Second) => "ENV 2 FM:1",
+        Some(VoiceGroup::BiFirst) => "ENV 1 FM:2",
+        Some(VoiceGroup::BiSecond) => "ENV 2 FM:3",
+        Some(VoiceGroup::BiThird) => "ENV 3 FM:4",
+        Some(VoiceGroup::BiFourth) => "ENV 4 FM:1",
+        Some(VoiceGroup::MonoFirst) => "ENV 1 FM:2",
+        Some(VoiceGroup::MonoSecond) => "ENV 2 FM:3",
+        Some(VoiceGroup::MonoThird) => "ENV 3 FM:4",
+        Some(VoiceGroup::MonoFourth) => "ENV 4 FM:5",
+        Some(VoiceGroup::MonoFifth) => "ENV 5 FM:6",
+        Some(VoiceGroup::MonoSixth) => "ENV 6 FM:7",
+        Some(VoiceGroup::MonoSeventh) => "ENV 7 FM:8",
+        Some(VoiceGroup::MonoEighth) => "ENV 8 FM:1",
+        _ => "ADSR",
     };
-    Text::new(title, Point::new(7, 12), text_style).draw(display)?;
+    Text::new(
+        &format!("{title} 2:{}", if reversed { "REV" } else { "NORM" }),
+        Point::new(7, 12),
+        text_style,
+    )
+    .draw(display)?;
     EncoderDisplay::new(
         1,
         "Attack",
@@ -1096,6 +1112,7 @@ struct DisplayState {
     envelope_values: [u8; 4],
     envelope_selected: Option<VoiceGroup>,
     envelope_edit_mode: bool,
+    envelope_reversed: bool,
     filter_active: bool,
     overdrive_active: bool,
     overdrive_enabled: Option<bool>,
@@ -1153,6 +1170,7 @@ impl DisplayState {
             envelope_values: INITIAL_ENVELOPE_VALUES,
             envelope_selected: None,
             envelope_edit_mode: false,
+            envelope_reversed: false,
             filter_active: false,
             overdrive_active: false,
             overdrive_enabled: None,
@@ -1253,6 +1271,7 @@ impl DisplayState {
         self.envelope_values = crate::voice_selection::envelope_values(
             crate::voice_selection::routed_envelope(&patch, group),
         );
+        self.envelope_reversed = crate::voice_selection::routed_envelope_reversed(&patch, group);
 
         self.overdrive_enabled = Some(patch.overdrive_config.enabled);
         self.overdrive_kind = Some(match patch.overdrive_config.kind {
@@ -1494,7 +1513,12 @@ fn draw_screen<D>(
             let _ = about.draw(display);
         }
         Some(DisplaySetting::Envelope) => {
-            let _ = draw_envelope(display, &state.envelope_values, state.envelope_selected);
+            let _ = draw_envelope(
+                display,
+                &state.envelope_values,
+                state.envelope_selected,
+                state.envelope_reversed,
+            );
         }
         Some(DisplaySetting::Overdrive) => {
             let _ = draw_overdrive(
@@ -2447,6 +2471,8 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         } else {
                             None
                         };
+                    } else if event.id == ENVELOPE_REVERSE_EVENT_ID {
+                        state.envelope_reversed = event.value != 0;
                     } else if let Some((group, parameter)) =
                         crate::voice_selection::decode_parameter_event(event.id)
                     {

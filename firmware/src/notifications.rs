@@ -15,13 +15,13 @@ use crate::{
     encoder_highlights::EffectSwitch,
     mapping::{
         BITCRUNCH_CHANGED_EVENT_IDENTIFIER, DELAY_CHANGED_EVENT_IDENTIFIER,
-        ENVELOPE_CHANGED_EVENT_IDENTIFIER, FILTER_CHANGED_EVENT_IDENTIFIER,
-        FLANGER_CHANGED_EVENT_IDENTIFIER, FM_CHANGED_EVENT_IDENTIFIER,
-        LFO_CHANGED_EVENT_IDENTIFIER, MACHINE_MODE_CHANGED_EVENT_IDENTIFIER,
-        MIX_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
-        PATCH_SAVE_EVENT_IDENTIFIER, ROUTING_CHANGED_EVENT_IDENTIFIER,
-        VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER, VOICE_TUNING_CHANGED_EVENT_IDENTIFIER,
-        update_effect_switch,
+        ENVELOPE_CHANGED_EVENT_IDENTIFIER, ENVELOPE_REVERSE_EVENT_ID,
+        FILTER_CHANGED_EVENT_IDENTIFIER, FLANGER_CHANGED_EVENT_IDENTIFIER,
+        FM_CHANGED_EVENT_IDENTIFIER, LFO_CHANGED_EVENT_IDENTIFIER,
+        MACHINE_MODE_CHANGED_EVENT_IDENTIFIER, MIX_CHANGED_EVENT_IDENTIFIER,
+        OVERDRIVE_CHANGED_EVENT_IDENTIFIER, PATCH_SAVE_EVENT_IDENTIFIER,
+        ROUTING_CHANGED_EVENT_IDENTIFIER, VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
+        VOICE_TUNING_CHANGED_EVENT_IDENTIFIER, update_effect_switch,
     },
 };
 
@@ -41,6 +41,18 @@ pub(super) fn notify_envelope_parameters(synth: &mut Synth, group: VoiceGroup) {
         {
             println!("envelope parameter display event dropped: queue full");
         }
+    }
+    if NAVIGATION_SIGNAL
+        .try_send(Event {
+            event_identifier: ENVELOPE_CHANGED_EVENT_IDENTIFIER,
+            id: ENVELOPE_REVERSE_EVENT_ID,
+            value: u16::from(crate::voice_selection::routed_envelope_reversed(
+                &patch, group,
+            )),
+        })
+        .is_err()
+    {
+        println!("envelope mode display event dropped: queue full");
     }
 }
 

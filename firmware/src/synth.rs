@@ -715,6 +715,15 @@ pub fn synth_loop() {
                                             Some(EnvelopeCommand::Select) => {
                                                 selected_envelope.toggle(&patch)
                                             }
+                                            Some(EnvelopeCommand::ToggleReverse) => {
+                                                let group = selected_envelope.group(&patch);
+                                                let reversed = crate::voice_selection::routed_envelope_reversed(
+                                                    &patch, group,
+                                                );
+                                                synth
+                                                    .control()
+                                                    .set_group_envelopes_reversed(group, !reversed);
+                                            }
                                             Some(EnvelopeCommand::Refresh) => {}
                                             None => {
                                                 println!("invalid envelope control value {}", value)

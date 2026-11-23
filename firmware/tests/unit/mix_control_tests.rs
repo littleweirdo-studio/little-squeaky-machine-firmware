@@ -76,3 +76,61 @@ fn existing_soundbank_patches_default_to_unity_gain() {
         assert_eq!(Patch::from_postcard(bytes).unwrap().digital_gain, 100);
     }
 }
+
+#[test]
+fn envelope_modes_follow_groups_and_survive_patch_reload() {
+    use little_weirdo::synth::control::VoiceGroup;
+    let mut synth = test_synth();
+    synth
+        .control()
+        .set_group_envelopes_reversed(VoiceGroup::First, true);
+    let saved = synth.control().get_current_patch();
+    assert_eq!(saved.reversed_envelopes, 0b0101_0101);
+
+    let mut buffer = [0; 512];
+    let bytes = postcard::to_slice(&saved, &mut buffer).unwrap();
+    let restored = Patch::from_postcard(bytes).unwrap();
+    assert_eq!(restored.reversed_envelopes, saved.reversed_envelopes);
+    assert!(synth.control().replace_stored_patch(0, restored));
+    synth
+        .control()
+        .set_group_envelopes_reversed(VoiceGroup::All, false);
+    synth.load_patch(0);
+    assert_eq!(
+        synth.control().get_current_patch().reversed_envelopes,
+        0b0101_0101
+    );
+    synth
+        .control()
+        .set_group_envelopes_reversed(VoiceGroup::Second, true);
+    assert_eq!(
+        synth.control().get_current_patch().reversed_envelopes,
+        u8::MAX
+    );
+    let patch = synth.control().get_current_patch();
+    let bytes = postcard::to_slice(&patch, &mut buffer).unwrap();
+    assert_eq!(
+        Patch::from_postcard(bytes).unwrap().reversed_envelopes,
+        u8::MAX
+    );
+}
+
+#[test]
+fn patches_without_envelope_modes_default_to_normal() {
+    let mut synth = test_synth();
+    let patch = synth.control().get_current_patch();
+    let mut buffer = [0; 512];
+    let bytes = postcard::to_slice(&patch, &mut buffer).unwrap();
+    let legacy = Patch::from_postcard(&bytes[..bytes.len() - 1]).unwrap();
+    assert_eq!(legacy.reversed_envelopes, 0);
+    assert_eq!(
+        legacy.external_filter_config.is_some(),
+        patch.external_filter_config.is_some()
+    );
+    for bytes in [
+        include_bytes!("../../../soundbank/data/patches/basic_test.lwp").as_slice(),
+        include_bytes!("../../../soundbank/data/patches/fm.lwp").as_slice(),
+    ] {
+        assert_eq!(Patch::from_postcard(bytes).unwrap().reversed_envelopes, 0);
+    }
+}

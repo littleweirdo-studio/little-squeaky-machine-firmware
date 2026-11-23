@@ -141,7 +141,12 @@ fn envelope_commands_and_routed_patch_values() {
         EnvelopeCommand::from_value(9),
         Some(EnvelopeCommand::Refresh)
     );
-    assert_eq!(EnvelopeCommand::from_value(10), None);
+    assert_eq!(
+        EnvelopeCommand::from_value(10),
+        Some(EnvelopeCommand::ToggleReverse)
+    );
+    assert_eq!(EnvelopeCommand::ToggleReverse.value(), 10);
+    assert_eq!(EnvelopeCommand::from_value(11), None);
     assert_eq!(step_envelope_value(0, 0, true), 2);
     assert_eq!(step_envelope_value(2, 0, false), 1);
     assert_eq!(step_envelope_value(127, 0, true), 127);
@@ -155,10 +160,14 @@ fn envelope_commands_and_routed_patch_values() {
     patch.routering_config.voices_to_envelop[1] = 3;
     patch.envelops[3].attack_time = envelope_time_ms(46);
     patch.envelops[3].sustain_level = 25;
+    patch.reversed_envelopes = 1 << 3;
+    assert!(routed_envelope_reversed(&patch, VoiceGroup::Second));
+    assert!(!routed_envelope_reversed(&patch, VoiceGroup::First));
     let values = envelope_values(routed_envelope(&patch, VoiceGroup::Second));
     assert_eq!(values[0], 46);
     assert_eq!(values[2], 25);
     patch.fm_config.enabled = true;
+    assert!(!routed_envelope_reversed(&patch, VoiceGroup::All));
     patch.envelops[0].sustain_level = 62;
     assert_eq!(
         envelope_values(routed_envelope(&patch, VoiceGroup::All))[2],

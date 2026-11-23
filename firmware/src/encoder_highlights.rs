@@ -169,7 +169,7 @@ pub(crate) fn action_keys_active(mode: EncoderMode, group_selection: bool) -> [b
         EncoderMode::PatchBrowser => [true, true],
         EncoderMode::Menu { option, .. } => match option {
             GuiMenuOption::Voices => [group_selection, true],
-            GuiMenuOption::Envelope => [group_selection, false],
+            GuiMenuOption::Envelope => [group_selection, true],
             GuiMenuOption::Filter | GuiMenuOption::Midi => [true, true],
             GuiMenuOption::Distortion
             | GuiMenuOption::Delay
