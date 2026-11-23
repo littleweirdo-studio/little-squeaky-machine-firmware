@@ -37,6 +37,7 @@ mod encoder;
 use crate::encoder::encoder_task;
 
 mod keyboard_input;
+mod sensor_control;
 mod touch_matrix;
 use crate::keyboard_input::keyboard_input_task;
 

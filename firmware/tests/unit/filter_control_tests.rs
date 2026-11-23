@@ -1,11 +1,14 @@
 use super::*;
 use alloc::sync::Arc;
-use little_weirdo::synth::{
-    data::{
-        patches::{BoxedPatch, BoxedPatches},
-        waveforms::{BoxedWaveform, BoxedWaveforms},
+use little_weirdo::{
+    effects::filter::{shelf_gain_db, FilterSlope, KindOfFilter},
+    synth::{
+        data::{
+            patches::{BoxedPatch, BoxedPatches},
+            waveforms::{BoxedWaveform, BoxedWaveforms},
+        },
+        patch::Patch,
     },
-    patch::Patch,
 };
 
 fn synth_with_cutoff(cutoff: u16) -> Synth {
@@ -61,32 +64,26 @@ fn existing_soundbank_patches_use_the_internal_filter() {
 }
 
 #[test]
-fn internal_filter_clamps_loaded_and_switched_slopes() {
+fn internal_filter_keeps_24db_when_loading_and_switching_sources() {
     let mut synth = synth_with_cutoff(10_000);
-    synth.control().set_external_filter(true);
-    assert!(cycle_slope(&mut synth, true));
+    cycle_slope(&mut synth);
     assert!(matches!(synth.control().filter_slope(), FilterSlope::Db24));
     let mut patch = synth.control().get_current_patch();
     patch.external_filter = false;
     patch.filter_config.enabled = false;
 
-    assert!(synth.control().replace_stored_patch(0, patch.clone()));
+    assert!(synth.control().replace_stored_patch(0, patch));
     synth.load_patch(0);
-    assert!(normalize_slope(&mut synth, false));
-    assert!(matches!(synth.control().filter_slope(), FilterSlope::Db12));
+    assert!(matches!(synth.control().filter_slope(), FilterSlope::Db24));
     assert!(!synth.control().filter_settings().0);
     synth.control().toggle_filter();
     assert!(synth.control().filter_settings().0);
-    assert!(matches!(synth.control().filter_slope(), FilterSlope::Db12));
-    assert!(!cycle_slope(&mut synth, false));
-    assert!(matches!(synth.control().filter_slope(), FilterSlope::Db12));
-    normalize_patch_slope(&mut patch);
-    assert!(matches!(patch.filter_config.slope, FilterSlope::Db12));
+    assert!(matches!(synth.control().filter_slope(), FilterSlope::Db24));
 
     synth.control().set_external_filter(true);
-    assert!(cycle_slope(&mut synth, true));
-    assert!(normalize_slope(&mut synth, false));
     synth.control().set_external_filter(false);
+    assert!(matches!(synth.control().filter_slope(), FilterSlope::Db24));
+    cycle_slope(&mut synth);
     assert!(matches!(synth.control().filter_slope(), FilterSlope::Db12));
 }
 
@@ -94,14 +91,76 @@ fn internal_filter_clamps_loaded_and_switched_slopes() {
 fn external_filter_keeps_both_slopes_across_patch_loading() {
     let mut synth = synth_with_cutoff(10_000);
     synth.control().set_external_filter(true);
-    assert!(cycle_slope(&mut synth, true));
-    let mut patch = synth.control().get_current_patch();
-    normalize_patch_slope(&mut patch);
-    assert!(matches!(patch.filter_config.slope, FilterSlope::Db24));
+    cycle_slope(&mut synth);
+    let patch = synth.control().get_current_patch();
+    assert!(matches!(
+        patch.external_filter_config.unwrap().slope,
+        FilterSlope::Db24
+    ));
+    assert!(matches!(patch.filter_config.slope, FilterSlope::Db12));
     assert!(synth.control().replace_stored_patch(0, patch));
     synth.load_patch(0);
-    assert!(!normalize_slope(&mut synth, true));
     assert!(matches!(synth.control().filter_slope(), FilterSlope::Db24));
-    assert!(cycle_slope(&mut synth, true));
+    cycle_slope(&mut synth);
     assert!(matches!(synth.control().filter_slope(), FilterSlope::Db12));
+}
+
+#[test]
+fn selected_filter_edits_do_not_change_the_other_filter() {
+    let mut synth = synth_with_cutoff(10_000);
+    let internal_enabled = synth.control().filter_settings().0;
+    synth.control().set_external_filter(true);
+    if !synth.control().filter_settings().0 {
+        synth.control().toggle_filter();
+    }
+    adjust_cutoff(&mut synth, true, true);
+    for _ in 0..4 {
+        synth.control().cycle_filter_kind(true);
+    }
+    synth.control().adjust_filter_resonance(true);
+    cycle_slope(&mut synth);
+    synth.control().set_external_filter(false);
+    assert_eq!(synth.control().filter_settings().0, internal_enabled);
+    assert_eq!(synth.control().filter_settings().1, 10_000);
+    assert!(matches!(synth.control().filter_slope(), FilterSlope::Db12));
+
+    let saved = synth.control().get_current_patch();
+    assert!(saved.external_filter_config.unwrap().enabled);
+    assert!(synth.control().replace_stored_patch(0, saved));
+    synth.load_patch(0);
+    synth.control().set_external_filter(true);
+    assert_eq!(synth.control().filter_settings().1, 12_000);
+    assert!(matches!(
+        synth.control().filter_config(true).kind_of_filter,
+        KindOfFilter::LowShelf
+    ));
+    assert!(matches!(synth.control().filter_slope(), FilterSlope::Db24));
+    assert!(synth.control().filter_settings().0);
+}
+
+#[test]
+fn shelf_gain_steps_one_db_and_clamps_at_both_ends() {
+    let mut synth = synth_with_cutoff(10_000);
+    for _ in 0..4 {
+        synth.control().cycle_filter_kind(true);
+    }
+    assert!(matches!(
+        synth.control().get_current_patch().filter_config.kind_of_filter,
+        KindOfFilter::LowShelf
+    ));
+    for _ in 0..30 {
+        synth.control().adjust_filter_resonance(false);
+    }
+    for expected in -12..=12 {
+        assert_eq!(shelf_gain_db(synth.control().filter_settings().2), expected);
+        synth.control().adjust_filter_resonance(true);
+    }
+    assert_eq!(shelf_gain_db(synth.control().filter_settings().2), 12);
+    synth.control().cycle_filter_kind(true);
+    assert!(matches!(
+        synth.control().get_current_patch().filter_config.kind_of_filter,
+        KindOfFilter::HighShelf
+    ));
+    synth.control().adjust_filter_resonance(false);
+    assert_eq!(shelf_gain_db(synth.control().filter_settings().2), 11);
 }

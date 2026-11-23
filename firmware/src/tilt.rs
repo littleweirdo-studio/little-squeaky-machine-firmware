@@ -4,10 +4,8 @@ use embassy_time::{Duration, Timer};
 use esp_backtrace as _;
 use esp_println::println;
 
-use crate::{I2c1Bus, MIDI_MESSAGE_CHANNEL};
-extern crate alloc;
-
-//pub static TILT_SIGNAL: embassy_sync::channel::Channel<CriticalSectionRawMutex, Event, 50> = embassy_sync::channel::Channel::new();
+use crate::{I2c1Bus, mapping::TILT_SENSOR_EVENT_IDENTIFIER};
+use little_weirdo_gui::{Event, MAPPING_SIGNAL};
 
 #[embassy_executor::task]
 pub async fn tilt_task(i2c_bus: &'static I2c1Bus) {
@@ -20,65 +18,20 @@ pub async fn tilt_task(i2c_bus: &'static I2c1Bus) {
         Ok(false) => println!("STK8321 is not ready!"),
         Err(e) => println!("Error checking if STK8321 is ready: {:?}", e),
     }
-    let _active_node: u8 = 30;
-    let _sender = MIDI_MESSAGE_CHANNEL.publisher().unwrap();
-
     loop {
-        /*
-        //   match TILT_SIGNAL.receive().await {
-        //         EventType::TiltNoteDown => {
-                      let x = stk8321.read_x().await.unwrap().abs();
-                 println!("X-axis value: {}", x);
-               /*            LED_MESSAGE_CHANNEL
-                     .send(LedMessage {
-                         color: smart_leds::colors::ALICE_BLUE,
-                         id: 0,
-                         brightness: (x / 105) as u8,
-                     })
-                     .await;*/
-                 active_node = 30 + (x / 17) as u8;
-
-
-                      let message = midi_msg::MidiMsg::ChannelVoice {
-                         channel: Channel::Ch1,
-                         msg: midi_msg::ChannelVoiceMsg::NoteOn {
-                             note: active_node,
-                             velocity: 100,
-                         },
-                     };
-                     sender.publish(message).await;
-                 },
-             //    EventType::TiltNoteUp => {
-                      let message = midi_msg::MidiMsg::ChannelVoice {
-                         channel: Channel::Ch1,
-                         msg: midi_msg::ChannelVoiceMsg::NoteOff {
-                             note: active_node,
-                             velocity: 100,
-                         },
-                     };
-                     sender.publish(message).await;
-                 },
-                // EventType::KeypadLeft => active_item.back(),
-                // EventType::KeypadRight => active_item.select(),
-             _ => {}
-         }*/
-
-        let x = stk8321.read_x().await.unwrap().abs();
-
-        if x > 100 {
-            println!("X-axis value: {}", x);
-        }
-
-        let y = stk8321.read_y().await.unwrap().abs();
-        if y > 100 {
-            println!("Y-axis value: {}", y);
-            /*            LED_MESSAGE_CHANNEL
-            .send(LedMessage {
-                color: smart_leds::colors::ALICE_BLUE,
-                id: 0,
-                brightness: (x / 105) as u8,
-            })
-            .await;*/
+        let x = stk8321.read_x().await.unwrap();
+        let y = stk8321.read_y().await.unwrap();
+        for (id, value) in [(0, x), (1, y)] {
+            if MAPPING_SIGNAL
+                .try_send(Event {
+                    event_identifier: TILT_SENSOR_EVENT_IDENTIFIER,
+                    id,
+                    value: value as u16,
+                })
+                .is_err()
+            {
+                println!("tilt sensor event dropped: mapping queue full");
+            }
         }
 
         Timer::after(Duration::from_millis(100)).await;

@@ -177,6 +177,10 @@ fn action_keys_follow_menu_and_group_availability() {
     ] {
         assert_eq!(action_keys_active(menu(option), true), [false, false]);
     }
+    assert_eq!(
+        action_keys_active(menu(GuiMenuOption::Sensors), true),
+        [true, true]
+    );
 }
 
 #[test]
@@ -192,10 +196,22 @@ fn toggle_keys_show_their_actual_states() {
         uart: false,
         leds: false,
         surround: true,
+        touch_enabled: true,
+        tilt_enabled: false,
     };
     let red = RGB8::new(255, 0, 0);
     let green = RGB8::new(0, 255, 0);
     let black = RGB8::new(0, 0, 0);
+    assert_eq!(
+        action_key_colors(17, menu(GuiMenuOption::Sensors), false, &switches),
+        [green, red]
+    );
+    switches.touch_enabled = false;
+    switches.tilt_enabled = true;
+    assert_eq!(
+        action_key_colors(17, menu(GuiMenuOption::Sensors), false, &switches),
+        [red, green]
+    );
     for (option, effect) in [
         (GuiMenuOption::Filter, EffectSwitch::Filter),
         (GuiMenuOption::Distortion, EffectSwitch::Distortion),

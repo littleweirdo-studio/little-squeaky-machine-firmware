@@ -76,7 +76,7 @@ const MEASURED_BLOCKS: usize = 64;
 const WARMUP_FRAMES: usize = SAMPLE_RATE as usize;
 const SOUNDBANK_SIZE: u32 = 0x200000;
 const WAVEFORM_BYTES: usize = 1200;
-const COMPONENT_WORKLOADS: usize = 13;
+const COMPONENT_WORKLOADS: usize = 18;
 
 #[derive(Clone, Copy)]
 struct BenchmarkResult {
@@ -333,6 +333,51 @@ fn benchmark_components(
         });
     }
 
+    filter_config.cutoff_frequency = 20_000;
+    filter_config.resonance = little_weirdo::effects::filter::shelf_gain_control(12);
+    for (name, kind, slope) in [
+        (
+            "component low shelf 12 dB",
+            KindOfFilter::LowShelf,
+            FilterSlope::Db12,
+        ),
+        (
+            "component low shelf 24 dB",
+            KindOfFilter::LowShelf,
+            FilterSlope::Db24,
+        ),
+        (
+            "component high shelf 12 dB",
+            KindOfFilter::HighShelf,
+            FilterSlope::Db12,
+        ),
+        (
+            "component high shelf 24 dB",
+            KindOfFilter::HighShelf,
+            FilterSlope::Db24,
+        ),
+    ] {
+        filter_config.kind_of_filter = kind;
+        filter_config.slope = slope;
+        let mut filter = Filter::new(filter_config);
+        benchmark(rtc, &mut results, progress, name, |frame| {
+            filter.clock(black_box(input[frame % input.len()]))
+        });
+    }
+
+    let mut shelf = Filter::new(filter_config);
+    benchmark(
+        rtc,
+        &mut results,
+        progress,
+        "component shelf modulation",
+        |frame| {
+            filter_config.cutoff_frequency = 1_000 + (frame % 101) as u16 * 100;
+            shelf.reload(filter_config);
+            shelf.clock(black_box(input[frame % input.len()]))
+        },
+    );
+
     let mut overdrive = Overdrive::new(OverdriveConfiguration {
         enabled: true,
         threshold: 4_096,
@@ -548,12 +593,14 @@ async fn main(_spawner: Spawner) {
     let mut patch_results = Vec::with_capacity(usize::from(patch_count));
     for index in 0..patch_count {
         let patch = &patches.data[usize::from(index)].data;
+        let (internal_filter, external_filter) = patch.filter_configs();
         println!(
-            "\nPatch {index}: '{}' | mode {:?} | FM {} | filter {} | delay {} | flanger {} | overdrive {} | bitcrunch {}",
+            "\nPatch {index}: '{}' | mode {:?} | FM {} | internal filter {} | external filter {} | delay {} | flanger {} | overdrive {} | bitcrunch {}",
             patch.name,
             patch.synth_config.mode,
             patch.fm_config.enabled,
-            patch.filter_config.enabled && !patch.external_filter,
+            internal_filter.enabled,
+            external_filter.enabled,
             patch.delay_config.enabled,
             patch.flanger_config.enabled,
             patch.overdrive_config.enabled,
@@ -678,6 +725,7 @@ async fn main(_spawner: Spawner) {
     ]);
     for result in &patch_results {
         let patch = &patches.data[usize::from(result.index)].data;
+        let (internal_filter, external_filter) = patch.filter_configs();
         pages.push([
             format!("P{} info", result.index),
             patch.name.clone(),
@@ -685,8 +733,8 @@ async fn main(_spawner: Spawner) {
             format!(
                 "FM:{} F:{} X:{}",
                 u8::from(patch.fm_config.enabled),
-                u8::from(patch.filter_config.enabled && !patch.external_filter),
-                u8::from(patch.external_filter)
+                u8::from(internal_filter.enabled),
+                u8::from(external_filter.enabled)
             ),
             format!(
                 "D{} F{} O{} B{}",

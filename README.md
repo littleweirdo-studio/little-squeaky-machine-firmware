@@ -11,6 +11,14 @@
 
 ## Little Squeaky Machine Firmware
 
+The internal and external filters can run together, each with its own on/off state and settings
+saved in the patch. Filter encoder 4 selects which filter to edit; the OLED header shows both
+states (`I` internal, `X` external). The routed filter LFO modulates both enabled filters.
+Both filters support selectable 12 dB and 24 dB slopes.
+Select Low shelf or High shelf with filter encoder 3; encoder 2 then sets shelf gain from
+-12 dB to +12 dB in 1 dB steps. Shelf gain shares the patch's resonance value, so switching
+filter kinds reinterprets that value. Both internal and SGTL5000 external filters support shelves.
+
 ## Tests
 
 Firmware unit tests are organized by module in [`firmware/tests/unit/`](firmware/tests/unit/).
@@ -52,7 +60,7 @@ The benchmark loads all declared waveforms and soundbank patches (up to 256, the
 limit). It reports each patch's configuration, patch reload time, and synth rendering with the
 maximum supported held notes, both from note onset and after warmup. It also measures individual
 oscillators, envelopes, noise, mixer, filters (including modulation with and without the
-coefficient cache), and effects.
+coefficient cache), shelf filters, and effects.
 
 Each result uses 64 blocks of 1,100 frames at 44.1 kHz. The audio deadline is about 24,943.31 µs
 per block; budget is the average processing time as a percentage of that deadline. Block min/max,

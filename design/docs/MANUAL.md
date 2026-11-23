@@ -132,6 +132,20 @@ balance; selecting Off restores the manual balance.
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯      │
 ```
 
+### Touch & Tilt
+
+Select **TOUCH & TILT** in the main menu. Encoder 1 cycles the chord mode from
+Single Note through Major, Minor, Diminished, Augmented, Sus 2, Sus 4, Maj 7,
+and Min 7. The touch pads continue to select their corresponding chord while
+Touch is enabled. Keypad key 1 toggles the touch sensor input on or off.
+
+Encoder 2 selects Off, X or Y to Filter, or X or Y to Pitch. The filter route
+maps the selected tilt axis to the filter cutoff. The pitch route transposes
+oscillators by up to 12 semitones in either direction. Keypad key 2 toggles the
+tilt sensor input on or off; both sensor inputs start with Touch on and Tilt
+off. When Tilt is off or its route is Off, tilt stops updating the sound. The
+filter remains at its last cutoff, while leaving Pitch resets the tilt offset.
+
 ### LFO 1&2 config
 
 Select **LFO 1&2** in the main menu. Encoders 1 and 3 select the waveform for

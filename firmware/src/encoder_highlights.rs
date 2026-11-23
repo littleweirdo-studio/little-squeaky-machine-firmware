@@ -23,6 +23,7 @@ pub enum GuiMenuOption {
     MachineMode,
     Midi,
     Patches,
+    Sensors,
 }
 
 pub const LED_COLOR_NAMES: [&str; 22] = [
@@ -112,7 +113,8 @@ fn active_encoders(mode: EncoderMode) -> [bool; 4] {
             GuiMenuOption::Distortion
             | GuiMenuOption::Bitcrunch
             | GuiMenuOption::LedShow
-            | GuiMenuOption::MachineMode => [true, true, false, false],
+            | GuiMenuOption::MachineMode
+            | GuiMenuOption::Sensors => [true, true, false, false],
             GuiMenuOption::Delay => [true, true, true, false],
             GuiMenuOption::About | GuiMenuOption::Midi | GuiMenuOption::Patches => [false; 4],
         },
@@ -175,6 +177,7 @@ pub(crate) fn action_keys_active(mode: EncoderMode, group_selection: bool) -> [b
             | GuiMenuOption::Bitcrunch
             | GuiMenuOption::LedShow
             | GuiMenuOption::MachineMode => [true, false],
+            GuiMenuOption::Sensors => [true, true],
             GuiMenuOption::Mix
             | GuiMenuOption::Routing
             | GuiMenuOption::Lfo1
@@ -191,6 +194,8 @@ pub(crate) struct ActionSwitchStates {
     pub(crate) uart: bool,
     pub(crate) leds: bool,
     pub(crate) surround: bool,
+    pub(crate) touch_enabled: bool,
+    pub(crate) tilt_enabled: bool,
 }
 
 pub(crate) fn action_key_colors(
@@ -210,6 +215,10 @@ pub(crate) fn action_key_colors(
             GuiMenuOption::Midi => [Some(Some(switches.usb)), Some(Some(switches.uart))],
             GuiMenuOption::LedShow => [Some(Some(switches.leds)), None],
             GuiMenuOption::MachineMode => [Some(Some(switches.surround)), None],
+            GuiMenuOption::Sensors => [
+                Some(Some(switches.touch_enabled)),
+                Some(Some(switches.tilt_enabled)),
+            ],
             _ => [None, None],
         },
         _ => [None, None],

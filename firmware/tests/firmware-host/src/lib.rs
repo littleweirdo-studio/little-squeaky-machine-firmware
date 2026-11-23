@@ -33,3 +33,6 @@ mod display_diff;
 
 #[path = "../../../src/touch_matrix.rs"]
 mod touch_matrix;
+
+#[path = "../../../src/sensor_control.rs"]
+mod sensor_control;

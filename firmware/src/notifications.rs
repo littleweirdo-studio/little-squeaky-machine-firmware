@@ -136,13 +136,17 @@ pub(super) fn notify_filter_settings(synth: &mut Synth, enabled: bool, external_
         FilterSlope::Db12 => 0,
         FilterSlope::Db24 => 1,
     };
+    let internal_enabled = synth.control().filter_config(false).enabled;
+    let external_enabled = synth.control().filter_config(true).enabled;
     for (id, value) in [
+        (5, external_filter as u16),
         (0, enabled as u16),
         (1, cutoff),
         (2, resonance),
         (3, kind as u16),
         (4, slope),
-        (5, external_filter as u16),
+        (6, internal_enabled as u16),
+        (8, external_enabled as u16),
     ] {
         if NAVIGATION_SIGNAL
             .try_send(Event {

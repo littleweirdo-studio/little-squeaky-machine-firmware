@@ -36,6 +36,8 @@ pub enum CodecFilterType {
     HighPass,
     BandPass,
     Notch,
+    LowShelf,
+    HighShelf,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -223,6 +225,8 @@ pub async fn codec_task(i2c_bus: &'static I2c1Bus) {
                         CodecFilterType::HighPass => FilterType::HighPass,
                         CodecFilterType::BandPass => FilterType::BandPass,
                         CodecFilterType::Notch => FilterType::Notch,
+                        CodecFilterType::LowShelf => FilterType::LowShelf,
+                        CodecFilterType::HighShelf => FilterType::HighShelf,
                     };
                     match sgtl500
                         .configure_filter_with_slope(

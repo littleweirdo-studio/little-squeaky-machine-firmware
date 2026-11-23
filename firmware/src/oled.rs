@@ -31,7 +31,7 @@ use esp_hal::peripherals::Peripherals;
 use esp_storage::FlashStorage;
 use little_weirdo::{
     effects::{
-        filter::{FilterSlope, KindOfFilter},
+        filter::{FilterSlope, KindOfFilter, shelf_gain_db},
         overdrive::KindOfOverdrive,
     },
     synth::{
@@ -55,7 +55,6 @@ use ssd1306::{I2CDisplayInterface, Ssd1306Async};
 use crate::I2c1Bus;
 use crate::VERSION;
 use crate::dac_volume::{INITIAL_DAC_VOLUME, dac_volume_percentage};
-use crate::progress_bar::percentage_bar;
 use crate::display_diff::{DisplayDiff, Screen};
 use crate::led::INITIAL_BRIGHTNESS;
 use crate::mapping::{
@@ -76,11 +75,15 @@ use crate::mapping::{
     MIX_MENU_OPTION_INDEX, OVERDRIVE_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_MODE_EVENT_ID,
     PATCH_SAVE_EVENT_IDENTIFIER, PATCH_SAVE_STARTED_EVENT_IDENTIFIER,
     PATCH_SELECTION_EVENT_IDENTIFIER, PATCHES_MENU_OPTION_INDEX, ROUTING_CHANGED_EVENT_IDENTIFIER,
-    ROUTING_MENU_OPTION_INDEX, SURROUND_CHANGED_EVENT_IDENTIFIER,
+    ROUTING_MENU_OPTION_INDEX, SENSOR_CHORD_MODE_EVENT, SENSOR_MENU_OPTION_INDEX,
+    SENSOR_ROUTE_EVENT, SENSOR_SETTINGS_CHANGED_EVENT_IDENTIFIER, SENSOR_TILT_STATE_EVENT,
+    SENSOR_TOUCH_STATE_EVENT, SURROUND_CHANGED_EVENT_IDENTIFIER,
     VOICE_PAGE_CHANGED_EVENT_IDENTIFIER, VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
     VOICE_TUNING_CHANGED_EVENT_IDENTIFIER, VOLUME_CHANGED_EVENT_IDENTIFIER,
     WAVEFORM_CHANGED_EVENT_IDENTIFIER, envelope_time_ms,
 };
+use crate::progress_bar::percentage_bar;
+use crate::sensor_control::TiltRoute;
 use crate::synth::SoundBank;
 use crate::touch_matrix::ChordMode;
 
@@ -198,6 +201,7 @@ fn gui_menu_item(option: GuiMenuOption) -> (&'static str, GuiMenuIcon) {
         GuiMenuOption::MachineMode => ("MACHINE MODE", GuiMenuIcon::Piano),
         GuiMenuOption::Midi => ("MIDI", GuiMenuIcon::Midi),
         GuiMenuOption::Patches => ("PATCHES", GuiMenuIcon::Patch),
+        GuiMenuOption::Sensors => ("TOUCH & TILT", GuiMenuIcon::None),
     }
 }
 
@@ -269,10 +273,7 @@ fn read_patch(filesystem: &mut WeirdoFileSystem<FlashStorage>, index: u8) -> Opt
         }
     };
     match Patch::from_postcard(&buffer[..bytes_read]) {
-        Ok(mut patch) => {
-            crate::filter_control::normalize_patch_slope(&mut patch);
-            Some(patch)
-        }
+        Ok(patch) => Some(patch),
         Err(error) => {
             esp_println::println!("failed to decode patch {}: {:?}", index, error);
             None
@@ -572,24 +573,38 @@ fn draw_filter<D>(display: &mut D, parameters: FilterParameters) -> Result<(), D
 where
     D: DrawTarget<Color = BinaryColor>,
 {
-    let enabled_text = match parameters.enabled {
-        Some(true) => "●",
-        Some(false) => "○",
-        None => "○",
+    let internal_text = if parameters.internal_enabled == Some(true) {
+        "●"
+    } else {
+        "○"
+    };
+    let external_text = if parameters.external_enabled == Some(true) {
+        "●"
+    } else {
+        "○"
     };
     let cutoff_text = parameters
         .cutoff
         .map(u16_progress_bar)
         .unwrap_or_else(|| "--".to_string());
+    let shelf = matches!(parameters.kind, Some(4 | 5));
     let resonance_text = parameters
         .resonance
-        .map(u16_progress_bar)
+        .map(|value| {
+            if shelf {
+                format!("{:+}dB", shelf_gain_db(value))
+            } else {
+                u16_progress_bar(value)
+            }
+        })
         .unwrap_or_else(|| "--".to_string());
     let kind_text = match parameters.kind {
         Some(0) => "Low-pass",
         Some(1) => "High-pass",
         Some(2) => "Band-pass",
         Some(3) => "Notch",
+        Some(4) => "Low shelf",
+        Some(5) => "High shelf",
         _ => "○",
     };
     let slope_text = match parameters.slope {
@@ -605,13 +620,22 @@ where
 
     let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
     Text::new(
-        &format!("■ FILTER ■{}■{}■", enabled_text, slope_text),
+        &format!(
+            "FILTER I{} X{} {}",
+            internal_text, external_text, slope_text
+        ),
         Point::new(7, 16),
         text_style,
     )
     .draw(display)?;
     EncoderDisplay::new(1, "Cutoff", Some(&cutoff_text), Point::new(7, 27)).draw(display)?;
-    EncoderDisplay::new(2, "Resonance", Some(&resonance_text), Point::new(7, 37)).draw(display)?;
+    EncoderDisplay::new(
+        2,
+        if shelf { "Gain" } else { "Resonance" },
+        Some(&resonance_text),
+        Point::new(7, 37),
+    )
+    .draw(display)?;
     EncoderDisplay::new(3, "Kind", Some(kind_text), Point::new(7, 47)).draw(display)?;
     EncoderDisplay::new(4, "Source", Some(source_text), Point::new(7, 57)).draw(display)?;
 
@@ -661,8 +685,7 @@ where
         Some(SynthMode::OctoPoly) => "OctoPoly",
         None => "--",
     };
-    EncoderDisplay::new(1, "Mode", Some(&format!("{name}")), Point::new(7, 27))
-        .draw(display)?;
+    EncoderDisplay::new(1, "Mode", Some(&format!("{name}")), Point::new(7, 27)).draw(display)?;
     EncoderDisplay::new(
         2,
         "Depth",
@@ -674,6 +697,31 @@ where
     Text::new(
         &format!("■⠁⇒ ■Surround ╸■{surround}■"),
         Point::new(7, 47),
+        style,
+    )
+    .draw(display)?;
+    draw_screen_border(display)
+}
+
+fn draw_sensors<D>(
+    display: &mut D,
+    touch_enabled: bool,
+    chord_mode: ChordMode,
+    tilt_enabled: bool,
+    tilt_route: TiltRoute,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    Text::new("■ TOUCH & TILT ■", Point::new(7, 16), style).draw(display)?;
+    let touch = if touch_enabled { "On" } else { "Off" };
+    let tilt = if tilt_enabled { "On" } else { "Off" };
+    EncoderDisplay::new(1, "Chord", Some(chord_mode.name()), Point::new(7, 29)).draw(display)?;
+    EncoderDisplay::new(2, "Route", Some(tilt_route.name()), Point::new(7, 42)).draw(display)?;
+    Text::new(
+        &format!("Touch:{touch}   Tilt:{tilt}"),
+        Point::new(7, 57),
         style,
     )
     .draw(display)?;
@@ -957,6 +1005,7 @@ enum DisplaySetting {
     Filter,
     Routing,
     MachineMode,
+    Sensors,
     Delay,
     Flanger,
     Bitcrunch,
@@ -992,6 +1041,8 @@ struct MixParameters {
 #[derive(Clone, Copy, Default)]
 struct FilterParameters {
     enabled: Option<bool>,
+    internal_enabled: Option<bool>,
+    external_enabled: Option<bool>,
     cutoff: Option<u16>,
     resonance: Option<u16>,
     kind: Option<u8>,
@@ -1013,6 +1064,10 @@ struct DisplayState {
     dac_volume: u8,
     keypad_octave_shift: i8,
     chord_mode: ChordMode,
+    touch_sensor_enabled: bool,
+    tilt_sensor_enabled: bool,
+    touch_chord_mode: ChordMode,
+    tilt_route: TiltRoute,
     cutoff: u8,
     voice_parameters: VoiceParameters,
     voice_tuning_page: bool,
@@ -1065,6 +1120,10 @@ impl DisplayState {
             dac_volume: INITIAL_DAC_VOLUME,
             keypad_octave_shift: INITIAL_KEYPAD_OCTAVE_SHIFT,
             chord_mode: ChordMode::None,
+            touch_sensor_enabled: true,
+            tilt_sensor_enabled: false,
+            touch_chord_mode: ChordMode::None,
+            tilt_route: TiltRoute::Off,
             cutoff: 64,
             voice_parameters: VoiceParameters::default(),
             voice_tuning_page: false,
@@ -1110,7 +1169,8 @@ impl DisplayState {
         }
     }
 
-    fn load_patch(&mut self, patch: Patch) {
+    fn load_patch(&mut self, mut patch: Patch) {
+        patch.normalize_filter_configs();
         let voice = patch.voices[0];
         let group = crate::voice_selection::VoiceSelection::default().group(&patch);
         self.voice_parameters.selected = (group != VoiceGroup::All).then_some(group);
@@ -1128,9 +1188,22 @@ impl DisplayState {
         self.mix_parameters.digital_gain = Some(patch.digital_gain);
         self.mix_parameters.pan = Some(patch.mixer_config.balance);
 
-        let filter = patch.filter_config;
+        let filter = if patch.external_filter {
+            patch
+                .external_filter_config
+                .expect("normalized external filter")
+        } else {
+            patch.filter_config
+        };
         self.filter_parameters = FilterParameters {
             enabled: Some(filter.enabled),
+            internal_enabled: Some(patch.filter_config.enabled),
+            external_enabled: Some(
+                patch
+                    .external_filter_config
+                    .expect("normalized external filter")
+                    .enabled,
+            ),
             cutoff: Some(filter.cutoff_frequency),
             resonance: Some(filter.resonance),
             kind: Some(match filter.kind_of_filter {
@@ -1138,6 +1211,8 @@ impl DisplayState {
                 KindOfFilter::High => 1,
                 KindOfFilter::Band => 2,
                 KindOfFilter::Notch => 3,
+                KindOfFilter::LowShelf => 4,
+                KindOfFilter::HighShelf => 5,
             }),
             slope: Some(match filter.slope {
                 FilterSlope::Db12 => 0,
@@ -1256,28 +1331,51 @@ impl DisplayState {
                     }
                 }
             }
-            FILTER_CHANGED_EVENT_IDENTIFIER => match event.id {
-                0 => patch.filter_config.enabled = value != 0,
-                1 => patch.filter_config.cutoff_frequency = value,
-                2 => patch.filter_config.resonance = value,
-                3 => {
-                    patch.filter_config.kind_of_filter = match value.min(3) {
-                        1 => KindOfFilter::High,
-                        2 => KindOfFilter::Band,
-                        3 => KindOfFilter::Notch,
-                        _ => KindOfFilter::Low,
-                    };
-                }
-                4 => {
-                    patch.filter_config.slope = if value == 0 {
-                        FilterSlope::Db12
+            FILTER_CHANGED_EVENT_IDENTIFIER => {
+                if event.id == 5 {
+                    patch.external_filter = value != 0;
+                } else if event.id == 6 {
+                    patch.filter_config.enabled = value != 0;
+                } else if event.id == 8 {
+                    patch
+                        .external_filter_config
+                        .as_mut()
+                        .expect("normalized external filter")
+                        .enabled = value != 0;
+                } else {
+                    let filter = if patch.external_filter {
+                        patch
+                            .external_filter_config
+                            .as_mut()
+                            .expect("normalized external filter")
                     } else {
-                        FilterSlope::Db24
+                        &mut patch.filter_config
                     };
+                    match event.id {
+                        0 => filter.enabled = value != 0,
+                        1 => filter.cutoff_frequency = value,
+                        2 => filter.resonance = value,
+                        3 => {
+                            filter.kind_of_filter = match value.min(5) {
+                                1 => KindOfFilter::High,
+                                2 => KindOfFilter::Band,
+                                3 => KindOfFilter::Notch,
+                                4 => KindOfFilter::LowShelf,
+                                5 => KindOfFilter::HighShelf,
+                                _ => KindOfFilter::Low,
+                            };
+                        }
+                        4 => {
+                            filter.slope = if value == 0 {
+                                FilterSlope::Db12
+                            } else {
+                                FilterSlope::Db24
+                            };
+                        }
+                        _ => {}
+                    }
                 }
-                5 => patch.external_filter = value != 0,
-                _ => {}
-            },
+            }
             OVERDRIVE_CHANGED_EVENT_IDENTIFIER => match event.id {
                 0 => patch.overdrive_config.enabled = value != 0,
                 1 => {
@@ -1404,6 +1502,15 @@ fn draw_screen<D>(
                 state.machine_mode,
                 state.surround_enabled,
                 state.surround_depth,
+            );
+        }
+        Some(DisplaySetting::Sensors) => {
+            let _ = draw_sensors(
+                display,
+                state.touch_sensor_enabled,
+                state.touch_chord_mode,
+                state.tilt_sensor_enabled,
+                state.tilt_route,
             );
         }
         Some(DisplaySetting::Delay) => {
@@ -1978,6 +2085,9 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                             MACHINE_MODE_MENU_OPTION_INDEX => {
                                 state.setting = Some(DisplaySetting::MachineMode)
                             }
+                            SENSOR_MENU_OPTION_INDEX => {
+                                state.setting = Some(DisplaySetting::Sensors)
+                            }
                             ENVELOPE_MENU_OPTION_INDEX => {
                                 state.setting = Some(DisplaySetting::Envelope)
                             }
@@ -2105,6 +2215,27 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         }
                     }
                 }
+                SENSOR_SETTINGS_CHANGED_EVENT_IDENTIFIER => match event.id {
+                    SENSOR_TOUCH_STATE_EVENT => state.touch_sensor_enabled = event.value != 0,
+                    SENSOR_TILT_STATE_EVENT => state.tilt_sensor_enabled = event.value != 0,
+                    SENSOR_ROUTE_EVENT => {
+                        state.tilt_route = match event.value {
+                            0 => TiltRoute::Off,
+                            1 => TiltRoute::XFilter,
+                            2 => TiltRoute::YFilter,
+                            3 => TiltRoute::XPitch,
+                            4 => TiltRoute::YPitch,
+                            _ => {
+                                esp_println::println!("unknown tilt route {}", event.value);
+                                continue;
+                            }
+                        }
+                    }
+                    SENSOR_CHORD_MODE_EVENT if event.value <= u8::MAX as u16 => {
+                        state.touch_chord_mode = ChordMode::from_touch_button(event.value as u8);
+                    }
+                    _ => esp_println::println!("unknown sensor setting index {}", event.id),
+                },
                 // Voice and mix events refresh the parameter summaries shown on those screens.
                 VOICE_PAGE_CHANGED_EVENT_IDENTIFIER => {
                     state.voice_tuning_page = event.value != 0;
@@ -2325,6 +2456,15 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                     }
                     0 => {
                         state.filter_parameters.enabled = Some(event.value != 0);
+                        match state.filter_parameters.source {
+                            Some(false) => {
+                                state.filter_parameters.internal_enabled = Some(event.value != 0)
+                            }
+                            Some(true) => {
+                                state.filter_parameters.external_enabled = Some(event.value != 0)
+                            }
+                            None => {}
+                        }
                         if state.filter_active {
                             state.setting = Some(DisplaySetting::Filter);
                         }
@@ -2342,7 +2482,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         }
                     }
                     3 => {
-                        state.filter_parameters.kind = Some(event.value.min(3) as u8);
+                        state.filter_parameters.kind = Some(event.value.min(5) as u8);
                         if state.filter_active {
                             state.setting = Some(DisplaySetting::Filter);
                         }
@@ -2359,6 +2499,8 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                             state.setting = Some(DisplaySetting::Filter);
                         }
                     }
+                    6 => state.filter_parameters.internal_enabled = Some(event.value != 0),
+                    8 => state.filter_parameters.external_enabled = Some(event.value != 0),
                     _ => {}
                 },
                 // Overdrive mode toggles the screen; IDs 0-2 update enable, kind, and threshold.

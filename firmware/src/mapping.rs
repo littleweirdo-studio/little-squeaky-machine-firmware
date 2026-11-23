@@ -1,3 +1,4 @@
+use core::sync::atomic::{AtomicBool, Ordering};
 use embassy_futures::select::{Either, select};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use esp_hal::{
@@ -28,6 +29,7 @@ use crate::{
         INITIAL_BRIGHTNESS, LED_BRIGHTNESS_CHANNEL, LED_MESSAGE_CHANNEL, LED_POWER_CHANNEL,
         LedMessage,
     },
+    sensor_control::{TiltRoute, normalize_tilt, step_chord_mode},
     synth::{PatchSaveResult, SoundBank},
     touch_input::{TOUCH_BUTTON_EVENT_DOWN, TOUCH_BUTTON_EVENT_UP},
     touch_matrix,
@@ -37,6 +39,8 @@ use crate::{
 pub use crate::encoder_highlights::{GuiMenuOption, LED_COLOR_NAMES};
 
 pub const CHORD_CHANGED_EVENT_IDENTIFIER: u8 = 248;
+pub const SENSOR_SETTINGS_CHANGED_EVENT_IDENTIFIER: u8 = 220;
+pub const TILT_SENSOR_EVENT_IDENTIFIER: u8 = 221;
 pub const KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER: u8 = 243;
 pub const ENCODER_USED_EVENT_IDENTIFIER: u8 = 242;
 pub const PATCH_SELECTION_EVENT_IDENTIFIER: u8 = 241;
@@ -69,6 +73,7 @@ pub const GUI_MENU_OPTIONS: &[GuiMenuOption] = &[
     GuiMenuOption::MachineMode,
     GuiMenuOption::Midi,
     GuiMenuOption::Patches,
+    GuiMenuOption::Sensors,
 ];
 
 const fn gui_menu_option_index(option: GuiMenuOption) -> usize {
@@ -86,6 +91,7 @@ pub const ABOUT_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::
 pub const MIDI_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Midi);
 pub const MACHINE_MODE_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::MachineMode);
 pub const PATCHES_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Patches);
+pub const SENSOR_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Sensors);
 pub const MIDI_CHANGED_EVENT_IDENTIFIER: u8 = 232;
 pub const MIDI_USB_KEY_ID: u8 = FM_KEY_ID;
 pub const MIDI_UART_KEY_ID: u8 = FILTER_SLOPE_KEY_ID;
@@ -133,6 +139,14 @@ const SURROUND_ENABLED_EVENT_ID: u8 = 0;
 const SURROUND_DEPTH_EVENT_ID: u8 = 1;
 const MIN_SURROUND_DEPTH: u8 = 1;
 const MAX_SURROUND_DEPTH: u8 = 7;
+pub const TILT_FILTER_CONTROL: u8 = 111;
+pub const TILT_PITCH_CONTROL: u8 = 112;
+pub const SENSOR_TOUCH_STATE_EVENT: u8 = 0;
+pub const SENSOR_TILT_STATE_EVENT: u8 = 1;
+pub const SENSOR_ROUTE_EVENT: u8 = 2;
+pub const SENSOR_CHORD_MODE_EVENT: u8 = 3;
+static TOUCH_SENSOR_ENABLED: AtomicBool = AtomicBool::new(true);
+static TILT_SENSOR_ENABLED: AtomicBool = AtomicBool::new(false);
 
 fn step_surround_depth(depth: u8, clockwise: bool) -> u8 {
     let depth = depth.clamp(MIN_SURROUND_DEPTH, MAX_SURROUND_DEPTH);
@@ -212,6 +226,7 @@ fn menu_action_key_is_active(
     flanger_menu_active: bool,
     bitcrunch_menu_active: bool,
     midi_menu_active: bool,
+    sensor_menu_active: bool,
 ) -> bool {
     if patch_selection_mode {
         return matches!(key_id, FM_KEY_ID | PATCH_SAVE_KEY_ID);
@@ -233,6 +248,8 @@ fn menu_action_key_is_active(
         key_id == FM_KEY_ID
     } else if midi_menu_active {
         matches!(key_id, MIDI_USB_KEY_ID | MIDI_UART_KEY_ID)
+    } else if sensor_menu_active {
+        matches!(key_id, FM_KEY_ID | OVERDRIVE_KEY_ID)
     } else {
         false
     }
@@ -246,6 +263,16 @@ async fn set_encoder_led_colors(color_index: u8, mode: EncoderMode) {
 
 static EFFECT_SWITCH_STATES: EffectSwitchStates = EffectSwitchStates::new();
 static EFFECT_SWITCH_CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+async fn notify_sensor_setting(id: u8, value: u16) {
+    NAVIGATION_SIGNAL
+        .send(Event {
+            event_identifier: SENSOR_SETTINGS_CHANGED_EVENT_IDENTIFIER,
+            id,
+            value,
+        })
+        .await;
+}
 
 pub(crate) fn update_effect_switch(effect: EffectSwitch, enabled: bool) {
     EFFECT_SWITCH_STATES.set(effect, enabled);
@@ -276,6 +303,8 @@ async fn set_action_key_led_colors(
         uart: crate::UART_MIDI_ENABLED.load(core::sync::atomic::Ordering::Acquire),
         leds: leds_enabled,
         surround: surround_enabled,
+        touch_enabled: TOUCH_SENSOR_ENABLED.load(Ordering::Acquire),
+        tilt_enabled: TILT_SENSOR_ENABLED.load(Ordering::Acquire),
     };
     let key_colors = action_key_colors(
         color_index,
@@ -666,6 +695,10 @@ pub async fn mapping_task() {
     let mut bitcrunch_menu_active = false;
     let mut filter_menu_active = false;
     let mut routing_menu_active = false;
+    let mut sensor_menu_active = false;
+    let mut touch_enabled = true;
+    let mut tilt_enabled = false;
+    let mut tilt_route = TiltRoute::Off;
     let mut machine_mode_menu_active = false;
     let mut surround_enabled = true;
     let mut surround_depth = MAX_SURROUND_DEPTH;
@@ -685,7 +718,13 @@ pub async fn mapping_task() {
         println!("patch selection unavailable: no patches found in soundbank");
     }
     set_encoder_led_colors(led_color_index, encoder_mode).await;
-    set_action_key_led_colors(led_color_index, encoder_mode, leds_enabled, surround_enabled).await;
+    set_action_key_led_colors(
+        led_color_index,
+        encoder_mode,
+        leds_enabled,
+        surround_enabled,
+    )
+    .await;
     set_octave_led_colors(led_color_index, keypad_octave_shift).await;
 
     let mut lane = 0;
@@ -693,6 +732,8 @@ pub async fn mapping_task() {
     let mut selected_chord: Option<usize> = None;
     let mut active_notes: [Option<ActiveNotes>; 25] = [None; 25];
     let mut selected_chord_mode = touch_matrix::ChordMode::None;
+    TOUCH_SENSOR_ENABLED.store(touch_enabled, Ordering::Release);
+    TILT_SENSOR_ENABLED.store(tilt_enabled, Ordering::Release);
 
     loop {
         let event: Event = match select(
@@ -707,7 +748,10 @@ pub async fn mapping_task() {
             Either::First(event) => event,
             Either::Second(Either::Second(())) => {
                 set_action_key_led_colors(
-                    led_color_index, encoder_mode, leds_enabled, surround_enabled,
+                    led_color_index,
+                    encoder_mode,
+                    leds_enabled,
+                    surround_enabled,
                 )
                 .await;
                 continue;
@@ -848,6 +892,7 @@ pub async fn mapping_task() {
                         flanger_menu_active = false;
                         bitcrunch_menu_active = false;
                         filter_menu_active = false;
+                        sensor_menu_active = false;
                     }
                     LED_MESSAGE_CHANNEL
                         .send(LedMessage {
@@ -871,7 +916,10 @@ pub async fn mapping_task() {
                     encoder_mode = EncoderMode::MainMenu;
                     set_encoder_led_colors(led_color_index, encoder_mode).await;
                     set_action_key_led_colors(
-                        led_color_index, encoder_mode, leds_enabled, surround_enabled,
+                        led_color_index,
+                        encoder_mode,
+                        leds_enabled,
+                        surround_enabled,
                     )
                     .await;
                 }
@@ -949,6 +997,7 @@ pub async fn mapping_task() {
                 bitcrunch_menu_active = event.id as usize == BITCRUNCH_MENU_OPTION_INDEX;
                 filter_menu_active = event.id as usize == FILTER_MENU_OPTION_INDEX;
                 routing_menu_active = event.id as usize == ROUTING_MENU_OPTION_INDEX;
+                sensor_menu_active = event.id as usize == SENSOR_MENU_OPTION_INDEX;
                 machine_mode_menu_active = event.id as usize == MACHINE_MODE_MENU_OPTION_INDEX;
                 lfo_menu_pair = match event.id as usize {
                     LFO1_MENU_OPTION_INDEX => Some(0),
@@ -983,7 +1032,10 @@ pub async fn mapping_task() {
                 };
                 set_encoder_led_colors(led_color_index, encoder_mode).await;
                 set_action_key_led_colors(
-                    led_color_index, encoder_mode, leds_enabled, surround_enabled,
+                    led_color_index,
+                    encoder_mode,
+                    leds_enabled,
+                    surround_enabled,
                 )
                 .await;
                 NAVIGATION_SIGNAL
@@ -1073,6 +1125,16 @@ pub async fn mapping_task() {
                             },
                         })
                         .await;
+                }
+                if sensor_menu_active {
+                    notify_sensor_setting(SENSOR_TOUCH_STATE_EVENT, u16::from(touch_enabled)).await;
+                    notify_sensor_setting(SENSOR_TILT_STATE_EVENT, u16::from(tilt_enabled)).await;
+                    notify_sensor_setting(SENSOR_ROUTE_EVENT, tilt_route as u16).await;
+                    notify_sensor_setting(
+                        SENSOR_CHORD_MODE_EVENT,
+                        selected_chord_mode as u8 as u16,
+                    )
+                    .await;
                 }
                 if let Some(pair) = lfo_menu_pair {
                     sender
@@ -1204,8 +1266,26 @@ pub async fn mapping_task() {
                         .await;
                 }
             }
+            TILT_SENSOR_EVENT_IDENTIFIER if tilt_enabled && tilt_route.axis() == Some(event.id) => {
+                let value = normalize_tilt(event.value as i16);
+                let control = if tilt_route.controls_filter() {
+                    TILT_FILTER_CONTROL
+                } else if tilt_route.controls_pitch() {
+                    TILT_PITCH_CONTROL
+                } else {
+                    continue;
+                };
+                sender
+                    .publish(midi_msg::MidiMsg::ChannelVoice {
+                        channel: Channel::Ch1,
+                        msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                            control: midi_msg::ControlChange::CC { control, value },
+                        },
+                    })
+                    .await;
+            }
             // Touch press: select a chord mode (0-7) or deselect (press again).
-            TOUCH_BUTTON_EVENT_DOWN if (event.id as usize) < 8 => {
+            TOUCH_BUTTON_EVENT_DOWN if touch_enabled && (event.id as usize) < 8 => {
                 let new_mode = touch_matrix::ChordMode::from_touch_button(event.id);
                 if selected_chord_mode == new_mode {
                     selected_chord_mode = touch_matrix::ChordMode::None;
@@ -1225,9 +1305,11 @@ pub async fn mapping_task() {
                         value: 0,
                     })
                     .await;
+                notify_sensor_setting(SENSOR_CHORD_MODE_EVENT, selected_chord_mode as u8 as u16)
+                    .await;
             }
             // Touch release: ignored, mode selection is handled on press.
-            TOUCH_BUTTON_EVENT_UP if (event.id as usize) < 8 => {
+            TOUCH_BUTTON_EVENT_UP if touch_enabled && (event.id as usize) < 8 => {
                 // Mode remains active until another button is pressed or released
             }
             /*
@@ -1438,6 +1520,48 @@ pub async fn mapping_task() {
                         _ => {}
                     }
                     continue;
+                } else if sensor_menu_active {
+                    match event.id {
+                        0 => {
+                            selected_chord_mode = step_chord_mode(
+                                selected_chord_mode,
+                                event.value == encoder::ENCODER_CLOCKWISE,
+                            );
+                            notify_sensor_setting(
+                                SENSOR_CHORD_MODE_EVENT,
+                                selected_chord_mode as u8 as u16,
+                            )
+                            .await;
+                            NAVIGATION_SIGNAL
+                                .send(Event {
+                                    event_identifier: CHORD_CHANGED_EVENT_IDENTIFIER,
+                                    id: selected_chord_mode as u8,
+                                    value: 0,
+                                })
+                                .await;
+                        }
+                        1 => {
+                            let next_route =
+                                tilt_route.step(event.value == encoder::ENCODER_CLOCKWISE);
+                            if tilt_route.controls_pitch() && !next_route.controls_pitch() {
+                                sender
+                                    .publish(midi_msg::MidiMsg::ChannelVoice {
+                                        channel: Channel::Ch1,
+                                        msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                            control: midi_msg::ControlChange::CC {
+                                                control: TILT_PITCH_CONTROL,
+                                                value: 64,
+                                            },
+                                        },
+                                    })
+                                    .await;
+                            }
+                            tilt_route = next_route;
+                            notify_sensor_setting(SENSOR_ROUTE_EVENT, tilt_route as u16).await;
+                        }
+                        _ => {}
+                    }
+                    continue;
                 } else if led_show_menu_active {
                     match event.id {
                         0 => {
@@ -1465,7 +1589,10 @@ pub async fn mapping_task() {
                             note_led_color = led_color(led_color_index);
                             set_encoder_led_colors(led_color_index, encoder_mode).await;
                             set_action_key_led_colors(
-                                led_color_index, encoder_mode, leds_enabled, surround_enabled,
+                                led_color_index,
+                                encoder_mode,
+                                leds_enabled,
+                                surround_enabled,
                             )
                             .await;
                             set_octave_led_colors(led_color_index, keypad_octave_shift).await;
@@ -1833,7 +1960,10 @@ pub async fn mapping_task() {
                 if machine_mode_menu_active && event.id == MACHINE_MODE_SURROUND_KEY_ID {
                     surround_enabled = !surround_enabled;
                     set_action_key_led_colors(
-                        led_color_index, encoder_mode, leds_enabled, surround_enabled,
+                        led_color_index,
+                        encoder_mode,
+                        leds_enabled,
+                        surround_enabled,
                     )
                     .await;
                     CODEC_SIGNAL
@@ -1846,6 +1976,56 @@ pub async fn mapping_task() {
                             value: u16::from(surround_enabled),
                         })
                         .await;
+                    suppress_key_release = Some(event.id);
+                    continue;
+                }
+                if sensor_menu_active && matches!(event.id, FM_KEY_ID | OVERDRIVE_KEY_ID) {
+                    if event.id == FM_KEY_ID {
+                        touch_enabled = !touch_enabled;
+                        TOUCH_SENSOR_ENABLED.store(touch_enabled, Ordering::Release);
+                        if !touch_enabled {
+                            selected_chord_mode = touch_matrix::ChordMode::None;
+                            NAVIGATION_SIGNAL
+                                .send(Event {
+                                    event_identifier: CHORD_CHANGED_EVENT_IDENTIFIER,
+                                    id: selected_chord_mode as u8,
+                                    value: 0,
+                                })
+                                .await;
+                            notify_sensor_setting(
+                                SENSOR_CHORD_MODE_EVENT,
+                                selected_chord_mode as u8 as u16,
+                            )
+                            .await;
+                        }
+                        notify_sensor_setting(SENSOR_TOUCH_STATE_EVENT, u16::from(touch_enabled))
+                            .await;
+                    } else {
+                        tilt_enabled = !tilt_enabled;
+                        TILT_SENSOR_ENABLED.store(tilt_enabled, Ordering::Release);
+                        if !tilt_enabled && tilt_route.controls_pitch() {
+                            sender
+                                .publish(midi_msg::MidiMsg::ChannelVoice {
+                                    channel: Channel::Ch1,
+                                    msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                        control: midi_msg::ControlChange::CC {
+                                            control: TILT_PITCH_CONTROL,
+                                            value: 64,
+                                        },
+                                    },
+                                })
+                                .await;
+                        }
+                        notify_sensor_setting(SENSOR_TILT_STATE_EVENT, u16::from(tilt_enabled))
+                            .await;
+                    }
+                    set_action_key_led_colors(
+                        led_color_index,
+                        encoder_mode,
+                        leds_enabled,
+                        surround_enabled,
+                    )
+                    .await;
                     suppress_key_release = Some(event.id);
                     continue;
                 }
@@ -1923,7 +2103,10 @@ pub async fn mapping_task() {
                             encoder_mode = EncoderMode::MainMenu;
                             set_encoder_led_colors(led_color_index, encoder_mode).await;
                             set_action_key_led_colors(
-                                led_color_index, encoder_mode, leds_enabled, surround_enabled,
+                                led_color_index,
+                                encoder_mode,
+                                leds_enabled,
+                                surround_enabled,
                             )
                             .await;
                             continue;
@@ -1964,7 +2147,10 @@ pub async fn mapping_task() {
                             encoder_mode = EncoderMode::MainMenu;
                             set_encoder_led_colors(led_color_index, encoder_mode).await;
                             set_action_key_led_colors(
-                                led_color_index, encoder_mode, leds_enabled, surround_enabled,
+                                led_color_index,
+                                encoder_mode,
+                                leds_enabled,
+                                surround_enabled,
                             )
                             .await;
                             continue;
@@ -2013,6 +2199,7 @@ pub async fn mapping_task() {
                         flanger_menu_active,
                         bitcrunch_menu_active,
                         midi_menu_active,
+                        sensor_menu_active,
                     )
                 {
                     continue;
@@ -2050,7 +2237,10 @@ pub async fn mapping_task() {
                         (enabled, 1)
                     };
                     set_action_key_led_colors(
-                        led_color_index, encoder_mode, leds_enabled, surround_enabled,
+                        led_color_index,
+                        encoder_mode,
+                        leds_enabled,
+                        surround_enabled,
                     )
                     .await;
                     NAVIGATION_SIGNAL
@@ -2321,7 +2511,10 @@ pub async fn mapping_task() {
                 if event.id == FM_KEY_ID && led_show_menu_active && !seq_active && synth_active {
                     leds_enabled = !leds_enabled;
                     set_action_key_led_colors(
-                        led_color_index, encoder_mode, leds_enabled, surround_enabled,
+                        led_color_index,
+                        encoder_mode,
+                        leds_enabled,
+                        surround_enabled,
                     )
                     .await;
                     LED_POWER_CHANNEL.send(leds_enabled).await;
@@ -2759,6 +2952,7 @@ pub async fn mapping_task() {
                         flanger_menu_active,
                         bitcrunch_menu_active,
                         midi_menu_active,
+                        sensor_menu_active,
                     )
                 {
                     continue;
