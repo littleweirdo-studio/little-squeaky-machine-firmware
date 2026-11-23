@@ -16,6 +16,7 @@ use embedded_graphics::primitives::{
 };
 use embedded_graphics::text::Text;
 use embedded_graphics_unicodefonts::MONO_6X10;
+use embedded_icon::mdi::size24px::GestureTap;
 use embedded_icon::{
     NewIcon,
     mdi::size24px::{
@@ -95,8 +96,11 @@ const WELCOME_SCREEN_DURATION: Duration = Duration::from_secs(3);
 const OCTAVE_OVERLAY_DURATION: Duration = Duration::from_millis(800);
 const CHORD_MODE_OVERLAY_DURATION: Duration = Duration::from_millis(800);
 const PATCH_NOTICE_DURATION: Duration = Duration::from_millis(1600);
-const ABOUT_TEXT: &str =
-    "LttL Hi SQυεΛκY Things Machine v1.0 ♫ §QυεΛΛΛΛκκ Cαη ħαρρεη α⊥ αηψ тıмε! ©'26 HST∞LAB ♥♪♥";
+const ABOUT_TEXT: &str = concat!(
+    "Little SQυεΛκY Machine v",
+    env!("CARGO_PKG_VERSION"),
+    " ♫ §QυεΛΛΛΛκκ ħαρρεηs! ♥♪LittleWeirdo♪♥"
+);
 
 #[derive(Clone, Copy)]
 enum GuiMenuIcon {
@@ -117,6 +121,7 @@ enum GuiMenuIcon {
     Information,
     Patch,
     PatchNumber(u8),
+    Sensor,
 }
 
 impl MenuIcon for GuiMenuIcon {
@@ -128,6 +133,9 @@ impl MenuIcon for GuiMenuIcon {
             Self::None => Ok(()),
             Self::Envelope => {
                 Image::new(&ChartBoxOutline::new(BinaryColor::Off), position).draw(target)
+            }
+            Self::Sensor => {
+                 Image::new(&GestureTap::new(BinaryColor::Off), position).draw(target)
             }
             Self::Bitcrunch | Self::Filter => {
                 Image::new(&Wave::new(BinaryColor::Off), position).draw(target)
@@ -186,23 +194,24 @@ const LOGO: &[u8; 512] = include_bytes!("data/logo.img");
 
 fn gui_menu_item(option: GuiMenuOption) -> (&'static str, GuiMenuIcon) {
     match option {
-        GuiMenuOption::Voices => ("VOICES 1..8", GuiMenuIcon::Voices),
+        GuiMenuOption::Voices => ("VOICES", GuiMenuIcon::Voices),
+        GuiMenuOption::Patches => ("PATCHES", GuiMenuIcon::Patch),
         GuiMenuOption::Filter => ("FILTER", GuiMenuIcon::Filter),
-        GuiMenuOption::Envelope => ("ENVELOPES 1..8", GuiMenuIcon::Envelope),
-        GuiMenuOption::Mix => ("SOUND MIX", GuiMenuIcon::Mix),
+        GuiMenuOption::LedShow => ("LED SHOW", GuiMenuIcon::Led),
+        GuiMenuOption::About => ("ABOUT", GuiMenuIcon::Information),
+        GuiMenuOption::MachineMode => ("SYNTH MODE", GuiMenuIcon::Piano),
+        GuiMenuOption::Midi => ("MIDI", GuiMenuIcon::Midi),
+        GuiMenuOption::Sensors => ("TOUCH & TILT", GuiMenuIcon::Sensor),
         GuiMenuOption::Distortion => ("FX DISTORTION", GuiMenuIcon::Distortion),
         GuiMenuOption::Delay => ("FX DELAY", GuiMenuIcon::Delay),
         GuiMenuOption::Flanger => ("FX FLANGER", GuiMenuIcon::Flanger),
         GuiMenuOption::Bitcrunch => ("FX BITCRUNCH", GuiMenuIcon::Bitcrunch),
-        GuiMenuOption::Routing => ("LFO ROUTING", GuiMenuIcon::Routing),
-        GuiMenuOption::Lfo1 => ("LFO 1&2", GuiMenuIcon::Lfo),
         GuiMenuOption::Lfo2 => ("LFO 3&4", GuiMenuIcon::Lfo),
-        GuiMenuOption::LedShow => ("LED SHOW", GuiMenuIcon::Led),
-        GuiMenuOption::About => ("MACHINE INFO", GuiMenuIcon::Information),
-        GuiMenuOption::MachineMode => ("MACHINE MODE", GuiMenuIcon::Piano),
-        GuiMenuOption::Midi => ("MIDI", GuiMenuIcon::Midi),
-        GuiMenuOption::Patches => ("PATCHES", GuiMenuIcon::Patch),
-        GuiMenuOption::Sensors => ("TOUCH & TILT", GuiMenuIcon::None),
+        GuiMenuOption::Lfo1 => ("LFO 1&2", GuiMenuIcon::Lfo),
+        GuiMenuOption::Routing => ("LFO ROUTING", GuiMenuIcon::Routing),
+        GuiMenuOption::Mix => ("SOUND MIX", GuiMenuIcon::Mix),
+        GuiMenuOption::Envelope => ("ENVELOPES", GuiMenuIcon::Envelope),
+   
     }
 }
 
@@ -1831,8 +1840,7 @@ where
     logo_splash.draw(display)?;
 
     let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
-    Text::new("lsm", Point::new(8, 45), text_style).draw(display)?;
-    Text::new(&format!("v_{}", VERSION), Point::new(8, 55), text_style).draw(display)?;
+    Text::new(VERSION, Point::new(8, 55), text_style).draw(display)?;
 
     draw_screen_border(display)
 }

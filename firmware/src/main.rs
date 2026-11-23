@@ -128,7 +128,7 @@ type I2c1Bus = Mutex<NoopRawMutex, esp_hal::i2c::master::I2c<'static, Async>>;
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
-const VERSION: u8 = 1;
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[esp_rtos::main]
 async fn main(spawner: Spawner) {
