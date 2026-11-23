@@ -97,11 +97,6 @@ const WELCOME_SCREEN_DURATION: Duration = Duration::from_secs(3);
 const OCTAVE_OVERLAY_DURATION: Duration = Duration::from_millis(800);
 const CHORD_MODE_OVERLAY_DURATION: Duration = Duration::from_millis(800);
 const PATCH_NOTICE_DURATION: Duration = Duration::from_millis(1600);
-const ABOUT_TEXT: &str = concat!(
-    "Little SQυεΛκY Machine v",
-    env!("CARGO_PKG_VERSION"),
-    " ♫ §QυεΛΛΛΛκκ ħαρρεηs! ♥♪LittleWeirdo♪♥"
-);
 
 #[derive(Clone, Copy)]
 enum GuiMenuIcon {
@@ -2728,8 +2723,13 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
             state.apply_event_to_patch(event);
         }
         if about_selected {
+            let mac = esp_hal::efuse::base_mac_address();
+            let mac_bytes: &[u8; 6] = mac
+                .as_bytes()
+                .try_into()
+                .expect("ESP32 base MAC address has six bytes");
             state.setting = Some(DisplaySetting::About(About::new(
-                ABOUT_TEXT.to_string(),
+                crate::about_display::about_text(mac_bytes, VERSION),
                 NO_MENU_EVENT.clone(),
             )));
         }

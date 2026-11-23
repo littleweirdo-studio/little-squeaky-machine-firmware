@@ -7,6 +7,7 @@ use core::ptr::addr_of_mut;
 use crate::led::led_task;
 
 mod codec;
+mod about_display;
 mod dac_volume;
 mod display_diff;
 mod encoder_highlights;
