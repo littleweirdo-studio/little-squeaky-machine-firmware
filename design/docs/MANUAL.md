@@ -79,8 +79,9 @@ Select **ENVELOPE** in the main menu (M). With encoder 1, you can adjust the att
 Press keypad key 2 to toggle the selected envelope between normal and reverse.
 Reverse inverts the active ADSR shape: attack falls from full level, decay rises
 to the inverted sustain level, and release rises before the voice becomes
-silent. The display shows the mode and its shape. The mode is saved with the
-patch; older patches default to normal.
+silent. A short 5 ms ramp smooths reverse-envelope transitions to reduce clicks.
+The display shows the mode and its shape. The mode is saved with the patch;
+older patches default to normal.
 
 **Synthmode Octopoly**
 
