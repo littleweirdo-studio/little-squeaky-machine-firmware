@@ -133,6 +133,7 @@ pub const LFO4_WAVEFORM_CONTROL: u8 = 77;
 pub const LFO4_TIME_CONTROL: u8 = 78;
 pub const MACHINE_MODE_CONTROL: u8 = 60;
 pub const MACHINE_MODE_STATUS_CONTROL: u8 = 61;
+pub const MACHINE_FM_TOGGLE_CONTROL: u8 = 62;
 const MACHINE_MODE_SURROUND_KEY_ID: u8 = FM_KEY_ID;
 const MACHINE_MODE_SURROUND_ENCODER_ID: u8 = 1;
 const SURROUND_ENABLED_EVENT_ID: u8 = 0;
@@ -266,6 +267,12 @@ async fn set_encoder_led_colors(color_index: u8, mode: EncoderMode) {
 
 static EFFECT_SWITCH_STATES: EffectSwitchStates = EffectSwitchStates::new();
 static EFFECT_SWITCH_CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+static FM_ENABLED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn update_fm_enabled(enabled: bool) {
+    FM_ENABLED.store(enabled, Ordering::Release);
+    EFFECT_SWITCH_CHANGED.signal(());
+}
 
 async fn notify_sensor_setting(id: u8, value: u16) {
     NAVIGATION_SIGNAL
@@ -306,6 +313,7 @@ async fn set_action_key_led_colors(
         uart: crate::UART_MIDI_ENABLED.load(core::sync::atomic::Ordering::Acquire),
         leds: leds_enabled,
         surround: surround_enabled,
+        fm: FM_ENABLED.load(Ordering::Acquire),
         touch_enabled: TOUCH_SENSOR_ENABLED.load(Ordering::Acquire),
         tilt_enabled: TILT_SENSOR_ENABLED.load(Ordering::Acquire),
     };
@@ -552,6 +560,7 @@ pub const FM_DEPTH_CONTROL: u8 = 121;
 pub const FM_STATUS_CONTROL: u8 = 122;
 pub const FM_CARRIER_WAVEFORM_CONTROL: u8 = 123;
 pub const FM_MODE_EVENT_ID: u8 = 6;
+pub const FM_WAVEFORM_SELECTION_EVENT_ID: u8 = 4;
 pub const FM_KEY_ID: u8 = 0;
 pub const PATCH_SAVE_KEY_ID: u8 = FILTER_SLOPE_KEY_ID;
 pub const FM_KEY_LED_ID: u8 = 2;
@@ -752,6 +761,8 @@ pub async fn mapping_task() {
         {
             Either::First(event) => event,
             Either::Second(Either::Second(())) => {
+                encoder_mode = encoder_mode.with_fm(FM_ENABLED.load(Ordering::Acquire));
+                set_encoder_led_colors(led_color_index, encoder_mode).await;
                 set_action_key_led_colors(
                     led_color_index,
                     encoder_mode,
@@ -1004,6 +1015,16 @@ pub async fn mapping_task() {
                 routing_menu_active = event.id as usize == ROUTING_MENU_OPTION_INDEX;
                 sensor_menu_active = event.id as usize == SENSOR_MENU_OPTION_INDEX;
                 machine_mode_menu_active = event.id as usize == MACHINE_MODE_MENU_OPTION_INDEX;
+                if fm_edit_mode && (machine_mode_menu_active || voice_parameters_active) {
+                    fm_edit_mode = false;
+                    NAVIGATION_SIGNAL
+                        .send(Event {
+                            event_identifier: FM_CHANGED_EVENT_IDENTIFIER,
+                            id: FM_MODE_EVENT_ID,
+                            value: 0,
+                        })
+                        .await;
+                }
                 lfo_menu_pair = match event.id as usize {
                     LFO1_MENU_OPTION_INDEX => Some(0),
                     LFO2_MENU_OPTION_INDEX => Some(1),
@@ -1034,7 +1055,8 @@ pub async fn mapping_task() {
                         option: selected_menu,
                         tuning: false,
                     }
-                };
+                }
+                .with_fm(FM_ENABLED.load(Ordering::Acquire));
                 set_encoder_led_colors(led_color_index, encoder_mode).await;
                 set_action_key_led_colors(
                     led_color_index,
@@ -1080,6 +1102,17 @@ pub async fn mapping_task() {
                         .await;
                 }
                 if voice_parameters_active {
+                    sender
+                        .publish(midi_msg::MidiMsg::ChannelVoice {
+                            channel: Channel::Ch1,
+                            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                control: midi_msg::ControlChange::CC {
+                                    control: FM_STATUS_CONTROL,
+                                    value: 0,
+                                },
+                            },
+                        })
+                        .await;
                     sender
                         .publish(midi_msg::MidiMsg::ChannelVoice {
                             channel: Channel::Ch1,
@@ -1770,13 +1803,23 @@ pub async fn mapping_task() {
                             (control, event.value as u8)
                         }
                         VoicePage::Tuning => {
-                            let Some(value) = voice_page.tuning_command(
+                            let clockwise = event.value == encoder::ENCODER_CLOCKWISE;
+                            match voice_page.tuning_action(
                                 event.id,
-                                event.value == encoder::ENCODER_CLOCKWISE,
-                            ) else {
-                                continue;
-                            };
-                            (VOICE_TUNING_CONTROL, value)
+                                clockwise,
+                                FM_ENABLED.load(Ordering::Acquire),
+                            ) {
+                                Some(crate::voice_selection::VoiceTuningAction::Tune(value)) => {
+                                    (VOICE_TUNING_CONTROL, value)
+                                }
+                                Some(crate::voice_selection::VoiceTuningAction::FmRatio(
+                                    direction,
+                                )) => (FM_RATIO_CONTROL, u8::from(direction)),
+                                Some(crate::voice_selection::VoiceTuningAction::FmDepth(
+                                    direction,
+                                )) => (FM_DEPTH_CONTROL, u8::from(direction)),
+                                None => continue,
+                            }
                         }
                     };
                     sender
@@ -1994,6 +2037,21 @@ pub async fn mapping_task() {
             }
             // Key press: handles octave shifts, mode/effect toggles, and note-on or sequencer actions.
             keyboard_input::KEYPAD_EVENT_DOWN => {
+                if machine_mode_menu_active && event.id == OVERDRIVE_KEY_ID {
+                    sender
+                        .publish(midi_msg::MidiMsg::ChannelVoice {
+                            channel: Channel::Ch1,
+                            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                                control: midi_msg::ControlChange::CC {
+                                    control: MACHINE_FM_TOGGLE_CONTROL,
+                                    value: 0,
+                                },
+                            },
+                        })
+                        .await;
+                    suppress_key_release = Some(event.id);
+                    continue;
+                }
                 if machine_mode_menu_active && event.id == MACHINE_MODE_SURROUND_KEY_ID {
                     surround_enabled = !surround_enabled;
                     set_action_key_led_colors(
@@ -2071,7 +2129,8 @@ pub async fn mapping_task() {
                     encoder_mode = EncoderMode::Menu {
                         option: GuiMenuOption::Voices,
                         tuning: voice_page == VoicePage::Tuning,
-                    };
+                    }
+                    .with_fm(FM_ENABLED.load(Ordering::Acquire));
                     set_encoder_led_colors(led_color_index, encoder_mode).await;
                     NAVIGATION_SIGNAL
                         .send(Event {

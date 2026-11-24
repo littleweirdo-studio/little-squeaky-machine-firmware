@@ -1,6 +1,94 @@
 use super::*;
 
 #[test]
+fn fm_waveform_selection_edits_each_operator_and_persists_both() {
+    use alloc::sync::Arc;
+    use little_weirdo::synth::data::{
+        patches::{BoxedPatch, BoxedPatches},
+        waveforms::{BoxedWaveform, BoxedWaveforms},
+    };
+
+    let mut patch: Patch = serde_json::from_slice(include_bytes!(
+        "../../../../little-weirdo/examples/soundbank/synth/patches/original/bass.json"
+    ))
+    .unwrap();
+    patch.fm_config.enabled = true;
+    patch.fm_config.carrier_waveform = 0;
+    patch.fm_config.modulator_waveform = 1;
+    let mut patches = BoxedPatches::new();
+    patches.add(BoxedPatch::new(patch));
+    let mut waveforms = BoxedWaveforms::new();
+    for _ in 0..2 {
+        waveforms.add(BoxedWaveform::new(include_bytes!(
+            "../../../../little-weirdo/examples/soundbank/synth/waveforms/src/000_sample.raw"
+        )));
+    }
+    let mut synth = Synth::new(44_100, 0, Arc::new(patches), Arc::new(waveforms));
+    let mut selection = FmWaveformSelection::default();
+    assert_eq!(selection.waveform(&synth.control().get_current_patch()), 0);
+    selection.adjust(&mut synth, true);
+    let patch = synth.control().get_current_patch();
+    assert_eq!(
+        (
+            patch.fm_config.carrier_waveform,
+            patch.fm_config.modulator_waveform
+        ),
+        (1, 1)
+    );
+    selection.toggle();
+    assert_eq!(selection, FmWaveformSelection::Modulator);
+    assert_eq!(selection.waveform(&patch), 1);
+    selection.adjust(&mut synth, false);
+    let saved = synth.control().get_current_patch();
+    assert_eq!(
+        (
+            saved.fm_config.carrier_waveform,
+            saved.fm_config.modulator_waveform
+        ),
+        (1, 0)
+    );
+    let mut buffer = [0; 1024];
+    let restored: Patch =
+        postcard::from_bytes(postcard::to_slice(&saved, &mut buffer).unwrap()).unwrap();
+    assert!(synth.control().replace_stored_patch(0, restored));
+    synth.load_patch(0);
+    let loaded = synth.control().get_current_patch();
+    assert_eq!(
+        (
+            loaded.fm_config.carrier_waveform,
+            loaded.fm_config.modulator_waveform
+        ),
+        (1, 0)
+    );
+    selection.toggle();
+    assert_eq!(selection, FmWaveformSelection::Carrier);
+}
+
+#[test]
+fn fm_tuning_page_routes_extra_encoders_only_when_enabled() {
+    use VoiceTuningAction::*;
+    assert_eq!(
+        VoicePage::Tuning.tuning_action(0, true, true),
+        Some(Tune(1))
+    );
+    assert_eq!(
+        VoicePage::Tuning.tuning_action(1, false, true),
+        Some(Tune(2))
+    );
+    assert_eq!(
+        VoicePage::Tuning.tuning_action(2, true, true),
+        Some(FmRatio(true))
+    );
+    assert_eq!(
+        VoicePage::Tuning.tuning_action(3, false, true),
+        Some(FmDepth(false))
+    );
+    assert_eq!(VoicePage::Tuning.tuning_action(2, true, false), None);
+    assert_eq!(VoicePage::Tuning.tuning_action(3, true, false), None);
+    assert_eq!(VoicePage::Main.tuning_action(2, true, true), None);
+}
+
+#[test]
 fn voice_pages_route_only_the_tuning_encoders() {
     let mut page = VoicePage::default();
     assert!(page.tuning_command(0, true).is_none());

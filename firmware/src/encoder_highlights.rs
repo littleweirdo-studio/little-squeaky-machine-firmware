@@ -85,9 +85,51 @@ pub(crate) enum EncoderMode {
     MainMenu,
     PatchBrowser,
     Menu { option: GuiMenuOption, tuning: bool },
+    FmMachineMode,
+    FmVoiceMain,
+    FmVoiceTuning,
 }
 
 impl EncoderMode {
+    pub(crate) fn with_fm(self, enabled: bool) -> Self {
+        match (self, enabled) {
+            (
+                Self::Menu {
+                    option: GuiMenuOption::MachineMode,
+                    ..
+                },
+                true,
+            ) => Self::FmMachineMode,
+            (
+                Self::Menu {
+                    option: GuiMenuOption::Voices,
+                    tuning: false,
+                },
+                true,
+            ) => Self::FmVoiceMain,
+            (
+                Self::Menu {
+                    option: GuiMenuOption::Voices,
+                    tuning: true,
+                },
+                true,
+            ) => Self::FmVoiceTuning,
+            (Self::FmMachineMode, false) => Self::Menu {
+                option: GuiMenuOption::MachineMode,
+                tuning: false,
+            },
+            (Self::FmVoiceMain, false) => Self::Menu {
+                option: GuiMenuOption::Voices,
+                tuning: false,
+            },
+            (Self::FmVoiceTuning, false) => Self::Menu {
+                option: GuiMenuOption::Voices,
+                tuning: true,
+            },
+            _ => self,
+        }
+    }
+
     pub(crate) fn is_active(self, encoder: u8) -> bool {
         active_encoders(self)
             .get(usize::from(encoder))
@@ -100,6 +142,8 @@ fn active_encoders(mode: EncoderMode) -> [bool; 4] {
     match mode {
         EncoderMode::MainMenu => [true; 4],
         EncoderMode::PatchBrowser => [false, false, false, true],
+        EncoderMode::FmMachineMode => [false, true, false, false],
+        EncoderMode::FmVoiceMain | EncoderMode::FmVoiceTuning => [true; 4],
         EncoderMode::Menu { option, tuning } => match option {
             GuiMenuOption::Voices if tuning => [true, true, false, false],
             GuiMenuOption::Voices
@@ -167,6 +211,8 @@ pub(crate) fn action_keys_active(mode: EncoderMode, group_selection: bool) -> [b
     match mode {
         EncoderMode::MainMenu => [false, false],
         EncoderMode::PatchBrowser => [true, true],
+        EncoderMode::FmMachineMode => [true, true],
+        EncoderMode::FmVoiceMain | EncoderMode::FmVoiceTuning => [true, true],
         EncoderMode::Menu { option, .. } => match option {
             GuiMenuOption::Voices => [group_selection, true],
             GuiMenuOption::Envelope => [group_selection, true],
@@ -175,9 +221,8 @@ pub(crate) fn action_keys_active(mode: EncoderMode, group_selection: bool) -> [b
             | GuiMenuOption::Delay
             | GuiMenuOption::Flanger
             | GuiMenuOption::Bitcrunch
-            | GuiMenuOption::LedShow
-            | GuiMenuOption::MachineMode => [true, false],
-            GuiMenuOption::Sensors => [true, true],
+            | GuiMenuOption::LedShow => [true, false],
+            GuiMenuOption::Sensors | GuiMenuOption::MachineMode => [true, true],
             GuiMenuOption::Mix
             | GuiMenuOption::Routing
             | GuiMenuOption::Lfo1
@@ -194,6 +239,7 @@ pub(crate) struct ActionSwitchStates {
     pub(crate) uart: bool,
     pub(crate) leds: bool,
     pub(crate) surround: bool,
+    pub(crate) fm: bool,
     pub(crate) touch_enabled: bool,
     pub(crate) tilt_enabled: bool,
 }
@@ -214,13 +260,14 @@ pub(crate) fn action_key_colors(
             | GuiMenuOption::Bitcrunch => [Some(switches.effect), None],
             GuiMenuOption::Midi => [Some(Some(switches.usb)), Some(Some(switches.uart))],
             GuiMenuOption::LedShow => [Some(Some(switches.leds)), None],
-            GuiMenuOption::MachineMode => [Some(Some(switches.surround)), None],
+            GuiMenuOption::MachineMode => [Some(Some(switches.surround)), Some(Some(switches.fm))],
             GuiMenuOption::Sensors => [
                 Some(Some(switches.touch_enabled)),
                 Some(Some(switches.tilt_enabled)),
             ],
             _ => [None, None],
         },
+        EncoderMode::FmMachineMode => [Some(Some(switches.surround)), Some(Some(switches.fm))],
         _ => [None, None],
     };
     let mut colors = active.map(|enabled| {

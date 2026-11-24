@@ -17,11 +17,11 @@ use crate::{
         BITCRUNCH_CHANGED_EVENT_IDENTIFIER, DELAY_CHANGED_EVENT_IDENTIFIER,
         ENVELOPE_CHANGED_EVENT_IDENTIFIER, ENVELOPE_REVERSE_EVENT_ID,
         FILTER_CHANGED_EVENT_IDENTIFIER, FLANGER_CHANGED_EVENT_IDENTIFIER,
-        FM_CHANGED_EVENT_IDENTIFIER, LFO_CHANGED_EVENT_IDENTIFIER,
+        FM_CHANGED_EVENT_IDENTIFIER, FM_WAVEFORM_SELECTION_EVENT_ID, LFO_CHANGED_EVENT_IDENTIFIER,
         MACHINE_MODE_CHANGED_EVENT_IDENTIFIER, MIX_CHANGED_EVENT_IDENTIFIER,
         OVERDRIVE_CHANGED_EVENT_IDENTIFIER, PATCH_SAVE_EVENT_IDENTIFIER,
         ROUTING_CHANGED_EVENT_IDENTIFIER, VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
-        VOICE_TUNING_CHANGED_EVENT_IDENTIFIER, update_effect_switch,
+        VOICE_TUNING_CHANGED_EVENT_IDENTIFIER, update_effect_switch, update_fm_enabled,
     },
 };
 
@@ -57,16 +57,22 @@ pub(super) fn notify_envelope_parameters(synth: &mut Synth, group: VoiceGroup) {
 }
 
 pub(super) fn notify_machine_mode(synth: &mut Synth) {
-    let mode = synth.control().get_current_patch().synth_config.mode;
-    if NAVIGATION_SIGNAL
-        .try_send(Event {
-            event_identifier: MACHINE_MODE_CHANGED_EVENT_IDENTIFIER,
-            id: 0,
-            value: mode as u16,
-        })
-        .is_err()
-    {
-        println!("machine mode display event dropped: navigation queue full");
+    let patch = synth.control().get_current_patch();
+    update_fm_enabled(patch.fm_config.enabled);
+    for (id, value) in [
+        (0, patch.synth_config.mode as u16),
+        (1, u16::from(patch.fm_config.enabled)),
+    ] {
+        if NAVIGATION_SIGNAL
+            .try_send(Event {
+                event_identifier: MACHINE_MODE_CHANGED_EVENT_IDENTIFIER,
+                id,
+                value,
+            })
+            .is_err()
+        {
+            println!("machine mode display event dropped: navigation queue full");
+        }
     }
 }
 
@@ -422,8 +428,22 @@ pub(super) fn notify_fm_setting(synth: &mut Synth, id: u8) {
     }
 }
 
-pub(super) fn notify_voice_parameters(synth: &mut Synth, group: VoiceGroup) {
+pub(super) fn notify_voice_parameters(
+    synth: &mut Synth,
+    group: VoiceGroup,
+    fm_selection: crate::voice_selection::FmWaveformSelection,
+) {
     let patch = synth.control().get_current_patch();
+    if NAVIGATION_SIGNAL
+        .try_send(Event {
+            event_identifier: FM_CHANGED_EVENT_IDENTIFIER,
+            id: FM_WAVEFORM_SELECTION_EVENT_ID,
+            value: fm_selection as u16,
+        })
+        .is_err()
+    {
+        println!("FM waveform selection display event dropped: navigation queue full");
+    }
     let index = group.representative_index();
     let voice = patch.voices[index];
     let glide_time = if voice.glide { voice.glide_rate } else { 0 };
@@ -434,7 +454,14 @@ pub(super) fn notify_voice_parameters(synth: &mut Synth, group: VoiceGroup) {
         NoiseKind::Brown => 3,
     };
     let values = [
-        (0, voice.soundbank_index),
+        (
+            0,
+            if patch.fm_config.enabled {
+                fm_selection.waveform(&patch)
+            } else {
+                voice.soundbank_index
+            },
+        ),
         (1, glide_time),
         (2, noise),
         (3, patch.mixer_config.gain_voices[index]),

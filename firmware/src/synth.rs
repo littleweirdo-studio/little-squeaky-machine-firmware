@@ -62,7 +62,7 @@ use crate::{
         FM_CARRIER_WAVEFORM_CONTROL, FM_DEPTH_CONTROL, FM_RATIO_CONTROL, FM_STATUS_CONTROL,
         FM_WAVEFORM_CONTROL, LFO_STATUS_CONTROL, LFO1_TIME_CONTROL, LFO1_WAVEFORM_CONTROL,
         LFO2_TIME_CONTROL, LFO2_WAVEFORM_CONTROL, LFO3_TIME_CONTROL, LFO3_WAVEFORM_CONTROL,
-        LFO4_TIME_CONTROL, LFO4_WAVEFORM_CONTROL, MACHINE_MODE_CONTROL,
+        LFO4_TIME_CONTROL, LFO4_WAVEFORM_CONTROL, MACHINE_FM_TOGGLE_CONTROL, MACHINE_MODE_CONTROL,
         MACHINE_MODE_STATUS_CONTROL, MIX_GAIN_CONTROL, MIX_PAN_CONTROL, MIX_REFRESH_CONTROL,
         OVERDRIVE_ENABLE_CONTROL, OVERDRIVE_KIND_CONTROL, OVERDRIVE_STATUS_CONTROL,
         OVERDRIVE_THRESHOLD_CONTROL, PATCH_SAVE_CONTROL, PATCH_SAVE_INDEX_HIGH_CONTROL,
@@ -73,8 +73,8 @@ use crate::{
     },
     sensor_control::pitch_offset,
     voice_selection::{
-        EnvelopeCommand, VoiceSelection, envelope_values, routed_envelope, step_envelope_value,
-        step_tuning,
+        EnvelopeCommand, FmWaveformSelection, VoiceSelection, envelope_values, routed_envelope,
+        step_envelope_value, step_tuning,
     },
 };
 
@@ -387,12 +387,14 @@ pub fn synth_loop() {
     let mut external_filter = initial_patch.external_filter;
     let mut tilt_pitch_offset = 0i8;
     sync_effect_switches(&mut synth, filter_enabled);
+    crate::mapping::update_fm_enabled(synth.control().fm_settings().0);
     notify_codec_filter_state(&mut synth);
     let mut last_lfo_codec_cutoff: Option<u16> = None;
     let mut mix_pan = initial_patch.mixer_config.balance;
     let mut lfo_balance_active = balance_lfo_active(initial_patch.routering_config.lfo_to_balance);
     let mut patch_save_index_high = 0u8;
     let mut selected_voice = VoiceSelection::default();
+    let mut fm_waveform_selection = FmWaveformSelection::default();
     let mut selected_envelope = VoiceSelection::default();
     crate::GROUP_ENVELOPE_ENABLED.store(
         selected_envelope.group(&initial_patch) != little_weirdo::synth::control::VoiceGroup::All,
@@ -578,6 +580,7 @@ pub fn synth_loop() {
                                 notify_filter_settings(&mut synth, filter_enabled, external_filter);
                                 sync_effect_switches(&mut synth, filter_enabled);
                                 selected_voice = VoiceSelection::default();
+                                fm_waveform_selection = FmWaveformSelection::default();
                                 selected_envelope = VoiceSelection::default();
                                 crate::GROUP_ENVELOPE_ENABLED.store(
                                     selected_envelope.group(&patch)
@@ -589,7 +592,12 @@ pub fn synth_loop() {
                                     balance_lfo_active(patch.routering_config.lfo_to_balance);
                                 notify_mix_settings(&mut synth, mix_pan);
                                 notify_machine_mode(&mut synth);
-                                notify_voice_parameters(&mut synth, selected_voice.group(&patch));
+                                notify_fm_settings(&mut synth);
+                                notify_voice_parameters(
+                                    &mut synth,
+                                    selected_voice.group(&patch),
+                                    fm_waveform_selection,
+                                );
                                 notify_envelope_parameters(
                                     &mut synth,
                                     selected_envelope.group(&patch),
@@ -744,6 +752,7 @@ pub fn synth_loop() {
                                             .control()
                                             .set_mode(step_machine_mode(mode, value != 0));
                                         selected_voice = VoiceSelection::default();
+                                        fm_waveform_selection = FmWaveformSelection::default();
                                         selected_envelope = VoiceSelection::default();
                                         notify_machine_mode(&mut synth);
                                         let patch = synth.control().get_current_patch();
@@ -755,6 +764,7 @@ pub fn synth_loop() {
                                         notify_voice_parameters(
                                             &mut synth,
                                             selected_voice.group(&patch),
+                                            fm_waveform_selection,
                                         );
                                         notify_envelope_parameters(
                                             &mut synth,
@@ -765,6 +775,43 @@ pub fn synth_loop() {
                                         if control == MACHINE_MODE_STATUS_CONTROL =>
                                     {
                                         notify_machine_mode(&mut synth);
+                                    }
+                                    midi_msg::ControlChange::CC { control, .. }
+                                        if event.local && control == MACHINE_FM_TOGGLE_CONTROL =>
+                                    {
+                                        if tilt_pitch_offset != 0 {
+                                            apply_tilt_pitch_offset(
+                                                &mut synth,
+                                                &tilt_pitch_base_detune,
+                                                0,
+                                            );
+                                            tilt_pitch_offset = 0;
+                                        }
+                                        let enabled = synth.control().fm_settings().0;
+                                        synth.control().set_fm_enabled(!enabled);
+                                        selected_voice = VoiceSelection::default();
+                                        fm_waveform_selection = FmWaveformSelection::default();
+                                        selected_envelope = VoiceSelection::default();
+                                        let patch = synth.control().get_current_patch();
+                                        tilt_pitch_base_detune = core::array::from_fn(|index| {
+                                            patch.voices[index].detune
+                                        });
+                                        crate::GROUP_ENVELOPE_ENABLED.store(
+                                            selected_envelope.group(&patch)
+                                                != little_weirdo::synth::control::VoiceGroup::All,
+                                            core::sync::atomic::Ordering::Release,
+                                        );
+                                        notify_machine_mode(&mut synth);
+                                        notify_fm_settings(&mut synth);
+                                        notify_voice_parameters(
+                                            &mut synth,
+                                            selected_voice.group(&patch),
+                                            fm_waveform_selection,
+                                        );
+                                        notify_envelope_parameters(
+                                            &mut synth,
+                                            selected_envelope.group(&patch),
+                                        );
                                     }
                                     midi_msg::ControlChange::CC { control, value }
                                         if lfo_control_index(control).is_some() =>
@@ -1149,12 +1196,24 @@ pub fn synth_loop() {
                                     {
                                         synth.control().adjust_fm_carrier_waveform(value != 0);
                                         notify_fm_setting(&mut synth, 0);
+                                        let patch = synth.control().get_current_patch();
+                                        notify_voice_parameters(
+                                            &mut synth,
+                                            selected_voice.group(&patch),
+                                            fm_waveform_selection,
+                                        );
                                     }
                                     midi_msg::ControlChange::CC { control, value }
                                         if control == FM_WAVEFORM_CONTROL =>
                                     {
                                         synth.control().adjust_fm_modulator_waveform(value != 0);
                                         notify_fm_setting(&mut synth, 1);
+                                        let patch = synth.control().get_current_patch();
+                                        notify_voice_parameters(
+                                            &mut synth,
+                                            selected_voice.group(&patch),
+                                            fm_waveform_selection,
+                                        );
                                     }
                                     midi_msg::ControlChange::CC { control, value }
                                         if control == FM_RATIO_CONTROL =>
@@ -1178,22 +1237,35 @@ pub fn synth_loop() {
                                     {
                                         let patch = synth.control().get_current_patch();
                                         let group = selected_voice.group(&patch);
-                                        let waveform_count = (sound_bank.amount_of_waveforms
-                                            as usize)
-                                            .min(u8::MAX as usize + 1);
-                                        if waveform_count > 0 {
-                                            let current = patch.voices[group.representative_index()]
+                                        if patch.fm_config.enabled {
+                                            fm_waveform_selection.adjust(&mut synth, value != 0);
+                                            notify_fm_setting(
+                                                &mut synth,
+                                                fm_waveform_selection as u8,
+                                            );
+                                        } else {
+                                            let waveform_count = (sound_bank.amount_of_waveforms
+                                                as usize)
+                                                .min(u8::MAX as usize + 1);
+                                            if waveform_count > 0 {
+                                                let current = patch.voices
+                                                    [group.representative_index()]
                                                 .soundbank_index
-                                                as usize
-                                                % waveform_count;
-                                            let next = if value != 0 {
-                                                (current + 1) % waveform_count
-                                            } else {
-                                                (current + waveform_count - 1) % waveform_count
-                                            };
-                                            synth.control().change_voices(group, next as u8);
+                                                    as usize
+                                                    % waveform_count;
+                                                let next = if value != 0 {
+                                                    (current + 1) % waveform_count
+                                                } else {
+                                                    (current + waveform_count - 1) % waveform_count
+                                                };
+                                                synth.control().change_voices(group, next as u8);
+                                            }
                                         }
-                                        notify_voice_parameters(&mut synth, group);
+                                        notify_voice_parameters(
+                                            &mut synth,
+                                            group,
+                                            fm_waveform_selection,
+                                        );
                                     }
                                     midi_msg::ControlChange::CC { control, value }
                                         if control == VOICE_GLIDE_CONTROL =>
@@ -1212,7 +1284,11 @@ pub fn synth_loop() {
                                         if next != 0 {
                                             synth.control().set_voices_glide_time(group, next);
                                         }
-                                        notify_voice_parameters(&mut synth, group);
+                                        notify_voice_parameters(
+                                            &mut synth,
+                                            group,
+                                            fm_waveform_selection,
+                                        );
                                     }
                                     midi_msg::ControlChange::CC { control, value }
                                         if control == VOICE_NOISE_CONTROL =>
@@ -1238,7 +1314,11 @@ pub fn synth_loop() {
                                             _ => NoiseKind::Brown,
                                         };
                                         synth.control().change_voices_noise(group, next);
-                                        notify_voice_parameters(&mut synth, group);
+                                        notify_voice_parameters(
+                                            &mut synth,
+                                            group,
+                                            fm_waveform_selection,
+                                        );
                                     }
                                     midi_msg::ControlChange::CC { control, value }
                                         if control == VOICE_GAIN_CONTROL =>
@@ -1253,7 +1333,11 @@ pub fn synth_loop() {
                                             current.saturating_sub(1)
                                         };
                                         synth.control().change_voices_volume(group, next);
-                                        notify_voice_parameters(&mut synth, group);
+                                        notify_voice_parameters(
+                                            &mut synth,
+                                            group,
+                                            fm_waveform_selection,
+                                        );
                                     }
                                     midi_msg::ControlChange::CC { control, value }
                                         if event.local && control == VOICE_TUNING_CONTROL =>
@@ -1324,16 +1408,22 @@ pub fn synth_loop() {
                                         notify_voice_parameters(
                                             &mut synth,
                                             selected_voice.group(&patch),
+                                            fm_waveform_selection,
                                         );
                                     }
                                     midi_msg::ControlChange::CC { control, .. }
                                         if event.local && control == VOICE_SELECT_CONTROL =>
                                     {
                                         let patch = synth.control().get_current_patch();
-                                        selected_voice.toggle(&patch);
+                                        if patch.fm_config.enabled {
+                                            fm_waveform_selection.toggle();
+                                        } else {
+                                            selected_voice.toggle(&patch);
+                                        }
                                         notify_voice_parameters(
                                             &mut synth,
                                             selected_voice.group(&patch),
+                                            fm_waveform_selection,
                                         );
                                     }
                                     _ => {}

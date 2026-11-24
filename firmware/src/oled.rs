@@ -66,8 +66,8 @@ use crate::mapping::{
     ENVELOPE_REVERSE_EVENT_ID,
     FILTER_CHANGED_EVENT_IDENTIFIER, FILTER_MENU_OPTION_INDEX, FILTER_MODE_EVENT_ID,
     FLANGER_CHANGED_EVENT_IDENTIFIER, FLANGER_MENU_OPTION_INDEX, FLANGER_MODE_EVENT_ID,
-    FM_CHANGED_EVENT_IDENTIFIER, FM_MODE_EVENT_ID, GUI_MENU_BUTTON_EVENT_IDENTIFIER,
-    GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER, GUI_MENU_OPTIONS,
+    FM_CHANGED_EVENT_IDENTIFIER, FM_MODE_EVENT_ID, FM_WAVEFORM_SELECTION_EVENT_ID,
+    GUI_MENU_BUTTON_EVENT_IDENTIFIER, GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER, GUI_MENU_OPTIONS,
     GUI_MENU_ROTATION_EVENT_IDENTIFIER, GuiMenuOption, INITIAL_ENVELOPE_VALUES,
     INITIAL_KEYPAD_OCTAVE_SHIFT, INITIAL_LED_COLOR_INDEX, INITIAL_VOLUME,
     KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER, LED_COLOR_NAMES, LED_SHOW_CHANGED_EVENT_IDENTIFIER,
@@ -693,6 +693,7 @@ fn draw_machine_mode<D>(
     mode: Option<SynthMode>,
     surround_enabled: bool,
     surround_depth: u8,
+    fm_enabled: bool,
 ) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
@@ -706,7 +707,12 @@ where
         Some(SynthMode::OctoPoly) => "OctoPoly",
         None => "--",
     };
-    EncoderDisplay::new(1, "Mode", Some(&format!("{name}")), Point::new(7, 27)).draw(display)?;
+    let mode_text = if fm_enabled {
+        format!("{name} FM")
+    } else {
+        format!("{name}")
+    };
+    EncoderDisplay::new(1, "Mode", Some(&mode_text), Point::new(7, 27)).draw(display)?;
     EncoderDisplay::new(
         2,
         "Depth",
@@ -721,6 +727,8 @@ where
         style,
     )
     .draw(display)?;
+    let fm = if fm_enabled { "●" } else { "○" };
+    Text::new(&format!("■⠃⇒ ■FM ╸■{fm}■"), Point::new(7, 57), style).draw(display)?;
     draw_screen_border(display)
 }
 
@@ -1047,6 +1055,7 @@ enum DisplaySetting {
 #[derive(Clone, Copy, Default)]
 struct VoiceParameters {
     selected: Option<VoiceGroup>,
+    fm_selection: crate::voice_selection::FmWaveformSelection,
     waveform: Option<u8>,
     glide_time: Option<u8>,
     noise: Option<u8>,
@@ -1129,6 +1138,7 @@ struct DisplayState {
     bitcrunch_quantize_step: Option<u16>,
     bitcrunch_sample_hold_interval: Option<u8>,
     fm_edit_mode: bool,
+    fm_enabled: bool,
     fm_carrier_waveform: Option<u8>,
     fm_modulator_waveform: Option<u8>,
     fm_ratio: Option<u8>,
@@ -1187,6 +1197,7 @@ impl DisplayState {
             bitcrunch_quantize_step: None,
             bitcrunch_sample_hold_interval: None,
             fm_edit_mode: false,
+            fm_enabled: false,
             fm_carrier_waveform: None,
             fm_modulator_waveform: None,
             fm_ratio: None,
@@ -1198,10 +1209,15 @@ impl DisplayState {
 
     fn load_patch(&mut self, mut patch: Patch) {
         patch.normalize_filter_configs();
+        self.voice_parameters.fm_selection = Default::default();
         let voice = patch.voices[0];
         let group = crate::voice_selection::VoiceSelection::default().group(&patch);
         self.voice_parameters.selected = (group != VoiceGroup::All).then_some(group);
-        self.voice_parameters.waveform = Some(voice.soundbank_index);
+        self.voice_parameters.waveform = Some(if patch.fm_config.enabled {
+            patch.fm_config.carrier_waveform
+        } else {
+            voice.soundbank_index
+        });
         self.voice_parameters.glide_time = Some(if voice.glide { voice.glide_rate } else { 0 });
         self.voice_parameters.noise = Some(match voice.noise {
             NoiseKind::None => 0,
@@ -1255,7 +1271,12 @@ impl DisplayState {
             Some(routing.lfo_to_freq_amount),
             Some((routing.lfo_to_balance as i16 + 1) as u16),
         ];
-        self.machine_mode = Some(patch.synth_config.mode);
+        self.fm_enabled = patch.fm_config.enabled;
+        self.machine_mode = Some(if self.fm_enabled {
+            SynthMode::QuadPoly
+        } else {
+            patch.synth_config.mode
+        });
         for index in 0..4 {
             self.lfo_waveforms[index] = Some(patch.lfos[index].soundbank_index);
             self.lfo_times[index] = Some(patch.lfos[index].time);
@@ -1302,7 +1323,7 @@ impl DisplayState {
 
         match event.event_identifier {
             VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER => match event.id {
-                0 => {
+                0 if !patch.fm_config.enabled => {
                     for voice in &mut patch.voices {
                         voice.soundbank_index = value.min(u8::MAX as u16) as u8;
                     }
@@ -1329,6 +1350,9 @@ impl DisplayState {
                 }
                 _ => {}
             },
+            MACHINE_MODE_CHANGED_EVENT_IDENTIFIER if event.id == 1 => {
+                patch.fm_config.enabled = value != 0;
+            }
             MIX_CHANGED_EVENT_IDENTIFIER => match event.id {
                 1 => patch.digital_gain = value,
                 3 => patch.mixer_config.balance = (value as i16 as i8).clamp(-100, 100),
@@ -1484,12 +1508,19 @@ fn draw_screen<D>(
         }
         Some(DisplaySetting::Voices) => {
             if state.voice_tuning_page {
-                let _ = draw_voice_tuning(display, state.voice_parameters);
+                let _ = draw_voice_tuning(
+                    display,
+                    state.voice_parameters,
+                    state.fm_enabled,
+                    state.fm_ratio,
+                    state.fm_depth_hz,
+                );
             } else {
                 let _ = draw_voice_parameters(
                     display,
                     state.voice_parameters,
                     state.voice_waveform_samples.as_ref(),
+                    state.fm_enabled,
                 );
             }
         }
@@ -1535,6 +1566,7 @@ fn draw_screen<D>(
                 state.machine_mode,
                 state.surround_enabled,
                 state.surround_depth,
+                state.fm_enabled,
             );
         }
         Some(DisplaySetting::Sensors) => {
@@ -1653,6 +1685,7 @@ fn draw_voice_parameters<D>(
     display: &mut D,
     parameters: VoiceParameters,
     waveform_samples: Option<&[i16; WAVEFORM_SAMPLE_COUNT]>,
+    fm_enabled: bool,
 ) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
@@ -1684,22 +1717,29 @@ where
         .waveform
         .map(|index| format!("#{index}"))
         .unwrap_or_else(|| "".to_string());
-    let title = match parameters.selected {
-        Some(VoiceGroup::First) => "VOICE 1  FM:2",
-        Some(VoiceGroup::Second) => "VOICE 2  FM:1",
-        Some(VoiceGroup::BiFirst) => "VOICE 1  FM:2",
-        Some(VoiceGroup::BiSecond) => "VOICE 2  FM:3",
-        Some(VoiceGroup::BiThird) => "VOICE 3  FM:4",
-        Some(VoiceGroup::BiFourth) => "VOICE 4  FM:1",
-        Some(VoiceGroup::MonoFirst) => "VOICE 1  FM:2",
-        Some(VoiceGroup::MonoSecond) => "VOICE 2  FM:3",
-        Some(VoiceGroup::MonoThird) => "VOICE 3  FM:4",
-        Some(VoiceGroup::MonoFourth) => "VOICE 4  FM:5",
-        Some(VoiceGroup::MonoFifth) => "VOICE 5  FM:6",
-        Some(VoiceGroup::MonoSixth) => "VOICE 6  FM:7",
-        Some(VoiceGroup::MonoSeventh) => "VOICE 7  FM:8",
-        Some(VoiceGroup::MonoEighth) => "VOICE 8  FM:1",
-        _ => "■ VOICES ■",
+    let title = if fm_enabled {
+        match parameters.fm_selection {
+            crate::voice_selection::FmWaveformSelection::Carrier => "FM CARRIER  1/2",
+            crate::voice_selection::FmWaveformSelection::Modulator => "FM MODULATOR 1/2",
+        }
+    } else {
+        match parameters.selected {
+            Some(VoiceGroup::First) => "VOICE 1  FM:2",
+            Some(VoiceGroup::Second) => "VOICE 2  FM:1",
+            Some(VoiceGroup::BiFirst) => "VOICE 1  FM:2",
+            Some(VoiceGroup::BiSecond) => "VOICE 2  FM:3",
+            Some(VoiceGroup::BiThird) => "VOICE 3  FM:4",
+            Some(VoiceGroup::BiFourth) => "VOICE 4  FM:1",
+            Some(VoiceGroup::MonoFirst) => "VOICE 1  FM:2",
+            Some(VoiceGroup::MonoSecond) => "VOICE 2  FM:3",
+            Some(VoiceGroup::MonoThird) => "VOICE 3  FM:4",
+            Some(VoiceGroup::MonoFourth) => "VOICE 4  FM:5",
+            Some(VoiceGroup::MonoFifth) => "VOICE 5  FM:6",
+            Some(VoiceGroup::MonoSixth) => "VOICE 6  FM:7",
+            Some(VoiceGroup::MonoSeventh) => "VOICE 7  FM:8",
+            Some(VoiceGroup::MonoEighth) => "VOICE 8  FM:1",
+            _ => "■ VOICES ■",
+        }
     };
     Text::new(title, Point::new(7, 12), text_style).draw(display)?;
     if let Some(samples) = waveform_samples {
@@ -1714,25 +1754,38 @@ where
     draw_screen_border(display)
 }
 
-fn draw_voice_tuning<D>(display: &mut D, parameters: VoiceParameters) -> Result<(), D::Error>
+fn draw_voice_tuning<D>(
+    display: &mut D,
+    parameters: VoiceParameters,
+    fm_enabled: bool,
+    fm_ratio: Option<u8>,
+    fm_depth_hz: Option<u16>,
+) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
 {
     let style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
-    let title = match parameters.selected {
-        Some(VoiceGroup::First | VoiceGroup::BiFirst | VoiceGroup::MonoFirst) => {
-            "VOICE 1  TUNE 2/2"
+    let title = if fm_enabled {
+        match parameters.fm_selection {
+            crate::voice_selection::FmWaveformSelection::Carrier => "FM TUNE 2/2 [C]",
+            crate::voice_selection::FmWaveformSelection::Modulator => "FM TUNE 2/2 [M]",
         }
-        Some(VoiceGroup::Second | VoiceGroup::BiSecond | VoiceGroup::MonoSecond) => {
-            "VOICE 2  TUNE 2/2"
+    } else {
+        match parameters.selected {
+            Some(VoiceGroup::First | VoiceGroup::BiFirst | VoiceGroup::MonoFirst) => {
+                "VOICE 1  TUNE 2/2"
+            }
+            Some(VoiceGroup::Second | VoiceGroup::BiSecond | VoiceGroup::MonoSecond) => {
+                "VOICE 2  TUNE 2/2"
+            }
+            Some(VoiceGroup::BiThird | VoiceGroup::MonoThird) => "VOICE 3  TUNE 2/2",
+            Some(VoiceGroup::BiFourth | VoiceGroup::MonoFourth) => "VOICE 4  TUNE 2/2",
+            Some(VoiceGroup::MonoFifth) => "VOICE 5  TUNE 2/2",
+            Some(VoiceGroup::MonoSixth) => "VOICE 6  TUNE 2/2",
+            Some(VoiceGroup::MonoSeventh) => "VOICE 7  TUNE 2/2",
+            Some(VoiceGroup::MonoEighth) => "VOICE 8  TUNE 2/2",
+            _ => "VOICES  TUNE 2/2",
         }
-        Some(VoiceGroup::BiThird | VoiceGroup::MonoThird) => "VOICE 3  TUNE 2/2",
-        Some(VoiceGroup::BiFourth | VoiceGroup::MonoFourth) => "VOICE 4  TUNE 2/2",
-        Some(VoiceGroup::MonoFifth) => "VOICE 5  TUNE 2/2",
-        Some(VoiceGroup::MonoSixth) => "VOICE 6  TUNE 2/2",
-        Some(VoiceGroup::MonoSeventh) => "VOICE 7  TUNE 2/2",
-        Some(VoiceGroup::MonoEighth) => "VOICE 8  TUNE 2/2",
-        _ => "VOICES  TUNE 2/2",
     };
     Text::new(title, Point::new(7, 12), style).draw(display)?;
     let detune = parameters
@@ -1743,6 +1796,23 @@ where
         .freq_detune
         .map(|value| format!("{value:+} Hz"))
         .unwrap_or_else(|| "--".to_string());
+    if fm_enabled {
+        let ratio = fm_ratio
+            .map(|value| format!("{value}x"))
+            .unwrap_or_else(|| "--".to_string());
+        let depth = fm_depth_hz
+            .map(|value| format!("{value}Hz"))
+            .unwrap_or_else(|| "--".to_string());
+        for (encoder, value, y) in [
+            (1, format!("Det {detune}"), 23),
+            (2, format!("Freq {frequency}"), 33),
+            (3, format!("Ratio {ratio}"), 43),
+            (4, format!("Depth {depth}"), 53),
+        ] {
+            EncoderDisplay::new(encoder, "", Some(&value), Point::new(7, y)).draw(display)?;
+        }
+        return draw_screen_border(display);
+    }
     Text::new("Detune", Point::new(7, 25), style).draw(display)?;
     EncoderDisplay::new(1, "Detune", Some(&detune), Point::new(7, 36)).draw(display)?;
     Text::new("Freq detune", Point::new(7, 47), style).draw(display)?;
@@ -2173,12 +2243,16 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         esp_println::println!("unknown routing parameter index {}", event.id);
                     }
                 }
-                MACHINE_MODE_CHANGED_EVENT_IDENTIFIER => match event.value {
-                    1 => state.machine_mode = Some(SynthMode::Mono),
-                    2 => state.machine_mode = Some(SynthMode::BiPoly),
-                    4 => state.machine_mode = Some(SynthMode::QuadPoly),
-                    8 => state.machine_mode = Some(SynthMode::OctoPoly),
-                    _ => esp_println::println!("unknown machine mode {}", event.value),
+                MACHINE_MODE_CHANGED_EVENT_IDENTIFIER => match event.id {
+                    0 => match event.value {
+                        1 => state.machine_mode = Some(SynthMode::Mono),
+                        2 => state.machine_mode = Some(SynthMode::BiPoly),
+                        4 => state.machine_mode = Some(SynthMode::QuadPoly),
+                        8 => state.machine_mode = Some(SynthMode::OctoPoly),
+                        _ => esp_println::println!("unknown machine mode {}", event.value),
+                    },
+                    1 => state.fm_enabled = event.value != 0,
+                    _ => esp_println::println!("unknown machine mode event {}", event.id),
                 },
                 SURROUND_CHANGED_EVENT_IDENTIFIER => match event.id {
                     0 => state.surround_enabled = event.value != 0,
@@ -2684,6 +2758,19 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                 },
                 // FM mode toggles the screen; IDs 0-3 update carrier, modulator, ratio, and depth.
                 FM_CHANGED_EVENT_IDENTIFIER => match event.id {
+                    FM_WAVEFORM_SELECTION_EVENT_ID => {
+                        state.voice_parameters.fm_selection = match event.value {
+                            0 => crate::voice_selection::FmWaveformSelection::Carrier,
+                            1 => crate::voice_selection::FmWaveformSelection::Modulator,
+                            _ => {
+                                esp_println::println!(
+                                    "invalid FM waveform selection {}",
+                                    event.value
+                                );
+                                continue;
+                            }
+                        };
+                    }
                     FM_MODE_EVENT_ID => {
                         state.fm_edit_mode = event.value != 0;
                         state.setting = if state.fm_edit_mode {

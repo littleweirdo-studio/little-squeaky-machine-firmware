@@ -54,9 +54,11 @@ In **BiPoly**, each note uses four oscillators. Keypad key 1 cycles through Voic
 
 In **Mono**, each note uses all eight oscillators. Keypad key 1 cycles through Voice 1 to Voice 8, editing each oscillator separately.
 
-The four encoders edit only the selected voice group. The oscillator settings are saved with the patch; loading a patch or changing machine mode resets the selection to Voice 1. In OctoPoly or when FM is enabled, the existing shared voice controls remain in use and the selector is unavailable.
+The four encoders edit only the selected voice group. The oscillator settings are saved with the patch; loading a patch or changing machine mode resets the selection to Voice 1. In OctoPoly, the shared voice controls remain in use and the voice-group selector is unavailable.
 
-Press keypad key 2 to toggle between the main Voices page and the tuning page. The main page is shown when entering Voices. On the tuning page, encoder 1 adjusts detune in semitones and encoder 2 adjusts frequency detune in Hz; encoders 3 and 4 are unused. Both values range from -128 to 127, in steps of one. Keypad 1 continues to select the voice group where available, and tuning changes affect held notes immediately and are saved with the patch. If a resulting pitch is outside the supported frequency range, the affected oscillator is silent until its pitch becomes supported again.
+In FM mode, keypad 1 selects the carrier or modulator waveform. Encoder 1 changes the selected waveform, and the OLED shows which is selected. The other main-page controls still adjust the shared carrier settings. Loading a patch or changing machine mode resets the waveform selection to the carrier.
+
+Press keypad key 2 to toggle between the main Voices page and the tuning page. The main page is shown when entering Voices. On the tuning page, encoder 1 adjusts detune in semitones and encoder 2 adjusts frequency detune in Hz; both range from -128 to 127 in steps of one. When FM is enabled, these tune the carriers regardless of waveform selection, and encoders 3 and 4 adjust the modulator frequency ratio and modulation depth in Hz; otherwise encoders 3 and 4 are unused. Keypad 1 continues to select the voice group or FM waveform where available, and tuning changes affect held notes immediately and are saved with the patch. If a resulting pitch is outside the supported frequency range, the affected oscillator is silent until its pitch becomes supported again.
 
 
 ```ruby
@@ -71,7 +73,7 @@ Press keypad key 2 to toggle between the main Voices page and the tuning page. T
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
                │ SELECT VOICE*   │ TOGGLE VOICE PAGE     │ X               │ X
 ```
-*Keypad 1 switches voices in Mono, BiPoly and QuadPoly when FM is disabled.
+*Keypad 1 switches voices in Mono, BiPoly and QuadPoly when FM is disabled, or selects the carrier/modulator waveform when FM is enabled.
 
 ## Sound shaping
 
@@ -203,7 +205,7 @@ The display shows both waveforms and their cycle times.
 
 Select **MACHINE** MODE in the main menu (M). Turn encoder 1 to select Mono, BiPoly, QuadPoly, or OctoPoly. Keypad 1 toggles SGTL5000 surround processing, and encoder 2 adjusts surround depth from 1 to 7. Encoders 3–4 are unused. These modes allow one, two, four, or eight simultaneous notes, respectively, using eight, four, two, and one oscillator per note.
 
-In FM mode (_not supported yet_), the maximum is four simultaneous notes (because two oscillators are required for the carrier and modulation source). 
+Keypad 2 toggles FM. Enabling FM stops held notes and selects QuadPoly, providing four simultaneous notes with one carrier and one modulator each. All FM carriers use Voice 1's gain. Encoder 1 is locked while FM is enabled. Disabling FM stops held notes and leaves the machine in QuadPoly; the previous non-FM oscillator waveforms are restored. FM settings are saved with the patch.
 
 Changing the mode stops any held notes. The selected mode is saved with the patch.
 

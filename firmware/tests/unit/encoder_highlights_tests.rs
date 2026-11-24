@@ -163,7 +163,6 @@ fn action_keys_follow_menu_and_group_availability() {
         GuiMenuOption::Flanger,
         GuiMenuOption::Bitcrunch,
         GuiMenuOption::LedShow,
-        GuiMenuOption::MachineMode,
     ] {
         assert_eq!(action_keys_active(menu(option), false), [true, false]);
     }
@@ -181,6 +180,10 @@ fn action_keys_follow_menu_and_group_availability() {
         action_keys_active(menu(GuiMenuOption::Sensors), true),
         [true, true]
     );
+    assert_eq!(
+        action_keys_active(menu(GuiMenuOption::MachineMode), false),
+        [true, true]
+    );
 }
 
 #[test]
@@ -196,6 +199,7 @@ fn toggle_keys_show_their_actual_states() {
         uart: false,
         leds: false,
         surround: true,
+        fm: false,
         touch_enabled: true,
         tilt_enabled: false,
     };
@@ -248,7 +252,12 @@ fn toggle_keys_show_their_actual_states() {
     );
     assert_eq!(
         action_key_colors(17, menu(GuiMenuOption::MachineMode), false, &switches),
-        [green, black]
+        [green, red]
+    );
+    switches.fm = true;
+    assert_eq!(
+        action_key_colors(17, EncoderMode::FmMachineMode, false, &switches),
+        [green, green]
     );
     assert_eq!(
         action_key_colors(17, menu(GuiMenuOption::Filter), false, &switches)[1],
@@ -257,6 +266,47 @@ fn toggle_keys_show_their_actual_states() {
     assert_eq!(
         action_key_colors(17, EncoderMode::PatchBrowser, false, &switches),
         [led_color(17); 2]
+    );
+}
+
+#[test]
+fn fm_enables_tuning_controls_and_locks_machine_mode() {
+    let machine = EncoderMode::Menu {
+        option: GuiMenuOption::MachineMode,
+        tuning: false,
+    };
+    let tuning = EncoderMode::Menu {
+        option: GuiMenuOption::Voices,
+        tuning: true,
+    };
+    let voices = EncoderMode::Menu {
+        option: GuiMenuOption::Voices,
+        tuning: false,
+    };
+    assert_eq!(
+        action_keys_active(voices.with_fm(true), false),
+        [true, true]
+    );
+    assert_eq!(
+        action_keys_active(tuning.with_fm(true), false),
+        [true, true]
+    );
+    assert_eq!(
+        action_keys_active(voices.with_fm(true).with_fm(false), false),
+        [false, true]
+    );
+    assert_eq!(
+        active_encoders(machine.with_fm(true)),
+        [false, true, false, false]
+    );
+    assert_eq!(active_encoders(tuning.with_fm(true)), [true; 4]);
+    assert_eq!(
+        active_encoders(machine.with_fm(true).with_fm(false)),
+        [true, true, false, false]
+    );
+    assert_eq!(
+        active_encoders(tuning.with_fm(true).with_fm(false)),
+        [true, true, false, false]
     );
 }
 

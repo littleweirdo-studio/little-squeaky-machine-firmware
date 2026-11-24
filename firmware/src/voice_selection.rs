@@ -1,9 +1,41 @@
 use little_weirdo::synth::{
+    Synth,
     control::VoiceGroup,
     data::timing::MIDI_TO_TIME_MS,
     envelope::EnvelopConfiguration,
     patch::{Patch, SynthMode},
 };
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum FmWaveformSelection {
+    #[default]
+    Carrier,
+    Modulator,
+}
+
+impl FmWaveformSelection {
+    pub(crate) fn toggle(&mut self) {
+        *self = match self {
+            Self::Carrier => Self::Modulator,
+            Self::Modulator => Self::Carrier,
+        };
+    }
+
+    pub(crate) fn waveform(self, patch: &Patch) -> u8 {
+        match self {
+            Self::Carrier => patch.fm_config.carrier_waveform,
+            Self::Modulator => patch.fm_config.modulator_waveform,
+        }
+    }
+
+    pub(crate) fn adjust(self, synth: &mut Synth, clockwise: bool) {
+        match self {
+            Self::Carrier => synth.control().adjust_fm_carrier_waveform(clockwise),
+            Self::Modulator => synth.control().adjust_fm_modulator_waveform(clockwise),
+        }
+    }
+}
 
 pub(crate) const VOICE_PAGE_KEY_ID: u8 = 15;
 
@@ -12,6 +44,13 @@ pub(crate) enum VoicePage {
     #[default]
     Main,
     Tuning,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum VoiceTuningAction {
+    Tune(u8),
+    FmRatio(bool),
+    FmDepth(bool),
 }
 
 impl VoicePage {
@@ -30,6 +69,21 @@ impl VoicePage {
         match (self, encoder) {
             (Self::Tuning, 0..=1) => Some(encoder * 2 + u8::from(clockwise)),
             _ => None,
+        }
+    }
+
+    pub(crate) fn tuning_action(
+        self,
+        encoder: u8,
+        clockwise: bool,
+        fm_enabled: bool,
+    ) -> Option<VoiceTuningAction> {
+        match (self, encoder, fm_enabled) {
+            (Self::Tuning, 2, true) => Some(VoiceTuningAction::FmRatio(clockwise)),
+            (Self::Tuning, 3, true) => Some(VoiceTuningAction::FmDepth(clockwise)),
+            _ => self
+                .tuning_command(encoder, clockwise)
+                .map(VoiceTuningAction::Tune),
         }
     }
 }
