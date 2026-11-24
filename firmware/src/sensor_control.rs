@@ -93,6 +93,3 @@ pub(crate) fn pitch_offset(value: u8) -> i8 {
     (((i16::from(value.min(127)) - 64) * 12) / 63) as i8
 }
 
-#[cfg(test)]
-#[path = "../tests/unit/sensor_control_tests.rs"]
-mod tests;

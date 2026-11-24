@@ -6,8 +6,8 @@ use core::ptr::addr_of_mut;
 
 use crate::led::led_task;
 
-mod codec;
 mod about_display;
+mod codec;
 mod dac_volume;
 mod display_diff;
 mod encoder_highlights;
@@ -55,7 +55,7 @@ mod tilt;
 use crate::tilt::tilt_task;
 
 //
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use core::sync::atomic::AtomicBool;
 use embassy_executor::Spawner;
 use embassy_sync::{
     blocking_mutex::raw::{CriticalSectionRawMutex, NoopRawMutex},
@@ -63,7 +63,7 @@ use embassy_sync::{
     mutex::Mutex,
     pubsub::{PubSubChannel, Publisher},
 };
-use embassy_time::{Duration, Instant, Timer};
+use embassy_time::{Duration, Timer};
 use esp_alloc::heap_allocator;
 use esp_backtrace as _;
 use esp_hal::{

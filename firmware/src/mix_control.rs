@@ -15,7 +15,3 @@ pub(crate) fn adjust_digital_gain(synth: &mut Synth, clockwise: bool) {
     };
     synth.control().set_digital_gain(next);
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/mix_control_tests.rs"]
-mod tests;

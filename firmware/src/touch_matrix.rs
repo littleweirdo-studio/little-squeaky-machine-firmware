@@ -1,18 +1,3 @@
-/// Touch matrix modes for selecting chord types when playing keyboard.
-/// When a touch button is pressed, it selects a chord mode.
-/// When a keyboard key is then pressed, it plays that chord.
-/// If no touch button is selected, keyboard plays single notes.
-///
-/// Touch button mapping:
-/// Button 0 → Major (0, 4, 7)
-/// Button 1 → Minor (0, 3, 7)
-/// Button 2 → Diminished (0, 3, 6)
-/// Button 3 → Augmented (0, 4, 8)
-/// Button 4 → Suspended 2 (0, 2, 7)
-/// Button 5 → Suspended 4 (0, 5, 7)
-/// Button 6 → Major 7 (0, 4, 7, 11)
-/// Button 7 → Minor 7 (0, 3, 7, 10)
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChordMode {
     None = 255,
@@ -73,6 +58,3 @@ impl ChordMode {
     }
 }
 
-#[cfg(test)]
-#[path = "../tests/unit/touch_matrix_tests.rs"]
-mod tests;

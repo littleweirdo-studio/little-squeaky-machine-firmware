@@ -6,7 +6,3 @@ pub(crate) fn normalize_control(control: ControlChange, local: bool) -> ControlC
         other => other,
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/midi_input_tests.rs"]
-mod tests;

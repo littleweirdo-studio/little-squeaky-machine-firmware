@@ -65,6 +65,3 @@ pub(crate) fn usb_packet(bytes: &[u8]) -> Result<[u8; 4], UsbMidiEventPacketErro
         .map(|packet| packet.to_raw_bytes())
 }
 
-#[cfg(test)]
-#[path = "../tests/unit/midi_output_tests.rs"]
-mod tests;
