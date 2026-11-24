@@ -15,7 +15,7 @@ Key = NN_ACCu16
 - A = 9 = sampler samples
 - CC = 0..99 = slot 0 ... 99
 
-## Examples
+## Example layout 
 
 | Key | Description | Key Example | Key Description |
 |----------|----------|----------|----------|

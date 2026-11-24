@@ -4,7 +4,12 @@ If you want to know all the details of the machine and how to control it, this m
 
 Have fun! Squeakiness comes in waves—and don’t forget: §QυεΛΛΛΛκκ Cαη ħαρρεη α⊥ αηψ тıмε!
 
-The drawings below illustrate the controls used in each configuration. An X indicates that a control is unused in that configuration. To navigate the menu items, press the main menu (`M`), select the desired item, and press the (`M`) key again to activate it. While browsing the main menu, encoders 1, 2, and 3 adjust headphone volume, filter cutoff, and filter resonance; encoder 4 scrolls through the items. Patch browsing has its own controls. Keypad key 3 and keypad key 4 are used to shift the octave of the keyboard.
+The drawings below illustrate the controls used in each configuration. An X indicates that a control is unused in that configuration. To navigate the menu items, press the main menu (`M`), select the desired item, and press the (`M`) key again to activate it. While browsing the main menu, encoders 1, 2, and 3 adjust headphone volume, filter cutoff, and filter resonance; encoder 4 scrolls through the items. Keypad key 3 and keypad key 4 are used to shift the octave of the keyboard.
+
+The LEDs under the assigned encoders use the selected LED color; unused encoders are dim red.  LED brightness and on/off settings of the LEDs apply to them too.
+
+Keypad keys 1 and 2 light in the selected color when their menu actions are available. On/off controls using the keys instead show green when enabled and red when disabled. Keypad keys 3 and 4 use a contrasting color other than red or green, with darker shades for lower octaves and brighter shades for higher octaves. 
+
 
 ```ruby
                │ HEADPHONES      │ FILTER CUTOFF         │ RESONANCE       │ SCROLL ITEMS
@@ -21,13 +26,6 @@ The drawings below illustrate the controls used in each configuration. An X indi
 
 When a menu item is selected, the display shows all the parameters you can tweak. Each encoder (when in use) is assigned to a parameter and is shown in the display. Below you find an explanation of the user interface, for example the Delay effect:
 
-The **ABOUT** screen shows the firmware version and an `ID` based on the
-ESP32-S3's factory-programmed base MAC address.
-
-The LEDs under the assigned encoders use the selected LED Show color; unused encoders are dim red. The LEDs follow the selected menu, the Voices tuning page, and patch browsing. LED Show brightness and on/off settings apply to them too.
-
-Keypad keys 1 and 2 light in the selected color when their menu actions are available. On/off controls instead show green when enabled and red when disabled. Keypad keys 3 and 4 use a contrasting color other than red or green, with darker shades for lower octaves and brighter shades for higher octaves. LED Show brightness and on/off settings also apply to these keys, so turning LEDs off hides the LED Show switch indicator too.
-
 ```text
 ╭────────────────────╮ 
 │ ■ DELAY ■●■        │ = ■●■ means enabled, ■○■ means disabled (use keypad 1 to enable or disable)
@@ -38,12 +36,31 @@ Keypad keys 1 and 2 light in the selected color when their menu actions are avai
 ╰────────────────────╯ 
 ```
 
-## Voice parameters
 
+## Patch
+
+Select **PATCHES** from the main menu. The main menu stays visible while encoder 4 scrolls through patches; a brief overlay shows the selected patch name. Press keypad key 1 to load the selected patch or key 2 to save the current synth settings to that patch slot in flash. A brief overlay confirms the result, then you can continue navigating the main menu. The slot keeps its existing name. At the moment we have 99 slots available.
+
+```ruby
+               │ X               │ X                     │ X               │ SCROLL PATCHES
+               │                 │     ╭────────────╮    │                 │
+│              │                 │     │   PATCH    │    │                 │           │
+│             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
+│             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
+│             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
+│            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
+│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
+│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
+               │ LOAD            │ SAVE
+```
+
+§QυεΛΛΛΛκκ Cαη ħαρρεη α⊥ αηψ тıмε!
+
+## Voice parameters
 
 ### Voices
 
-Select **VOICES* in the main menu (`M`) to display the oscillator parameters. Encoders 1 through 4 adjust waveform, glide time (Off means glide is disabled), noise (Off, White, Pink, or Brown), and gain (0 to 100%), respectively. The selected waveform is displayed on the screen. When a noise generator is selected, waveform and glide have no effect on the resulting sound. All the voice are mixed using the gain settings. It's possible to change the gain of the different voice groups. 
+Select **VOICES** in the main menu (`M`) to display the oscillator parameters. Encoders 1 through 4 adjust waveform, glide time (Off means glide is disabled), noise (Off, White, Pink, or Brown), and gain (0 to 100%), respectively. The selected waveform is displayed on the screen. When a noise generator is selected, waveform and glide have no effect on the resulting sound. All the voice are mixed using the gain settings. It's possible to change the gain of the different voice groups. 
 
 In **QuadPoly** each note uses two oscillators. Press keypad key 1 on the Voices screen to switch between **Voice 1** and **Voice 2**:
 
@@ -153,14 +170,22 @@ Touch is enabled. Keypad key 1 toggles the touch sensor input on or off.
 
 Encoder 2 selects Off, X or Y to Filter, or X or Y to Pitch. The filter route
 maps the selected tilt axis to the filter cutoff. The pitch route transposes
-oscillators by up to 12 semitones in either direction. Keypad key 2 toggles the
-tilt sensor input on or off; both sensor inputs start with Touch on and Tilt
-off. When Tilt is off or its route is Off, tilt stops updating the sound. The
-filter remains at its last cutoff, while leaving Pitch resets the tilt offset.
-The sensor screen shows live X and Y tilt bars even when routing is off; `--`
-means the sensor is unavailable. The filter route controls the filter selected
-on the Filter screen, which must be enabled to hear the effect. If an LFO is
-routed to the filter, it takes precedence over the tilt-controlled cutoff.
+oscillators by up to 12 semitones in either direction. 
+
+```ruby
+               │ CHORD MODE      │ TILT ASSIGNMENT       │  X              │ X
+               │                 │     ╭────────────╮    │                 │
+│              │                 │     │  TOUCH &   │    │                 │              │
+│             ╭┻╮               ╭┻╮    │  TILT      │   ╭┻╮               ╭┻╮     ╭═M═╮   │
+│             │◉│               │◉│    │            │   │◉│               │◉│     │░░░│   │
+│             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯     ╰▀▀▀╯   │
+│            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮      │
+│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │      │
+│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯      │
+               │ TOUCH ON/OFF    │ TILT ON/OFF           │ - 1 OCTAVE      │ + 1 OCTAVE
+```
+
+If an LFO is routed to the filter, it takes precedence over the tilt-controlled cutoff.
 
 ### LFO 1&2 config
 
@@ -210,22 +235,23 @@ Keypad 2 toggles FM. Enabling FM stops held notes and selects QuadPoly, providin
 Changing the mode stops any held notes. The selected mode is saved with the patch.
 
 ```ruby
-               │ MODE.           │ X                       │ X               │ X
-               │                 │     ╭────────────╮      │                 │
-│              │                 │     │  MACHINE   │      │                 │               │
+               │ MODE            │ SURROUND DEPTH        │ X               │ X
+               │                 │     ╭────────────╮    │                 │
+│              │                 │     │  MACHINE   │    │                 │                 │
 │             ╭┻╮               ╭┻╮    │  MODE      │   ╭┻╮               ╭┻╮        ╭═M═╮   │
 │             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
 │             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
 │            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
 │            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
+               │ SURROUND ON/OFF │ FM ON/OFF             │ - 1 OCTAVE      │ + 1 OCTAVE
 ```
 
 ## Mixing sounds
 
 ### Sound Mix
 
-On the **SOUND MIX** screen, encoder 1 adjusts headphone volume, encoder 2 adjusts digital gain from 0% to 300% in 1% steps, encoder 3 adjusts the codec's DAC volume from 0 dB to mute, and encoder 4 adjusts panning. Digital gain is saved with the patch; 100% is unity, and boosting above 100% can clip the signal. DAC volume starts at 0 dB and is not saved with patches. If a patch has a digital gain above 300%, turning encoder 2 brings it into the 0–300% range.
+On the **SOUND MIX** screen, encoder 1 adjusts headphone volume, encoder 2 adjusts digital gain from 0% to 300% in 1% steps, encoder 3 adjusts the codec's DAC volume from 0 dB to mute, and encoder 4 adjusts panning. Digital gain is saved with the patch; 100% is unity, and boosting above 100% can clip the signal. DAC volume starts at 0 dB and is not saved with patches.
 
 ```ruby
                │ HEADPHONE       │  GAIN                 │ VOLUME          │ PANNING
@@ -237,7 +263,7 @@ On the **SOUND MIX** screen, encoder 1 adjusts headphone volume, encoder 2 adjus
 │            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
 │            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
-               │ X               │ X
+               │ X               │ X                     │ - 1 OCTAVE      │ + 1 OCTAVE
 ```
 
 
@@ -314,9 +340,7 @@ Select **FX BITCRUNCH** in the main menu (M). Press keypad key 1 to toggle Bitcr
 
 ### Filter
 
-Select **FILTER** in the main menu (`M`). Encoders 1, 2, and 3 adjust cutoff, resonance, and filter kind; encoder 4 selects the internal Little Weirdo filter or the SGTL5000 external filter. Key 1 toggles the selected filter on/off. The internal filter uses a 12 dB/octave slope; key 2 selects 12 or 24 dB/octave when the external filter is selected. Switching to the internal filter or loading an internal-filter patch set to 24 dB changes the slope to 12 dB. The external filter supports the selected low-pass, high-pass, band-pass, or notch mode, with the same cutoff and resonance controls. The filter source and its on/off state are saved with the patch. Older patches default to the internal filter.
-
-Encoder 1 sweeps the full cutoff range in about 33 detents.
+Select **FILTER** in the main menu (`M`). Encoders 1, 2, and 3 adjust cutoff, resonance, and filter kind; encoder 4 selects the internal Little Weirdo filter or the codec external filter. Key 1 toggles the selected filter on/off. Key 2 selects 12 or 24 dB/octave. The filter supports the selected low-pass, high-pass, band-pass, low-shelf, high-shelf or notch mode, with the same cutoff and resonance controls. The filter source and its on/off state are saved with the patch. Older patches default to the internal filter.
 
 ```ruby
                │ CUT-OFF         │ RESONANCE             │ FILTER KIND     │ SOURCE
@@ -355,7 +379,7 @@ Select **MIDI** in the main menu. Press keypad key 1 to toggle MIDI over USB, or
 
 Select **LED** from the main menu. You can select with encoder 2 the different color schemes and adjust the brightness with encoder 1. If you don't want any visual effects because you are not in a party mood, press the keypad 1 key (ON/OFF).
 
-```text
+```ruby
                │ BRIGHTNESS      │ COLOR SCHEME          │ X               │ X
                │                 │     ╭────────────╮    │                 │
 │              │                 │     │    LED     │    │                 │                 │
@@ -365,26 +389,22 @@ Select **LED** from the main menu. You can select with encoder 2 the different c
 │            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
 │            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
-               │ ON/OFF
+               │ ON/OFF          │ X                     │ - 1 OCTAVE      │ + 1 OCTAVE
 ```
 
-### Patch
+### About
 
-Select **PATCHES** from the main menu. The main menu stays visible while encoder 4 scrolls through patches; a brief overlay shows the selected patch name. Press keypad key 1 to load the selected patch or key 2 to save the current synth settings to that patch slot in flash. A brief overlay confirms the result, then you can continue navigating the main menu. The slot keeps its existing name. At the moment we have 99 slots available.
-
-TODO: When you hit save, a sysex message is also send over MIDI with the latest patch data. 
+The **ABOUT** screen shows the firmware version and the `ID` which is the serial number of the Little Squeaky Machine.
 
 ```ruby
-               │ X               │ X                     │ X               │ SCROLL PATCHES
+               │ X               │ X                     │ X               │ X
                │                 │     ╭────────────╮    │                 │
-│              │                 │     │   PATCH    │    │                 │           │
+│              │                 │     │   ABOUT    │    │                 │           │
 │             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
 │             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
 │             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
 │            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
 │            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
-               │ LOAD            │ SAVE
+               │ X               │ X                     │ - 1 OCTAVE      │ + 1 OCTAVE
 ```
-
-§QυεΛΛΛΛκκ Cαη ħαρρεη α⊥ αηψ тıмε!

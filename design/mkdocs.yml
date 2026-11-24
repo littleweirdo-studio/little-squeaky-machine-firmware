@@ -8,8 +8,8 @@ theme:
     - content.code.annotate
 nav:
   - Welcome: index.md
-  - User manual: MANUAL.md
-  - MIDI: MIDIMAP.md
+  - User manual: manual.md
+  - MIDI: midimap.md
   
 plugins:
     - search
