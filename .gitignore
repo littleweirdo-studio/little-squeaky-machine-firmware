@@ -1,5 +1,7 @@
 /.vscode
 /.embuild
+/.agents
+/.backup
 /target
 /Cargo.lock
 /docs
