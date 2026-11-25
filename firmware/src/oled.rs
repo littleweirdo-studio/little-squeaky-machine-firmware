@@ -371,20 +371,20 @@ where
         .unwrap_or_else(|| "--".to_string());
     EncoderDisplay::new(
         1,
-        "",
-        Some(&format!("Quantize {}", quantize_step)),
+        Some("QuaNTiZe"),
+        Some(quantize_step.as_str()),
         Point::new(7, 27),
     )
     .draw(display)?;
     EncoderDisplay::new(
         2,
-        None,
-        Some(&format!("Hold Int {}", sample_hold_interval)),
+        Some("HolD"),
+        Some(sample_hold_interval.as_str()),
         Point::new(7, 37),
     )
     .draw(display)?;
     EncoderDisplay::new(3, Some("■x■"), None, Point::new(7, 47)).draw(display)?;
-    EncoderDisplay::new(4, "■x■", None, Point::new(7, 57)).draw(display)?;
+    EncoderDisplay::new(4, Some("■x■"), None, Point::new(7, 57)).draw(display)?;
     draw_screen_border(display)
 }
 
@@ -404,22 +404,22 @@ where
     Text::new("CONTROLS", Point::new(7, 12), text_style).draw(display)?;
     EncoderDisplay::new(
         0,
-        "Volume",
+        Some("Volume"),
         Some(&percentage_bar(volume_percent as u8)),
         Point::new(7, 23),
     )
     .draw(display)?;
-    EncoderDisplay::new(1, "Waveform", None, Point::new(7, 33)).draw(display)?;
+    EncoderDisplay::new(1, Some("Waveform"), None, Point::new(7, 33)).draw(display)?;
     EncoderDisplay::new(
         2,
-        "Octave",
+        Some("Octave"),
         Some(&octave_range(octave_shift)),
         Point::new(7, 43),
     )
     .draw(display)?;
     EncoderDisplay::new(
         3,
-        "Cutoff",
+        Some("Cutoff"),
         Some(&percentage_bar(cutoff_percent as u8)),
         Point::new(7, 53),
     )
@@ -459,10 +459,10 @@ where
         text_style,
     )
     .draw(display)?;
-    EncoderDisplay::new(1, "TImE", Some(&time_text), Point::new(7, 27)).draw(display)?;
-    EncoderDisplay::new(2, "MiX", Some(&mix_text), Point::new(7, 37)).draw(display)?;
-    EncoderDisplay::new(3, "FeedBacK", Some(&feedback_text), Point::new(7, 47)).draw(display)?;
-    EncoderDisplay::new(4, "■x■", None, Point::new(7, 57)).draw(display)?;
+    EncoderDisplay::new(1, Some("TImE"), Some(&time_text), Point::new(7, 27)).draw(display)?;
+    EncoderDisplay::new(2, Some("MiX"), Some(&mix_text), Point::new(7, 37)).draw(display)?;
+    EncoderDisplay::new(3, Some("FeedBacK"), Some(&feedback_text), Point::new(7, 47)).draw(display)?;
+    EncoderDisplay::new(4, Some("■x■"), None, Point::new(7, 57)).draw(display)?;
     draw_screen_border(display)
 }
 
@@ -567,23 +567,23 @@ where
     .draw(display)?;
     EncoderDisplay::new(
         1,
-        "Attack",
+        Some("Attack"),
         Some(&format_time(attack_ms)),
         Point::new(7, 49),
     )
     .draw(display)?;
-    EncoderDisplay::new(2, "Decay", Some(&format_time(decay_ms)), Point::new(70, 49))
+    EncoderDisplay::new(2, Some("Decay"), Some(&format_time(decay_ms)), Point::new(70, 49))
         .draw(display)?;
     EncoderDisplay::new(
         3,
-        "Sustain",
+        Some("Sustain"),
         Some(&percentage_bar(values[2])),
         Point::new(7, 59),
     )
     .draw(display)?;
     EncoderDisplay::new(
         4,
-        "Release",
+        Some("Release"),
         Some(&format_time(release_ms)),
         Point::new(70, 59),
     )
@@ -650,16 +650,16 @@ where
         text_style,
     )
     .draw(display)?;
-    EncoderDisplay::new(1, "Cutoff", Some(&cutoff_text), Point::new(7, 27)).draw(display)?;
+    EncoderDisplay::new(1, Some("Cutoff"), Some(&cutoff_text), Point::new(7, 27)).draw(display)?;
     EncoderDisplay::new(
         2,
-        if shelf { "Gain" } else { "Resonance" },
+        Some(if shelf { "Gain" } else { "Resonance" }),
         Some(&resonance_text),
         Point::new(7, 37),
     )
     .draw(display)?;
-    EncoderDisplay::new(3, "Kind", Some(kind_text), Point::new(7, 47)).draw(display)?;
-    EncoderDisplay::new(4, "Source", Some(source_text), Point::new(7, 57)).draw(display)?;
+    EncoderDisplay::new(3, Some("Kind"), Some(kind_text), Point::new(7, 47)).draw(display)?;
+    EncoderDisplay::new(4, Some("Source"), Some(source_text), Point::new(7, 57)).draw(display)?;
 
     draw_screen_border(display)
 }
@@ -680,7 +680,7 @@ where
         };
         EncoderDisplay::new(
             index as u8 + 1,
-            label,
+            Some(*label),
             Some(&format!("{label} {value}")),
             Point::new(7, 27 + index as i32 * 10),
         )
@@ -713,21 +713,22 @@ where
     } else {
         format!("{name}")
     };
-    EncoderDisplay::new(1, "Mode", Some(&mode_text), Point::new(7, 27)).draw(display)?;
-    EncoderDisplay::new(
-        2,
-        "Depth",
-        Some(&format!("{surround_depth}")),
-        Point::new(7, 37),
-    )
-    .draw(display)?;
+    EncoderDisplay::new(1, Some("Mode"), Some(&mode_text), Point::new(7, 27)).draw(display)?;
     let surround = if surround_enabled { "●" } else { "○" };
     Text::new(
         &format!("■⠁⇒ ■Surround ╸■{surround}■"),
-        Point::new(7, 47),
+        Point::new(7, 37),
         style,
     )
     .draw(display)?;
+    EncoderDisplay::new(
+        2,
+        Some("Depth"),
+        Some(&format!("{surround_depth}")),
+        Point::new(7, 47),
+    )
+    .draw(display)?;
+
     let fm = if fm_enabled { "●" } else { "○" };
     Text::new(&format!("■⠃⇒ ■FM ╸■{fm}■"), Point::new(7, 57), style).draw(display)?;
     draw_screen_border(display)
@@ -746,10 +747,10 @@ where
 {
     let style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
     Text::new("■ TOUCH & TILT ■", Point::new(7, 10), style).draw(display)?;
-    let touch = if touch_enabled { "On" } else { "Off" };
-    let tilt = if tilt_enabled { "On" } else { "Off" };
-    EncoderDisplay::new(1, "Chord", Some(chord_mode.name()), Point::new(7, 22)).draw(display)?;
-    EncoderDisplay::new(2, "Route", Some(tilt_route.name()), Point::new(7, 32)).draw(display)?;
+    let touch = if touch_enabled { "●" } else { "○" };
+    let tilt = if tilt_enabled { "●" } else { "○" };
+    EncoderDisplay::new(1, Some("Chord"), Some(chord_mode.name()), Point::new(7, 22)).draw(display)?;
+    EncoderDisplay::new(2, Some("Route"), Some(tilt_route.name()), Point::new(7, 32)).draw(display)?;
     Text::new(
         &format!("Touch:{touch}   Tilt:{tilt}"),
         Point::new(7, 43),
@@ -795,10 +796,10 @@ where
         text_style,
     )
     .draw(display)?;
-    EncoderDisplay::new(1, "Delay", Some(&base_delay_text), Point::new(7, 27)).draw(display)?;
-    EncoderDisplay::new(2, "Depth", Some(&depth_text), Point::new(7, 37)).draw(display)?;
-    EncoderDisplay::new(3, "Rate", Some(&rate_text), Point::new(7, 47)).draw(display)?;
-    EncoderDisplay::new(4, "Mix", Some(&mix_text), Point::new(7, 57)).draw(display)?;
+    EncoderDisplay::new(1, Some("Delay"), Some(&base_delay_text), Point::new(7, 27)).draw(display)?;
+    EncoderDisplay::new(2, Some("Depth"), Some(&depth_text), Point::new(7, 37)).draw(display)?;
+    EncoderDisplay::new(3, Some("Rate"), Some(&rate_text), Point::new(7, 47)).draw(display)?;
+    EncoderDisplay::new(4, Some("Mix"), Some(&mix_text), Point::new(7, 57)).draw(display)?;
     draw_screen_border(display)
 }
 
@@ -821,20 +822,20 @@ where
     .draw(display)?;
     EncoderDisplay::new(
         1,
-        "Br",
+        Some("GloWWWW!"),
         Some(&percentage_bar(brightness_percent as u8)),
         Point::new(7, 27),
     )
     .draw(display)?;
     EncoderDisplay::new(
         2,
-        "Cr",
+        Some("ColOrs"),
         Some(LED_COLOR_NAMES[color_index as usize]),
         Point::new(7, 37),
     )
     .draw(display)?;
-    EncoderDisplay::new(3, "■x■", None, Point::new(7, 47)).draw(display)?;
-    EncoderDisplay::new(4, "■x■", None, Point::new(7, 57)).draw(display)?;
+    EncoderDisplay::new(3, Some("■x■"), None, Point::new(7, 47)).draw(display)?;
+    EncoderDisplay::new(4, Some("■x■"), None, Point::new(7, 57)).draw(display)?;
 
     draw_screen_border(display)
 }
@@ -883,20 +884,20 @@ where
     Text::new("■ SOUND MIX ■", Point::new(7, 16), text_style).draw(display)?;
     EncoderDisplay::new(
         1,
-        "HP",
+        Some("HP"),
         Some(&percentage_bar(headphone_percent)),
         Point::new(7, 27),
     )
     .draw(display)?;
-    EncoderDisplay::new(2, "Gain", Some(&digital_gain), Point::new(7, 37)).draw(display)?;
+    EncoderDisplay::new(2, Some("Gain"), Some(&digital_gain), Point::new(7, 37)).draw(display)?;
     EncoderDisplay::new(
         3,
-        "Volume",
+        Some("Volume"),
         Some(&percentage_bar(dac_volume_percentage(dac_volume))),
         Point::new(7, 47),
     )
     .draw(display)?;
-    EncoderDisplay::new(4, "Pan", Some(&pan), Point::new(7, 57)).draw(display)?;
+    EncoderDisplay::new(4, Some("Pan"), Some(&pan), Point::new(7, 57)).draw(display)?;
     draw_screen_border(display)
 }
 
@@ -971,10 +972,10 @@ where
         text_style,
     )
     .draw(display)?;
-    EncoderDisplay::new(1, "Kind", Some(kind_text), Point::new(7, 27)).draw(display)?;
-    EncoderDisplay::new(2, "Threshold", Some(&threshold_text), Point::new(7, 37)).draw(display)?;
-    EncoderDisplay::new(3, "■x■", None, Point::new(7, 47)).draw(display)?;
-    EncoderDisplay::new(4, "■x■", None, Point::new(7, 57)).draw(display)?;
+    EncoderDisplay::new(1, Some("Kind"), Some(kind_text), Point::new(7, 27)).draw(display)?;
+    EncoderDisplay::new(2, Some("Threshold"), Some(&threshold_text), Point::new(7, 37)).draw(display)?;
+    EncoderDisplay::new(3, Some("■x■"), None, Point::new(7, 47)).draw(display)?;
+    EncoderDisplay::new(4, Some("■x■"), None, Point::new(7, 57)).draw(display)?;
 
     draw_screen_border(display)
 }
@@ -1639,22 +1640,22 @@ fn draw_screen<D>(
             let _ = Text::new("FM SYNTH", Point::new(7, 16), text_style).draw(display);
             let _ = EncoderDisplay::new(
                 0,
-                "Carrier",
+                Some("Carrier"),
                 Some(&carrier_waveform_text),
                 Point::new(7, 27),
             )
             .draw(display);
             let _ = EncoderDisplay::new(
                 1,
-                "Mod Wave",
+                Some("Mod Wave"),
                 Some(&modulator_waveform_text),
                 Point::new(7, 37),
             )
             .draw(display);
             let _ =
-                EncoderDisplay::new(2, "Ratio", Some(&ratio_text), Point::new(7, 47)).draw(display);
+                EncoderDisplay::new(2, Some("Ratio"), Some(&ratio_text), Point::new(7, 47)).draw(display);
             let _ =
-                EncoderDisplay::new(3, "Depth", Some(&depth_text), Point::new(7, 57)).draw(display);
+                EncoderDisplay::new(3, Some("Depth"), Some(&depth_text), Point::new(7, 57)).draw(display);
             let _ = draw_screen_border(display);
         }
         None => {
@@ -1746,10 +1747,10 @@ where
     } else {
         Text::new("Waveform unavailable", Point::new(25, 30), text_style).draw(display)?;
     }
-    EncoderDisplay::new(1, "Wv", Some(&waveform_label), Point::new(7, 49)).draw(display)?;
-    EncoderDisplay::new(2, "Gl", Some(&glide_time), Point::new(64, 49)).draw(display)?;
-    EncoderDisplay::new(3, "Ns", Some(noise), Point::new(7, 59)).draw(display)?;
-    EncoderDisplay::new(4, "Gn", Some(&gain), Point::new(64, 59)).draw(display)?;
+    EncoderDisplay::new(1, Some("Wv"), Some(&waveform_label), Point::new(7, 49)).draw(display)?;
+    EncoderDisplay::new(2, Some("Gl"), Some(&glide_time), Point::new(64, 49)).draw(display)?;
+    EncoderDisplay::new(3, None, Some(noise), Point::new(7, 59)).draw(display)?;
+    EncoderDisplay::new(4, None, Some(&gain), Point::new(64, 59)).draw(display)?;
     draw_screen_border(display)
 }
 
@@ -1808,14 +1809,14 @@ where
             (3, format!("Ratio {ratio}"), 43),
             (4, format!("Depth {depth}"), 53),
         ] {
-            EncoderDisplay::new(encoder, "", Some(&value), Point::new(7, y)).draw(display)?;
+            EncoderDisplay::new(encoder, Some(""), Some(&value), Point::new(7, y)).draw(display)?;
         }
         return draw_screen_border(display);
     }
     Text::new("Detune", Point::new(7, 25), style).draw(display)?;
-    EncoderDisplay::new(1, "Detune", Some(&detune), Point::new(7, 36)).draw(display)?;
+    EncoderDisplay::new(1, Some("Detune"), Some(&detune), Point::new(7, 36)).draw(display)?;
     Text::new("Freq detune", Point::new(7, 47), style).draw(display)?;
-    EncoderDisplay::new(2, "Freq detune", Some(&frequency), Point::new(7, 58)).draw(display)?;
+    EncoderDisplay::new(2, Some("Freq detune"), Some(&frequency), Point::new(7, 58)).draw(display)?;
     draw_screen_border(display)
 }
 

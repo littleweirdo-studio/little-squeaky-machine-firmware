@@ -42,10 +42,10 @@ impl TiltRoute {
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Off => "Off",
-            Self::XFilter => "X -> Filter",
-            Self::YFilter => "Y -> Filter",
-            Self::XPitch => "X -> Pitch",
-            Self::YPitch => "Y -> Pitch",
+            Self::XFilter => "X►FilTr",
+            Self::YFilter => "Y►FilTr",
+            Self::XPitch =>  "X►PitCH",
+            Self::YPitch =>  "Y►PitCH",
         }
     }
 
