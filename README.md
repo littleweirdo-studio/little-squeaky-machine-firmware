@@ -45,6 +45,19 @@ Firmware unit tests are organized by module in [`firmware/tests/unit/`](firmware
 cargo test --offline --manifest-path firmware/tests/firmware-host/Cargo.toml
 ```
 
+For an HTML coverage report, install `cargo-llvm-cov` and the LLVM tools for the
+stable toolchain, then run:
+
+```sh
+cargo +stable install cargo-llvm-cov
+rustup component add llvm-tools-preview --toolchain stable
+cargo +stable llvm-cov --offline --manifest-path firmware/tests/firmware-host/Cargo.toml --html --open
+```
+
+The report covers the modules included in the host test crate, not the entire
+firmware or its hardware-specific behavior. Other test files in `firmware/tests/unit/`
+are not currently included in this host crate.
+
 ## Credits
 
 - [Small Braille ASCII Font](https://patorjk.com/software/taag/#p=display&f=Small+Braille&t=LITTLE+WEIRDO&x=rainbow1&v=1&h=1&w=80&we=false)

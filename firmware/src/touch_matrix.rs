@@ -58,3 +58,7 @@ impl ChordMode {
     }
 }
 
+#[cfg(test)]
+#[path = "../tests/unit/touch_matrix_tests.rs"]
+mod tests;
+

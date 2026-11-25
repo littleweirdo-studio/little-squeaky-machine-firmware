@@ -1,5 +1,9 @@
 use alloc::{format, string::String};
 
+#[cfg(test)]
+#[path = "../tests/unit/about_display_tests.rs"]
+mod tests;
+
 pub(crate) fn about_text(mac: &[u8; 6], version: &str) -> String {
     format!(
         "ID:{:02X}{:02X}{:02X}{:02X}{:02X}{:02X} Little SQυεΛκY Machine v{} ♫ §QυεΛΛΛΛκκ ħαρρεηs! ♥♪LittleWeirdo♪♥",

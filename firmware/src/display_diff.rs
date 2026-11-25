@@ -72,3 +72,6 @@ impl DisplayDiff {
         self.initialized = false;
     }
 }
+#[cfg(test)]
+#[path = "../tests/unit/display_diff_tests.rs"]
+mod tests;

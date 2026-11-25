@@ -292,3 +292,7 @@ pub(crate) fn decode_parameter_event(id: u8) -> Option<(VoiceGroup, u8)> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/voice_selection_tests.rs"]
+mod tests;
