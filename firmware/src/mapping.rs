@@ -158,6 +158,7 @@ fn step_surround_depth(depth: u8, clockwise: bool) -> u8 {
         depth.saturating_sub(1).max(MIN_SURROUND_DEPTH)
     }
 }
+
 pub const ROUTING_FILTER_CONTROL: u8 = 80;
 pub const ROUTING_FREQ_CONTROL: u8 = 81;
 pub const ROUTING_AMOUNT_CONTROL: u8 = 82;
@@ -619,6 +620,88 @@ async fn change_headphone_volume(volume: &mut u8, clockwise: bool) {
             value: u16::from(*volume),
         })
         .await;
+}
+
+async fn handle_machine_mode_rotation(
+    event: &Event,
+    surround_depth: &mut u8,
+    sender: &crate::LocalMidiPublisher,
+) {
+    match event.id {
+        0 => {
+            sender
+                .publish(midi_msg::MidiMsg::ChannelVoice {
+                    channel: Channel::Ch1,
+                    msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                        control: midi_msg::ControlChange::CC {
+                            control: MACHINE_MODE_CONTROL,
+                            value: u8::from(event.value == encoder::ENCODER_CLOCKWISE),
+                        },
+                    },
+                })
+                .await;
+        }
+        MACHINE_MODE_SURROUND_ENCODER_ID => {
+            *surround_depth =
+                step_surround_depth(*surround_depth, event.value == encoder::ENCODER_CLOCKWISE);
+            CODEC_SIGNAL
+                .send(CodecEvent::SetSurroundDepth(*surround_depth))
+                .await;
+            NAVIGATION_SIGNAL
+                .send(Event {
+                    event_identifier: SURROUND_CHANGED_EVENT_IDENTIFIER,
+                    id: SURROUND_DEPTH_EVENT_ID,
+                    value: u16::from(*surround_depth),
+                })
+                .await;
+        }
+        _ => {}
+    }
+}
+
+async fn handle_mix_rotation(
+    event: &Event,
+    volume: &mut u8,
+    dac_volume: &mut u8,
+    sender: &crate::LocalMidiPublisher,
+) {
+    match event.id {
+        0 => {
+            change_headphone_volume(volume, event.value == encoder::ENCODER_CLOCKWISE).await;
+        }
+        2 => {
+            *dac_volume = step_dac_volume(*dac_volume, event.value == encoder::ENCODER_CLOCKWISE);
+            CODEC_SIGNAL
+                .send(CodecEvent::ChangeDacVolume(*dac_volume))
+                .await;
+            NAVIGATION_SIGNAL
+                .send(Event {
+                    event_identifier: MIX_CHANGED_EVENT_IDENTIFIER,
+                    id: 2,
+                    value: u16::from(*dac_volume),
+                })
+                .await;
+        }
+        1 | 3 => {
+            let control = if event.id == 1 {
+                MIX_GAIN_CONTROL
+            } else {
+                MIX_PAN_CONTROL
+            };
+            sender
+                .publish(midi_msg::MidiMsg::ChannelVoice {
+                    channel: Channel::Ch1,
+                    msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                        control: midi_msg::ControlChange::CC {
+                            control,
+                            value: u8::from(event.value == encoder::ENCODER_CLOCKWISE),
+                        },
+                    },
+                })
+                .await;
+        }
+        _ => {}
+    }
 }
 
 fn handle_delay_menu_submenu(event: &Event) -> Option<(u8, u8)> {
@@ -1511,87 +1594,9 @@ pub async fn mapping_task() {
                         _ => {}
                     }
                 } else if mix_menu_active {
-                    match event.id {
-                        0 => {
-                            change_headphone_volume(
-                                &mut volume,
-                                event.value == encoder::ENCODER_CLOCKWISE,
-                            )
-                            .await;
-                        }
-                        2 => {
-                            dac_volume = step_dac_volume(
-                                dac_volume,
-                                event.value == encoder::ENCODER_CLOCKWISE,
-                            );
-                            CODEC_SIGNAL
-                                .send(CodecEvent::ChangeDacVolume(dac_volume))
-                                .await;
-                            NAVIGATION_SIGNAL
-                                .send(Event {
-                                    event_identifier: MIX_CHANGED_EVENT_IDENTIFIER,
-                                    id: 2,
-                                    value: u16::from(dac_volume),
-                                })
-                                .await;
-                        }
-                        1 | 3 => {
-                            let control = if event.id == 1 {
-                                MIX_GAIN_CONTROL
-                            } else {
-                                MIX_PAN_CONTROL
-                            };
-                            sender
-                                .publish(midi_msg::MidiMsg::ChannelVoice {
-                                    channel: Channel::Ch1,
-                                    msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                                        control: midi_msg::ControlChange::CC {
-                                            control,
-                                            value: u8::from(
-                                                event.value == encoder::ENCODER_CLOCKWISE,
-                                            ),
-                                        },
-                                    },
-                                })
-                                .await;
-                        }
-                        _ => {}
-                    }
+                    handle_mix_rotation(&event, &mut volume, &mut dac_volume, &sender).await;
                 } else if machine_mode_menu_active {
-                    match event.id {
-                        0 => {
-                            sender
-                                .publish(midi_msg::MidiMsg::ChannelVoice {
-                                    channel: Channel::Ch1,
-                                    msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                                        control: midi_msg::ControlChange::CC {
-                                            control: MACHINE_MODE_CONTROL,
-                                            value: u8::from(
-                                                event.value == encoder::ENCODER_CLOCKWISE,
-                                            ),
-                                        },
-                                    },
-                                })
-                                .await;
-                        }
-                        MACHINE_MODE_SURROUND_ENCODER_ID => {
-                            surround_depth = step_surround_depth(
-                                surround_depth,
-                                event.value == encoder::ENCODER_CLOCKWISE,
-                            );
-                            CODEC_SIGNAL
-                                .send(CodecEvent::SetSurroundDepth(surround_depth))
-                                .await;
-                            NAVIGATION_SIGNAL
-                                .send(Event {
-                                    event_identifier: SURROUND_CHANGED_EVENT_IDENTIFIER,
-                                    id: SURROUND_DEPTH_EVENT_ID,
-                                    value: u16::from(surround_depth),
-                                })
-                                .await;
-                        }
-                        _ => {}
-                    }
+                    handle_machine_mode_rotation(&event, &mut surround_depth, &sender).await;
                 } else if let Some(pair) = lfo_menu_pair {
                     let Some(control) = lfo_menu_control(pair, event.id) else {
                         continue;
