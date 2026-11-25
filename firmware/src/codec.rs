@@ -1,6 +1,6 @@
 extern crate alloc;
 
-use driver_sgtl5000::{DacInput, DapInput, FilterError, FilterType, LowPassSlope, SGTL5000};
+use driver_sgtl5000::{DacInput, DapInput, FilterError, FilterType, LowPassSlope, SGTL5000, SurroundMode};
 use embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice;
 use embassy_futures::select::{Either, select};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel};
@@ -94,6 +94,10 @@ pub async fn codec_task(i2c_bus: &'static I2c1Bus) {
                 }
                 if let Err(error) = sgtl500.set_surround_enabled(true).await {
                     println!("failed to enable surround: {:?}", error);
+                }
+
+                 if let Err(error) = sgtl500.set_surround_mode(SurroundMode::Stereo).await {
+                    println!("failed to enable surround mode: {:?}", error);
                 }
 
                 // sgtl500.enable_bass_enhance().await;

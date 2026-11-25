@@ -43,7 +43,7 @@ use crate::notifications::{
     notify_lfo_setting, notify_lfo_settings, notify_machine_mode, notify_mix_settings,
     notify_overdrive_setting, notify_overdrive_settings, notify_patch_loaded,
     notify_patch_save_result, notify_routing_setting, notify_routing_settings,
-    notify_voice_parameters, notify_voice_tuning, notify_sync_effect_switches,
+    notify_sync_effect_switches, notify_voice_parameters, notify_voice_tuning,
 };
 
 use crate::{
@@ -86,7 +86,6 @@ fn step_machine_mode(mode: SynthMode, clockwise: bool) -> SynthMode {
         (SynthMode::OctoPoly, true) | (SynthMode::BiPoly, false) => SynthMode::Mono,
     }
 }
-
 
 fn lfo_control_index(control: u8) -> Option<u8> {
     match control {
@@ -163,7 +162,6 @@ pub struct PatchSaveResult {
 }
 
 const BITCRUNCH_QUANTIZE_STEPS: [u16; 8] = [8, 16, 32, 64, 128, 256, 512, 1024];
-
 
 pub fn synth_loop() {
     const SAMPLE_RATE: u32 = 44100;
@@ -250,26 +248,28 @@ pub fn synth_loop() {
     synth.set_filter_cache_capacity(512).unwrap();
 
     let initial_patch = synth.control().get_current_patch();
-    let mut tilt_pitch_base_detune =
-        core::array::from_fn(|index| initial_patch.voices[index].detune);
-    let mut filter_enabled = synth.control().filter_settings().0;
-    let mut external_filter = initial_patch.external_filter;
-    let mut tilt_pitch_offset = 0i8;
-    notify_sync_effect_switches(&mut synth, filter_enabled);
+    let mut state = ControlChangeState {
+        tilt_pitch_base_detune: core::array::from_fn(|index| initial_patch.voices[index].detune),
+        filter_enabled: synth.control().filter_settings().0,
+        external_filter: initial_patch.external_filter,
+        tilt_pitch_offset: 0,
+        mix_pan: initial_patch.mixer_config.balance,
+        lfo_balance_active: balance_lfo_active(initial_patch.routering_config.lfo_to_balance),
+        patch_save_index_high: 0,
+        selected_voice: VoiceSelection::default(),
+        fm_waveform_selection: FmWaveformSelection::default(),
+        selected_envelope: VoiceSelection::default(),
+    };
+    notify_sync_effect_switches(&mut synth, state.filter_enabled);
     crate::encoder_highlights::update_fm_enabled(synth.control().fm_settings().0);
     notify_codec_filter_state(&mut synth);
     let mut last_lfo_codec_cutoff: Option<u16> = None;
-    let mut mix_pan = initial_patch.mixer_config.balance;
-    let mut lfo_balance_active = balance_lfo_active(initial_patch.routering_config.lfo_to_balance);
-    let mut patch_save_index_high = 0u8;
-    let mut selected_voice = VoiceSelection::default();
-    let mut fm_waveform_selection = FmWaveformSelection::default();
-    let mut selected_envelope = VoiceSelection::default();
     crate::GROUP_ENVELOPE_ENABLED.store(
-        selected_envelope.group(&initial_patch) != little_weirdo::synth::control::VoiceGroup::All,
+        state.selected_envelope.group(&initial_patch)
+            != little_weirdo::synth::control::VoiceGroup::All,
         core::sync::atomic::Ordering::Release,
     );
-    notify_mix_settings(&mut synth, mix_pan);
+    notify_mix_settings(&mut synth, state.mix_pan);
 
     let (rx_buffer, rx_descriptors, tx_buffer, tx_descriptors) =
         dma_circular_buffers!(BUFFER_SIZE, BUFFER_SIZE);
@@ -407,23 +407,23 @@ pub fn synth_loop() {
                                 }
 
                                 synth.load_patch(program);
-                                tilt_pitch_offset = 0;
+                                state.tilt_pitch_offset = 0;
                                 let patch = synth.control().get_current_patch();
-                                tilt_pitch_base_detune =
+                                state.tilt_pitch_base_detune =
                                     core::array::from_fn(|index| patch.voices[index].detune);
-                                filter_enabled = synth.control().filter_settings().0;
-                                external_filter = patch.external_filter;
+                                state.filter_enabled = synth.control().filter_settings().0;
+                                state.external_filter = patch.external_filter;
                                 last_lfo_codec_cutoff = None;
-                                selected_voice = VoiceSelection::default();
-                                fm_waveform_selection = FmWaveformSelection::default();
-                                selected_envelope = VoiceSelection::default();
+                                state.selected_voice = VoiceSelection::default();
+                                state.fm_waveform_selection = FmWaveformSelection::default();
+                                state.selected_envelope = VoiceSelection::default();
                                 crate::GROUP_ENVELOPE_ENABLED.store(
-                                    selected_envelope.group(&patch)
+                                    state.selected_envelope.group(&patch)
                                         != little_weirdo::synth::control::VoiceGroup::All,
                                     core::sync::atomic::Ordering::Release,
                                 );
-                                mix_pan = patch.mixer_config.balance;
-                                lfo_balance_active =
+                                state.mix_pan = patch.mixer_config.balance;
+                                state.lfo_balance_active =
                                     balance_lfo_active(patch.routering_config.lfo_to_balance);
                                 if let Err(TrySendError::Full(notification)) =
                                     notify_patch_loaded(patch, program, event.local)
@@ -442,7 +442,7 @@ pub fn synth_loop() {
                                 match crate::midi_input::normalize_control(control, event.local) {
                                     midi_msg::ControlChange::Volume(volume) => {
                                         synth.control().change_main_volume(volume as u8);
-                                        notify_mix_settings(&mut synth, mix_pan);
+                                        notify_mix_settings(&mut synth, state.mix_pan);
                                     }
                                     midi_msg::ControlChange::SoundControl1(value) => {
                                         let previous = synth.control().filter_settings().1;
@@ -452,11 +452,11 @@ pub fn synth_loop() {
                                             notify_filter_setting(
                                                 &mut synth,
                                                 1,
-                                                filter_enabled,
-                                                external_filter,
+                                                state.filter_enabled,
+                                                state.external_filter,
                                             );
                                         }
-                                        if external_filter {
+                                        if state.external_filter {
                                             notify_codec_filter_state(&mut synth);
                                         }
                                         if let Some(value) =
@@ -482,7 +482,7 @@ pub fn synth_loop() {
                                         let patch = synth.control().get_current_patch();
                                         notify_envelope_parameters(
                                             &mut synth,
-                                            selected_envelope.group(&patch),
+                                            state.selected_envelope.group(&patch),
                                         );
                                     }
                                     midi_msg::ControlChange::DecayTime(value) => {
@@ -495,7 +495,7 @@ pub fn synth_loop() {
                                         let patch = synth.control().get_current_patch();
                                         notify_envelope_parameters(
                                             &mut synth,
-                                            selected_envelope.group(&patch),
+                                            state.selected_envelope.group(&patch),
                                         );
                                     }
                                     midi_msg::ControlChange::SoundControl3(value) => {
@@ -508,7 +508,7 @@ pub fn synth_loop() {
                                         let patch = synth.control().get_current_patch();
                                         notify_envelope_parameters(
                                             &mut synth,
-                                            selected_envelope.group(&patch),
+                                            state.selected_envelope.group(&patch),
                                         );
                                     }
                                     midi_msg::ControlChange::ReleaseTime(value) => {
@@ -521,737 +521,18 @@ pub fn synth_loop() {
                                         let patch = synth.control().get_current_patch();
                                         notify_envelope_parameters(
                                             &mut synth,
-                                            selected_envelope.group(&patch),
+                                            state.selected_envelope.group(&patch),
                                         );
                                     }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if event.local && control == ENVELOPE_CONTROL =>
-                                    {
-                                        let patch = synth.control().get_current_patch();
-                                        match EnvelopeCommand::from_value(value) {
-                                            Some(EnvelopeCommand::Adjust {
-                                                parameter,
-                                                clockwise,
-                                            }) => {
-                                                let group = selected_envelope.group(&patch);
-                                                let current =
-                                                    envelope_values(routed_envelope(&patch, group))
-                                                        [usize::from(parameter)];
-                                                let next = step_envelope_value(
-                                                    current, parameter, clockwise,
-                                                );
-                                                let time = envelope_time_ms(next);
-                                                synth.control().change_group_envelopes(
-                                                    group,
-                                                    (parameter == 0).then_some(time),
-                                                    (parameter == 1).then_some(time),
-                                                    (parameter == 2).then_some(i16::from(next)),
-                                                    (parameter == 3).then_some(time),
-                                                );
-                                            }
-                                            Some(EnvelopeCommand::Select) => {
-                                                selected_envelope.toggle(&patch)
-                                            }
-                                            Some(EnvelopeCommand::ToggleReverse) => {
-                                                let group = selected_envelope.group(&patch);
-                                                let reversed = crate::voice_selection::routed_envelope_reversed(
-                                                    &patch, group,
-                                                );
-                                                synth
-                                                    .control()
-                                                    .set_group_envelopes_reversed(group, !reversed);
-                                            }
-                                            Some(EnvelopeCommand::Refresh) => {}
-                                            None => {
-                                                println!("invalid envelope control value {}", value)
-                                            }
-                                        }
-                                        let patch = synth.control().get_current_patch();
-                                        notify_envelope_parameters(
+                                    midi_msg::ControlChange::CC { control, value } => {
+                                        handle_control_change(
                                             &mut synth,
-                                            selected_envelope.group(&patch),
-                                        );
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == MACHINE_MODE_CONTROL =>
-                                    {
-                                        let mode =
-                                            synth.control().get_current_patch().synth_config.mode;
-                                        synth
-                                            .control()
-                                            .set_mode(step_machine_mode(mode, value != 0));
-                                        selected_voice = VoiceSelection::default();
-                                        fm_waveform_selection = FmWaveformSelection::default();
-                                        selected_envelope = VoiceSelection::default();
-                                        notify_machine_mode(&mut synth);
-                                        let patch = synth.control().get_current_patch();
-                                        crate::GROUP_ENVELOPE_ENABLED.store(
-                                            selected_envelope.group(&patch)
-                                                != little_weirdo::synth::control::VoiceGroup::All,
-                                            core::sync::atomic::Ordering::Release,
-                                        );
-                                        notify_voice_parameters(
-                                            &mut synth,
-                                            selected_voice.group(&patch),
-                                            fm_waveform_selection,
-                                        );
-                                        notify_envelope_parameters(
-                                            &mut synth,
-                                            selected_envelope.group(&patch),
-                                        );
-                                    }
-                                    midi_msg::ControlChange::CC { control, .. }
-                                        if control == MACHINE_MODE_STATUS_CONTROL =>
-                                    {
-                                        notify_machine_mode(&mut synth);
-                                    }
-                                    midi_msg::ControlChange::CC { control, .. }
-                                        if event.local && control == MACHINE_FM_TOGGLE_CONTROL =>
-                                    {
-                                        if tilt_pitch_offset != 0 {
-                                            apply_tilt_pitch_offset(
-                                                &mut synth,
-                                                &tilt_pitch_base_detune,
-                                                0,
-                                            );
-                                            tilt_pitch_offset = 0;
-                                        }
-                                        let enabled = synth.control().fm_settings().0;
-                                        synth.control().set_fm_enabled(!enabled);
-                                        selected_voice = VoiceSelection::default();
-                                        fm_waveform_selection = FmWaveformSelection::default();
-                                        selected_envelope = VoiceSelection::default();
-                                        let patch = synth.control().get_current_patch();
-                                        tilt_pitch_base_detune = core::array::from_fn(|index| {
-                                            patch.voices[index].detune
-                                        });
-                                        crate::GROUP_ENVELOPE_ENABLED.store(
-                                            selected_envelope.group(&patch)
-                                                != little_weirdo::synth::control::VoiceGroup::All,
-                                            core::sync::atomic::Ordering::Release,
-                                        );
-                                        notify_machine_mode(&mut synth);
-                                        notify_fm_settings(&mut synth);
-                                        notify_voice_parameters(
-                                            &mut synth,
-                                            selected_voice.group(&patch),
-                                            fm_waveform_selection,
-                                        );
-                                        notify_envelope_parameters(
-                                            &mut synth,
-                                            selected_envelope.group(&patch),
-                                        );
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if let Some(id) = lfo_control_index(control) =>
-                                    {
-                                        let lfo_index = id / 2;
-                                        let mut config = synth.control().get_current_patch().lfos
-                                            [lfo_index as usize];
-                                        let previous = config;
-                                        if id % 2 == 0 {
-                                            if let Some(waveform) = step_lfo_waveform(
-                                                config.soundbank_index,
-                                                sound_bank.amount_of_waveforms as usize,
-                                                value != 0,
-                                            ) {
-                                                config.soundbank_index = waveform;
-                                            } else {
-                                                println!(
-                                                    "LFO waveform selection unavailable: no waveforms"
-                                                );
-                                            }
-                                        } else {
-                                            config.time = step_lfo_time(config.time, value != 0);
-                                        }
-                                        if config.soundbank_index != previous.soundbank_index
-                                            || config.time != previous.time
-                                        {
-                                            synth.control().change_lfo(
-                                                lfo_index,
-                                                config.soundbank_index,
-                                                config.time,
-                                            );
-                                        }
-                                        notify_lfo_setting(config, id);
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == LFO_STATUS_CONTROL =>
-                                    {
-                                        if value <= 1 {
-                                            notify_lfo_settings(&mut synth, value);
-                                        } else {
-                                            println!("invalid LFO menu pair {}", value);
-                                        }
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if matches!(
+                                            &mut state,
                                             control,
-                                            ROUTING_FILTER_CONTROL
-                                                | ROUTING_FREQ_CONTROL
-                                                | ROUTING_AMOUNT_CONTROL
-                                                | ROUTING_BALANCE_CONTROL
-                                        ) =>
-                                    {
-                                        let mut routing =
-                                            synth.control().get_current_patch().routering_config;
-                                        let clockwise = value != 0;
-                                        let id = match control {
-                                            ROUTING_FILTER_CONTROL => {
-                                                routing.lfo_to_filter = step_lfo_source(
-                                                    routing.lfo_to_filter,
-                                                    clockwise,
-                                                );
-                                                0
-                                            }
-                                            ROUTING_FREQ_CONTROL => {
-                                                routing.lfo_to_freq =
-                                                    step_lfo_source(routing.lfo_to_freq, clockwise);
-                                                1
-                                            }
-                                            ROUTING_AMOUNT_CONTROL => {
-                                                routing.lfo_to_freq_amount = step_lfo_amount(
-                                                    routing.lfo_to_freq_amount,
-                                                    clockwise,
-                                                );
-                                                2
-                                            }
-                                            ROUTING_BALANCE_CONTROL => {
-                                                routing.lfo_to_balance = step_lfo_source(
-                                                    routing.lfo_to_balance,
-                                                    clockwise,
-                                                );
-                                                3
-                                            }
-                                            _ => unreachable!(),
-                                        };
-                                        synth.control().set_lfo_routing(
-                                            routing.lfo_to_filter,
-                                            routing.lfo_to_freq,
-                                            routing.lfo_to_freq_amount,
-                                            routing.lfo_to_balance,
-                                        );
-                                        lfo_balance_active =
-                                            balance_lfo_active(routing.lfo_to_balance);
-                                        notify_routing_setting(&mut synth, id);
-                                    }
-                                    midi_msg::ControlChange::CC { control, .. }
-                                        if control == ROUTING_STATUS_CONTROL =>
-                                    {
-                                        notify_routing_settings(&mut synth);
-                                    }
-                                    midi_msg::ControlChange::CC { control, .. }
-                                        if control == FILTER_ENABLE_CONTROL =>
-                                    {
-                                        synth.control().toggle_filter();
-                                        filter_enabled = synth.control().filter_settings().0;
-                                        notify_filter_setting(
-                                            &mut synth,
-                                            0,
-                                            filter_enabled,
-                                            external_filter,
-                                        );
-                                        if external_filter {
-                                            notify_codec_filter_state(&mut synth);
-                                        }
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == FILTER_CUTOFF_CONTROL =>
-                                    {
-                                        let previous = synth.control().filter_settings().1;
-                                        crate::filter_control::adjust_cutoff(
-                                            &mut synth,
-                                            value != 0,
+                                            value,
                                             event.local,
-                                        );
-                                        notify_filter_setting(
-                                            &mut synth,
-                                            1,
-                                            filter_enabled,
-                                            external_filter,
-                                        );
-                                        if external_filter {
-                                            notify_codec_filter_state(&mut synth);
-                                        }
-                                        let cutoff = synth.control().filter_settings().1;
-                                        if let Some(value) =
-                                            crate::midi_output::PatchValue::changed_filter_cutoff(
-                                                event.local,
-                                                previous,
-                                                cutoff,
-                                            )
-                                        {
-                                            crate::midi_output::send_patch_value(channel, value);
-                                        }
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == crate::mapping::TILT_FILTER_CONTROL =>
-                                    {
-                                        crate::filter_control::set_tilt_cutoff(&mut synth, value);
-                                        notify_filter_setting(
-                                            &mut synth,
-                                            1,
-                                            filter_enabled,
-                                            external_filter,
-                                        );
-                                        if external_filter {
-                                            notify_codec_filter_state(&mut synth);
-                                        }
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == crate::mapping::TILT_PITCH_CONTROL =>
-                                    {
-                                        let next_offset = pitch_offset(value);
-                                        if next_offset != tilt_pitch_offset {
-                                            apply_tilt_pitch_offset(
-                                                &mut synth,
-                                                &tilt_pitch_base_detune,
-                                                next_offset,
-                                            );
-                                            tilt_pitch_offset = next_offset;
-                                        }
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == FILTER_RESONANCE_CONTROL =>
-                                    {
-                                        synth.control().adjust_filter_resonance(value != 0);
-                                        notify_filter_setting(
-                                            &mut synth,
-                                            2,
-                                            filter_enabled,
-                                            external_filter,
-                                        );
-                                        if external_filter {
-                                            notify_codec_filter_state(&mut synth);
-                                        }
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == FILTER_KIND_CONTROL =>
-                                    {
-                                        synth.control().cycle_filter_kind(value != 0);
-                                        notify_filter_setting(
-                                            &mut synth,
-                                            3,
-                                            filter_enabled,
-                                            external_filter,
-                                        );
-                                        if external_filter {
-                                            notify_codec_filter_state(&mut synth);
-                                        }
-                                    }
-                                    midi_msg::ControlChange::CC { control, .. }
-                                        if control == FILTER_SLOPE_CONTROL =>
-                                    {
-                                        crate::filter_control::cycle_slope(&mut synth);
-                                        notify_filter_setting(
-                                            &mut synth,
-                                            4,
-                                            filter_enabled,
-                                            external_filter,
-                                        );
-                                        if external_filter {
-                                            notify_codec_filter_state(&mut synth);
-                                        }
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == FILTER_SOURCE_CONTROL =>
-                                    {
-                                        external_filter = value != 0;
-                                        synth.control().set_external_filter(external_filter);
-                                        filter_enabled = synth.control().filter_settings().0;
-                                        notify_filter_settings(
-                                            &mut synth,
-                                            filter_enabled,
-                                            external_filter,
-                                        );
-                                    }
-                                    midi_msg::ControlChange::CC { control, .. }
-                                        if control == FILTER_STATUS_CONTROL =>
-                                    {
-                                        notify_filter_settings(
-                                            &mut synth,
-                                            filter_enabled,
-                                            external_filter,
-                                        );
-                                    }
-                                    midi_msg::ControlChange::CC { control, .. }
-                                        if control == OVERDRIVE_ENABLE_CONTROL =>
-                                    {
-                                        synth.control().toggle_overdrive();
-                                        notify_overdrive_setting(&mut synth, 0);
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == OVERDRIVE_KIND_CONTROL =>
-                                    {
-                                        synth.control().cycle_overdrive_kind(value != 0);
-                                        notify_overdrive_setting(&mut synth, 1);
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == OVERDRIVE_THRESHOLD_CONTROL =>
-                                    {
-                                        synth.control().adjust_overdrive_threshold(value != 0);
-                                        notify_overdrive_setting(&mut synth, 2);
-                                    }
-                                    midi_msg::ControlChange::CC { control, .. }
-                                        if control == OVERDRIVE_STATUS_CONTROL =>
-                                    {
-                                        notify_overdrive_settings(&mut synth);
-                                    }
-                                    midi_msg::ControlChange::CC { control, .. }
-                                        if control == DELAY_ENABLE_CONTROL =>
-                                    {
-                                        synth.control().toggle_delay();
-                                        notify_delay_setting(&mut synth, 0);
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == DELAY_TIME_CONTROL =>
-                                    {
-                                        synth.control().adjust_delay_time(value != 0);
-                                        notify_delay_setting(&mut synth, 1);
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == DELAY_MIX_CONTROL =>
-                                    {
-                                        synth.control().adjust_delay_mix(value != 0);
-                                        notify_delay_setting(&mut synth, 2);
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == DELAY_FEEDBACK_CONTROL =>
-                                    {
-                                        synth.control().adjust_delay_feedback(value != 0);
-                                        notify_delay_setting(&mut synth, 3);
-                                    }
-                                    midi_msg::ControlChange::CC { control, .. }
-                                        if control == DELAY_STATUS_CONTROL =>
-                                    {
-                                        notify_delay_settings(&mut synth);
-                                    }
-                                    midi_msg::ControlChange::CC { control, .. }
-                                        if control == FLANGER_ENABLE_CONTROL =>
-                                    {
-                                        synth.control().toggle_flanger();
-                                        notify_flanger_setting(&mut synth, 0);
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == FLANGER_BASE_DELAY_CONTROL =>
-                                    {
-                                        synth.control().adjust_flanger_base_delay(value != 0);
-                                        notify_flanger_setting(&mut synth, 1);
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == FLANGER_DEPTH_CONTROL =>
-                                    {
-                                        synth.control().adjust_flanger_depth(value != 0);
-                                        notify_flanger_setting(&mut synth, 2);
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == FLANGER_RATE_CONTROL =>
-                                    {
-                                        synth.control().adjust_flanger_rate(value != 0);
-                                        notify_flanger_setting(&mut synth, 3);
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == FLANGER_MIX_CONTROL =>
-                                    {
-                                        synth.control().adjust_flanger_mix(value != 0);
-                                        notify_flanger_setting(&mut synth, 4);
-                                    }
-                                    midi_msg::ControlChange::CC { control, .. }
-                                        if control == FLANGER_STATUS_CONTROL =>
-                                    {
-                                        notify_flanger_settings(&mut synth);
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == PATCH_SAVE_INDEX_HIGH_CONTROL =>
-                                    {
-                                        patch_save_index_high = value & 1;
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == PATCH_SAVE_CONTROL =>
-                                    {
-                                        let patch_index = ((patch_save_index_high as u16) << 7)
-                                            | (value & 0x7F) as u16;
-                                        let mut patch = synth.control().get_current_patch();
-                                        if tilt_pitch_offset != 0 {
-                                            for (index, voice) in
-                                                patch.voices.iter_mut().enumerate()
-                                            {
-                                                voice.detune = tilt_pitch_base_detune[index];
-                                            }
-                                        }
-                                        let request = PatchSaveRequest { patch_index, patch };
-                                        if PATCH_SAVE_REQUEST_CHANNEL.try_send(request).is_err() {
-                                            println!(
-                                                "patch save request dropped: mapping queue full"
-                                            );
-                                            notify_patch_save_result(patch_index, false);
-                                        }
-                                    }
-                                    midi_msg::ControlChange::CC { control, .. }
-                                        if control == BITCRUNCH_ENABLE_CONTROL =>
-                                    {
-                                        synth.control().toggle_bitcrunch();
-                                        notify_bitcrunch_settings(&mut synth);
-                                    }
-                                    midi_msg::ControlChange::CC { control, .. }
-                                        if control == BITCRUNCH_STATUS_CONTROL =>
-                                    {
-                                        notify_bitcrunch_settings(&mut synth);
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == BITCRUNCH_QUANTIZE_STEP_CONTROL =>
-                                    {
-                                        let (_, current, _) = synth.control().bitcrunch_settings();
-                                        synth.control().set_bitcrunch_quantize_step(
-                                            step_bitcrunch_quantize_step(current, value != 0),
-                                        );
-                                        notify_bitcrunch_settings(&mut synth);
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == BITCRUNCH_SAMPLE_HOLD_INTERVAL_CONTROL =>
-                                    {
-                                        let (_, _, current) = synth.control().bitcrunch_settings();
-                                        synth.control().set_bitcrunch_sample_hold_interval(
-                                            step_bitcrunch_sample_hold_interval(
-                                                current,
-                                                value != 0,
-                                            ),
-                                        );
-                                        notify_bitcrunch_settings(&mut synth);
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == FM_CARRIER_WAVEFORM_CONTROL =>
-                                    {
-                                        synth.control().adjust_fm_carrier_waveform(value != 0);
-                                        notify_fm_setting(&mut synth, 0);
-                                        let patch = synth.control().get_current_patch();
-                                        notify_voice_parameters(
-                                            &mut synth,
-                                            selected_voice.group(&patch),
-                                            fm_waveform_selection,
-                                        );
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == FM_WAVEFORM_CONTROL =>
-                                    {
-                                        synth.control().adjust_fm_modulator_waveform(value != 0);
-                                        notify_fm_setting(&mut synth, 1);
-                                        let patch = synth.control().get_current_patch();
-                                        notify_voice_parameters(
-                                            &mut synth,
-                                            selected_voice.group(&patch),
-                                            fm_waveform_selection,
-                                        );
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == FM_RATIO_CONTROL =>
-                                    {
-                                        synth.control().adjust_fm_modulator_ratio(value != 0);
-                                        notify_fm_setting(&mut synth, 2);
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == FM_DEPTH_CONTROL =>
-                                    {
-                                        synth.control().adjust_fm_modulation_depth(value != 0);
-                                        notify_fm_setting(&mut synth, 3);
-                                    }
-                                    midi_msg::ControlChange::CC { control, .. }
-                                        if control == FM_STATUS_CONTROL =>
-                                    {
-                                        notify_fm_settings(&mut synth);
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == VOICE_WAVEFORM_CONTROL =>
-                                    {
-                                        let patch = synth.control().get_current_patch();
-                                        let group = selected_voice.group(&patch);
-                                        if patch.fm_config.enabled {
-                                            fm_waveform_selection.adjust(&mut synth, value != 0);
-                                            notify_fm_setting(
-                                                &mut synth,
-                                                fm_waveform_selection as u8,
-                                            );
-                                        } else {
-                                            let waveform_count = (sound_bank.amount_of_waveforms
-                                                as usize)
-                                                .min(u8::MAX as usize + 1);
-                                            if waveform_count > 0 {
-                                                let current = patch.voices
-                                                    [group.representative_index()]
-                                                .soundbank_index
-                                                    as usize
-                                                    % waveform_count;
-                                                let next = if value != 0 {
-                                                    (current + 1) % waveform_count
-                                                } else {
-                                                    (current + waveform_count - 1) % waveform_count
-                                                };
-                                                synth.control().change_voices(group, next as u8);
-                                            }
-                                        }
-                                        notify_voice_parameters(
-                                            &mut synth,
-                                            group,
-                                            fm_waveform_selection,
-                                        );
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == VOICE_GLIDE_CONTROL =>
-                                    {
-                                        let patch = synth.control().get_current_patch();
-                                        let group = selected_voice.group(&patch);
-                                        let voice = patch.voices[group.representative_index()];
-                                        let current =
-                                            if voice.glide { voice.glide_rate } else { 0 };
-                                        let next = if value != 0 {
-                                            current.saturating_add(1).min(127)
-                                        } else {
-                                            current.saturating_sub(1)
-                                        };
-                                        synth.control().set_voices_glide_enabled(group, next != 0);
-                                        if next != 0 {
-                                            synth.control().set_voices_glide_time(group, next);
-                                        }
-                                        notify_voice_parameters(
-                                            &mut synth,
-                                            group,
-                                            fm_waveform_selection,
-                                        );
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == VOICE_NOISE_CONTROL =>
-                                    {
-                                        let patch = synth.control().get_current_patch();
-                                        let group = selected_voice.group(&patch);
-                                        let current =
-                                            patch.voices[group.representative_index()].noise;
-                                        let current = match current {
-                                            NoiseKind::None => 0,
-                                            NoiseKind::White => 1,
-                                            NoiseKind::Pink => 2,
-                                            NoiseKind::Brown => 3,
-                                        };
-                                        let next = match if value != 0 {
-                                            (current + 1) % 4
-                                        } else {
-                                            (current + 3) % 4
-                                        } {
-                                            0 => NoiseKind::None,
-                                            1 => NoiseKind::White,
-                                            2 => NoiseKind::Pink,
-                                            _ => NoiseKind::Brown,
-                                        };
-                                        synth.control().change_voices_noise(group, next);
-                                        notify_voice_parameters(
-                                            &mut synth,
-                                            group,
-                                            fm_waveform_selection,
-                                        );
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == VOICE_GAIN_CONTROL =>
-                                    {
-                                        let patch = synth.control().get_current_patch();
-                                        let group = selected_voice.group(&patch);
-                                        let current = patch.mixer_config.gain_voices
-                                            [group.representative_index()];
-                                        let next = if value != 0 {
-                                            current.saturating_add(1).min(100)
-                                        } else {
-                                            current.saturating_sub(1)
-                                        };
-                                        synth.control().change_voices_volume(group, next);
-                                        notify_voice_parameters(
-                                            &mut synth,
-                                            group,
-                                            fm_waveform_selection,
-                                        );
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if event.local && control == VOICE_TUNING_CONTROL =>
-                                    {
-                                        if value > 3 {
-                                            println!("invalid voice tuning command {}", value);
-                                            continue;
-                                        }
-                                        if tilt_pitch_offset != 0 {
-                                            apply_tilt_pitch_offset(
-                                                &mut synth,
-                                                &tilt_pitch_base_detune,
-                                                0,
-                                            );
-                                            tilt_pitch_offset = 0;
-                                        }
-                                        let patch = synth.control().get_current_patch();
-                                        let group = selected_voice.group(&patch);
-                                        let voice = patch.voices[group.representative_index()];
-                                        if value < 2 {
-                                            synth.control().set_voices_detune(
-                                                group,
-                                                step_tuning(voice.detune, value % 2 != 0),
-                                            );
-                                        } else {
-                                            synth.control().set_voices_freq_detune(
-                                                group,
-                                                step_tuning(voice.freq_detune, value % 2 != 0),
-                                            );
-                                        }
-                                        let patch = synth.control().get_current_patch();
-                                        tilt_pitch_base_detune = core::array::from_fn(|index| {
-                                            patch.voices[index].detune
-                                        });
-                                        notify_voice_tuning(
-                                            patch.voices[group.representative_index()],
-                                            group,
-                                        );
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == MIX_GAIN_CONTROL =>
-                                    {
-                                        crate::mix_control::adjust_digital_gain(
-                                            &mut synth,
-                                            value != 0,
-                                        );
-                                        notify_mix_settings(&mut synth, mix_pan);
-                                    }
-                                    midi_msg::ControlChange::CC { control, value }
-                                        if control == MIX_PAN_CONTROL =>
-                                    {
-                                        mix_pan = if value != 0 {
-                                            mix_pan.saturating_add(1).min(100)
-                                        } else {
-                                            mix_pan.saturating_sub(1).max(-100)
-                                        };
-                                        notify_mix_settings(&mut synth, mix_pan);
-                                    }
-                                    midi_msg::ControlChange::CC { control, .. }
-                                        if control == MIX_REFRESH_CONTROL =>
-                                    {
-                                        notify_mix_settings(&mut synth, mix_pan);
-                                    }
-                                    midi_msg::ControlChange::CC { control, .. }
-                                        if control == VOICE_STATUS_CONTROL =>
-                                    {
-                                        let patch = synth.control().get_current_patch();
-                                        notify_voice_parameters(
-                                            &mut synth,
-                                            selected_voice.group(&patch),
-                                            fm_waveform_selection,
-                                        );
-                                    }
-                                    midi_msg::ControlChange::CC { control, .. }
-                                        if event.local && control == VOICE_SELECT_CONTROL =>
-                                    {
-                                        let patch = synth.control().get_current_patch();
-                                        if patch.fm_config.enabled {
-                                            fm_waveform_selection.toggle();
-                                        } else {
-                                            selected_voice.toggle(&patch);
-                                        }
-                                        notify_voice_parameters(
-                                            &mut synth,
-                                            selected_voice.group(&patch),
-                                            fm_waveform_selection,
+                                            channel,
+                                            sound_bank.amount_of_waveforms,
                                         );
                                     }
                                     _ => {}
@@ -1347,7 +628,7 @@ pub fn synth_loop() {
             for i in 0..frames_to_push {
                 let base = i * 4;
                 let [s_l, s_r] = synth.clock_and_output();
-                let [s_l, s_r] = apply_mix_pan(s_l, s_r, mix_pan, lfo_balance_active);
+                let [s_l, s_r] = apply_mix_pan(s_l, s_r, state.mix_pan, state.lfo_balance_active);
 
                 let mut out_l = s_l;
                 let mut out_r = s_r;
@@ -1393,6 +674,525 @@ pub fn synth_loop() {
     }
 }
 
+struct ControlChangeState {
+    tilt_pitch_base_detune: [i8; 8],
+    filter_enabled: bool,
+    external_filter: bool,
+    tilt_pitch_offset: i8,
+    mix_pan: i8,
+    lfo_balance_active: bool,
+    patch_save_index_high: u8,
+    selected_voice: VoiceSelection,
+    fm_waveform_selection: FmWaveformSelection,
+    selected_envelope: VoiceSelection,
+}
+
+fn handle_control_change(
+    synth: &mut Synth,
+    state: &mut ControlChangeState,
+    control: u8,
+    value: u8,
+    local: bool,
+    channel: Channel,
+    waveform_count: u16,
+) {
+    match control {
+        ENVELOPE_CONTROL if local => {
+            let patch = synth.control().get_current_patch();
+            match EnvelopeCommand::from_value(value) {
+                Some(EnvelopeCommand::Adjust {
+                    parameter,
+                    clockwise,
+                }) => {
+                    let group = state.selected_envelope.group(&patch);
+                    let current =
+                        envelope_values(routed_envelope(&patch, group))[usize::from(parameter)];
+                    let next = step_envelope_value(current, parameter, clockwise);
+                    let time = envelope_time_ms(next);
+                    synth.control().change_group_envelopes(
+                        group,
+                        (parameter == 0).then_some(time),
+                        (parameter == 1).then_some(time),
+                        (parameter == 2).then_some(i16::from(next)),
+                        (parameter == 3).then_some(time),
+                    );
+                }
+                Some(EnvelopeCommand::Select) => state.selected_envelope.toggle(&patch),
+                Some(EnvelopeCommand::ToggleReverse) => {
+                    let group = state.selected_envelope.group(&patch);
+                    let reversed = crate::voice_selection::routed_envelope_reversed(&patch, group);
+                    synth
+                        .control()
+                        .set_group_envelopes_reversed(group, !reversed);
+                }
+                Some(EnvelopeCommand::Refresh) => {}
+                None => {
+                    println!("invalid envelope control value {}", value)
+                }
+            }
+            let patch = synth.control().get_current_patch();
+            notify_envelope_parameters(synth, state.selected_envelope.group(&patch));
+        }
+        MACHINE_MODE_CONTROL => {
+            let mode = synth.control().get_current_patch().synth_config.mode;
+            synth
+                .control()
+                .set_mode(step_machine_mode(mode, value != 0));
+            state.selected_voice = VoiceSelection::default();
+            state.fm_waveform_selection = FmWaveformSelection::default();
+            state.selected_envelope = VoiceSelection::default();
+            notify_machine_mode(synth);
+            let patch = synth.control().get_current_patch();
+            crate::GROUP_ENVELOPE_ENABLED.store(
+                state.selected_envelope.group(&patch)
+                    != little_weirdo::synth::control::VoiceGroup::All,
+                core::sync::atomic::Ordering::Release,
+            );
+            notify_voice_parameters(
+                synth,
+                state.selected_voice.group(&patch),
+                state.fm_waveform_selection,
+            );
+            notify_envelope_parameters(synth, state.selected_envelope.group(&patch));
+        }
+        MACHINE_MODE_STATUS_CONTROL => {
+            notify_machine_mode(synth);
+        }
+        MACHINE_FM_TOGGLE_CONTROL if local => {
+            if state.tilt_pitch_offset != 0 {
+                apply_tilt_pitch_offset(synth, &state.tilt_pitch_base_detune, 0);
+                state.tilt_pitch_offset = 0;
+            }
+            let enabled = synth.control().fm_settings().0;
+            synth.control().set_fm_enabled(!enabled);
+            state.selected_voice = VoiceSelection::default();
+            state.fm_waveform_selection = FmWaveformSelection::default();
+            state.selected_envelope = VoiceSelection::default();
+            let patch = synth.control().get_current_patch();
+            state.tilt_pitch_base_detune = core::array::from_fn(|index| patch.voices[index].detune);
+            crate::GROUP_ENVELOPE_ENABLED.store(
+                state.selected_envelope.group(&patch)
+                    != little_weirdo::synth::control::VoiceGroup::All,
+                core::sync::atomic::Ordering::Release,
+            );
+            notify_machine_mode(synth);
+            notify_fm_settings(synth);
+            notify_voice_parameters(
+                synth,
+                state.selected_voice.group(&patch),
+                state.fm_waveform_selection,
+            );
+            notify_envelope_parameters(synth, state.selected_envelope.group(&patch));
+        }
+        control @ (LFO1_WAVEFORM_CONTROL
+        | LFO1_TIME_CONTROL
+        | LFO2_WAVEFORM_CONTROL
+        | LFO2_TIME_CONTROL
+        | LFO3_WAVEFORM_CONTROL
+        | LFO3_TIME_CONTROL
+        | LFO4_WAVEFORM_CONTROL
+        | LFO4_TIME_CONTROL) => {
+            let Some(id) = lfo_control_index(control) else {
+                unreachable!("matched LFO control must have an index");
+            };
+            let lfo_index = id / 2;
+            let mut config = synth.control().get_current_patch().lfos[lfo_index as usize];
+            let previous = config;
+            if id % 2 == 0 {
+                if let Some(waveform) =
+                    step_lfo_waveform(config.soundbank_index, waveform_count as usize, value != 0)
+                {
+                    config.soundbank_index = waveform;
+                } else {
+                    println!("LFO waveform selection unavailable: no waveforms");
+                }
+            } else {
+                config.time = step_lfo_time(config.time, value != 0);
+            }
+            if config.soundbank_index != previous.soundbank_index || config.time != previous.time {
+                synth
+                    .control()
+                    .change_lfo(lfo_index, config.soundbank_index, config.time);
+            }
+            notify_lfo_setting(config, id);
+        }
+        LFO_STATUS_CONTROL => {
+            if value <= 1 {
+                notify_lfo_settings(synth, value);
+            } else {
+                println!("invalid LFO menu pair {}", value);
+            }
+        }
+        control @ (ROUTING_FILTER_CONTROL
+        | ROUTING_FREQ_CONTROL
+        | ROUTING_AMOUNT_CONTROL
+        | ROUTING_BALANCE_CONTROL) => {
+            let mut routing = synth.control().get_current_patch().routering_config;
+            let clockwise = value != 0;
+            let id = match control {
+                ROUTING_FILTER_CONTROL => {
+                    routing.lfo_to_filter = step_lfo_source(routing.lfo_to_filter, clockwise);
+                    0
+                }
+                ROUTING_FREQ_CONTROL => {
+                    routing.lfo_to_freq = step_lfo_source(routing.lfo_to_freq, clockwise);
+                    1
+                }
+                ROUTING_AMOUNT_CONTROL => {
+                    routing.lfo_to_freq_amount =
+                        step_lfo_amount(routing.lfo_to_freq_amount, clockwise);
+                    2
+                }
+                ROUTING_BALANCE_CONTROL => {
+                    routing.lfo_to_balance = step_lfo_source(routing.lfo_to_balance, clockwise);
+                    3
+                }
+                _ => unreachable!(),
+            };
+            synth.control().set_lfo_routing(
+                routing.lfo_to_filter,
+                routing.lfo_to_freq,
+                routing.lfo_to_freq_amount,
+                routing.lfo_to_balance,
+            );
+            state.lfo_balance_active = balance_lfo_active(routing.lfo_to_balance);
+            notify_routing_setting(synth, id);
+        }
+        ROUTING_STATUS_CONTROL => {
+            notify_routing_settings(synth);
+        }
+        FILTER_ENABLE_CONTROL => {
+            synth.control().toggle_filter();
+            state.filter_enabled = synth.control().filter_settings().0;
+            notify_filter_setting(synth, 0, state.filter_enabled, state.external_filter);
+            if state.external_filter {
+                notify_codec_filter_state(synth);
+            }
+        }
+        FILTER_CUTOFF_CONTROL => {
+            let previous = synth.control().filter_settings().1;
+            crate::filter_control::adjust_cutoff(synth, value != 0, local);
+            notify_filter_setting(synth, 1, state.filter_enabled, state.external_filter);
+            if state.external_filter {
+                notify_codec_filter_state(synth);
+            }
+            let cutoff = synth.control().filter_settings().1;
+            if let Some(value) =
+                crate::midi_output::PatchValue::changed_filter_cutoff(local, previous, cutoff)
+            {
+                crate::midi_output::send_patch_value(channel, value);
+            }
+        }
+        crate::mapping::TILT_FILTER_CONTROL => {
+            crate::filter_control::set_tilt_cutoff(synth, value);
+            notify_filter_setting(synth, 1, state.filter_enabled, state.external_filter);
+            if state.external_filter {
+                notify_codec_filter_state(synth);
+            }
+        }
+        crate::mapping::TILT_PITCH_CONTROL => {
+            let next_offset = pitch_offset(value);
+            if next_offset != state.tilt_pitch_offset {
+                apply_tilt_pitch_offset(synth, &state.tilt_pitch_base_detune, next_offset);
+                state.tilt_pitch_offset = next_offset;
+            }
+        }
+        FILTER_RESONANCE_CONTROL => {
+            synth.control().adjust_filter_resonance(value != 0);
+            notify_filter_setting(synth, 2, state.filter_enabled, state.external_filter);
+            if state.external_filter {
+                notify_codec_filter_state(synth);
+            }
+        }
+        FILTER_KIND_CONTROL => {
+            synth.control().cycle_filter_kind(value != 0);
+            notify_filter_setting(synth, 3, state.filter_enabled, state.external_filter);
+            if state.external_filter {
+                notify_codec_filter_state(synth);
+            }
+        }
+        FILTER_SLOPE_CONTROL => {
+            crate::filter_control::cycle_slope(synth);
+            notify_filter_setting(synth, 4, state.filter_enabled, state.external_filter);
+            if state.external_filter {
+                notify_codec_filter_state(synth);
+            }
+        }
+        FILTER_SOURCE_CONTROL => {
+            state.external_filter = value != 0;
+            synth.control().set_external_filter(state.external_filter);
+            state.filter_enabled = synth.control().filter_settings().0;
+            notify_filter_settings(synth, state.filter_enabled, state.external_filter);
+        }
+        FILTER_STATUS_CONTROL => {
+            notify_filter_settings(synth, state.filter_enabled, state.external_filter);
+        }
+        OVERDRIVE_ENABLE_CONTROL => {
+            synth.control().toggle_overdrive();
+            notify_overdrive_setting(synth, 0);
+        }
+        // Tilt controls share these numbers and already take precedence.
+        #[allow(unreachable_patterns)]
+        OVERDRIVE_KIND_CONTROL => {
+            synth.control().cycle_overdrive_kind(value != 0);
+            notify_overdrive_setting(synth, 1);
+        }
+        #[allow(unreachable_patterns)]
+        OVERDRIVE_THRESHOLD_CONTROL => {
+            synth.control().adjust_overdrive_threshold(value != 0);
+            notify_overdrive_setting(synth, 2);
+        }
+        OVERDRIVE_STATUS_CONTROL => {
+            notify_overdrive_settings(synth);
+        }
+        DELAY_ENABLE_CONTROL => {
+            synth.control().toggle_delay();
+            notify_delay_setting(synth, 0);
+        }
+        DELAY_TIME_CONTROL => {
+            synth.control().adjust_delay_time(value != 0);
+            notify_delay_setting(synth, 1);
+        }
+        DELAY_MIX_CONTROL => {
+            synth.control().adjust_delay_mix(value != 0);
+            notify_delay_setting(synth, 2);
+        }
+        DELAY_FEEDBACK_CONTROL => {
+            synth.control().adjust_delay_feedback(value != 0);
+            notify_delay_setting(synth, 3);
+        }
+        DELAY_STATUS_CONTROL => {
+            notify_delay_settings(synth);
+        }
+        FLANGER_ENABLE_CONTROL => {
+            synth.control().toggle_flanger();
+            notify_flanger_setting(synth, 0);
+        }
+        FLANGER_BASE_DELAY_CONTROL => {
+            synth.control().adjust_flanger_base_delay(value != 0);
+            notify_flanger_setting(synth, 1);
+        }
+        FLANGER_DEPTH_CONTROL => {
+            synth.control().adjust_flanger_depth(value != 0);
+            notify_flanger_setting(synth, 2);
+        }
+        FLANGER_RATE_CONTROL => {
+            synth.control().adjust_flanger_rate(value != 0);
+            notify_flanger_setting(synth, 3);
+        }
+        FLANGER_MIX_CONTROL => {
+            synth.control().adjust_flanger_mix(value != 0);
+            notify_flanger_setting(synth, 4);
+        }
+        FLANGER_STATUS_CONTROL => {
+            notify_flanger_settings(synth);
+        }
+        PATCH_SAVE_INDEX_HIGH_CONTROL => {
+            state.patch_save_index_high = value & 1;
+        }
+        PATCH_SAVE_CONTROL => {
+            let patch_index = ((state.patch_save_index_high as u16) << 7) | (value & 0x7F) as u16;
+            let mut patch = synth.control().get_current_patch();
+            if state.tilt_pitch_offset != 0 {
+                for (index, voice) in patch.voices.iter_mut().enumerate() {
+                    voice.detune = state.tilt_pitch_base_detune[index];
+                }
+            }
+            let request = PatchSaveRequest { patch_index, patch };
+            if PATCH_SAVE_REQUEST_CHANNEL.try_send(request).is_err() {
+                println!("patch save request dropped: mapping queue full");
+                notify_patch_save_result(patch_index, false);
+            }
+        }
+        BITCRUNCH_ENABLE_CONTROL => {
+            synth.control().toggle_bitcrunch();
+            notify_bitcrunch_settings(synth);
+        }
+        BITCRUNCH_STATUS_CONTROL => {
+            notify_bitcrunch_settings(synth);
+        }
+        BITCRUNCH_QUANTIZE_STEP_CONTROL => {
+            let (_, current, _) = synth.control().bitcrunch_settings();
+            synth
+                .control()
+                .set_bitcrunch_quantize_step(step_bitcrunch_quantize_step(current, value != 0));
+            notify_bitcrunch_settings(synth);
+        }
+        BITCRUNCH_SAMPLE_HOLD_INTERVAL_CONTROL => {
+            let (_, _, current) = synth.control().bitcrunch_settings();
+            synth.control().set_bitcrunch_sample_hold_interval(
+                step_bitcrunch_sample_hold_interval(current, value != 0),
+            );
+            notify_bitcrunch_settings(synth);
+        }
+        FM_CARRIER_WAVEFORM_CONTROL => {
+            synth.control().adjust_fm_carrier_waveform(value != 0);
+            notify_fm_setting(synth, 0);
+            let patch = synth.control().get_current_patch();
+            notify_voice_parameters(
+                synth,
+                state.selected_voice.group(&patch),
+                state.fm_waveform_selection,
+            );
+        }
+        FM_WAVEFORM_CONTROL => {
+            synth.control().adjust_fm_modulator_waveform(value != 0);
+            notify_fm_setting(synth, 1);
+            let patch = synth.control().get_current_patch();
+            notify_voice_parameters(
+                synth,
+                state.selected_voice.group(&patch),
+                state.fm_waveform_selection,
+            );
+        }
+        FM_RATIO_CONTROL => {
+            synth.control().adjust_fm_modulator_ratio(value != 0);
+            notify_fm_setting(synth, 2);
+        }
+        FM_DEPTH_CONTROL => {
+            synth.control().adjust_fm_modulation_depth(value != 0);
+            notify_fm_setting(synth, 3);
+        }
+        FM_STATUS_CONTROL => {
+            notify_fm_settings(synth);
+        }
+        VOICE_WAVEFORM_CONTROL => {
+            let patch = synth.control().get_current_patch();
+            let group = state.selected_voice.group(&patch);
+            if patch.fm_config.enabled {
+                state.fm_waveform_selection.adjust(synth, value != 0);
+                notify_fm_setting(synth, state.fm_waveform_selection as u8);
+            } else {
+                let waveform_count = (waveform_count as usize).min(u8::MAX as usize + 1);
+                if waveform_count > 0 {
+                    let current = patch.voices[group.representative_index()].soundbank_index
+                        as usize
+                        % waveform_count;
+                    let next = if value != 0 {
+                        (current + 1) % waveform_count
+                    } else {
+                        (current + waveform_count - 1) % waveform_count
+                    };
+                    synth.control().change_voices(group, next as u8);
+                }
+            }
+            notify_voice_parameters(synth, group, state.fm_waveform_selection);
+        }
+        VOICE_GLIDE_CONTROL => {
+            let patch = synth.control().get_current_patch();
+            let group = state.selected_voice.group(&patch);
+            let voice = patch.voices[group.representative_index()];
+            let current = if voice.glide { voice.glide_rate } else { 0 };
+            let next = if value != 0 {
+                current.saturating_add(1).min(127)
+            } else {
+                current.saturating_sub(1)
+            };
+            synth.control().set_voices_glide_enabled(group, next != 0);
+            if next != 0 {
+                synth.control().set_voices_glide_time(group, next);
+            }
+            notify_voice_parameters(synth, group, state.fm_waveform_selection);
+        }
+        VOICE_NOISE_CONTROL => {
+            let patch = synth.control().get_current_patch();
+            let group = state.selected_voice.group(&patch);
+            let current = patch.voices[group.representative_index()].noise;
+            let current = match current {
+                NoiseKind::None => 0,
+                NoiseKind::White => 1,
+                NoiseKind::Pink => 2,
+                NoiseKind::Brown => 3,
+            };
+            let next = match if value != 0 {
+                (current + 1) % 4
+            } else {
+                (current + 3) % 4
+            } {
+                0 => NoiseKind::None,
+                1 => NoiseKind::White,
+                2 => NoiseKind::Pink,
+                _ => NoiseKind::Brown,
+            };
+            synth.control().change_voices_noise(group, next);
+            notify_voice_parameters(synth, group, state.fm_waveform_selection);
+        }
+        VOICE_GAIN_CONTROL => {
+            let patch = synth.control().get_current_patch();
+            let group = state.selected_voice.group(&patch);
+            let current = patch.mixer_config.gain_voices[group.representative_index()];
+            let next = if value != 0 {
+                current.saturating_add(1).min(100)
+            } else {
+                current.saturating_sub(1)
+            };
+            synth.control().change_voices_volume(group, next);
+            notify_voice_parameters(synth, group, state.fm_waveform_selection);
+        }
+        VOICE_TUNING_CONTROL if local => {
+            if value > 3 {
+                println!("invalid voice tuning command {}", value);
+                return;
+            }
+            if state.tilt_pitch_offset != 0 {
+                apply_tilt_pitch_offset(synth, &state.tilt_pitch_base_detune, 0);
+                state.tilt_pitch_offset = 0;
+            }
+            let patch = synth.control().get_current_patch();
+            let group = state.selected_voice.group(&patch);
+            let voice = patch.voices[group.representative_index()];
+            if value < 2 {
+                synth
+                    .control()
+                    .set_voices_detune(group, step_tuning(voice.detune, value % 2 != 0));
+            } else {
+                synth
+                    .control()
+                    .set_voices_freq_detune(group, step_tuning(voice.freq_detune, value % 2 != 0));
+            }
+            let patch = synth.control().get_current_patch();
+            state.tilt_pitch_base_detune = core::array::from_fn(|index| patch.voices[index].detune);
+            notify_voice_tuning(patch.voices[group.representative_index()], group);
+        }
+        MIX_GAIN_CONTROL => {
+            crate::mix_control::adjust_digital_gain(synth, value != 0);
+            notify_mix_settings(synth, state.mix_pan);
+        }
+        MIX_PAN_CONTROL => {
+            state.mix_pan = if value != 0 {
+                state.mix_pan.saturating_add(1).min(100)
+            } else {
+                state.mix_pan.saturating_sub(1).max(-100)
+            };
+            notify_mix_settings(synth, state.mix_pan);
+        }
+        MIX_REFRESH_CONTROL => {
+            notify_mix_settings(synth, state.mix_pan);
+        }
+        VOICE_STATUS_CONTROL => {
+            let patch = synth.control().get_current_patch();
+            notify_voice_parameters(
+                synth,
+                state.selected_voice.group(&patch),
+                state.fm_waveform_selection,
+            );
+        }
+        VOICE_SELECT_CONTROL if local => {
+            let patch = synth.control().get_current_patch();
+            if patch.fm_config.enabled {
+                state.fm_waveform_selection.toggle();
+            } else {
+                state.selected_voice.toggle(&patch);
+            }
+            notify_voice_parameters(
+                synth,
+                state.selected_voice.group(&patch),
+                state.fm_waveform_selection,
+            );
+        }
+        _ => {}
+    }
+}
 
 fn step_bitcrunch_quantize_step(current: u16, increase: bool) -> u16 {
     let mut index = 0;
@@ -1486,5 +1286,3 @@ fn apply_mix_pan(left: i16, right: i16, pan: i8, lfo_active: bool) -> [i16; 2] {
         math::percentage(mono, right_percentage),
     ]
 }
-
-
