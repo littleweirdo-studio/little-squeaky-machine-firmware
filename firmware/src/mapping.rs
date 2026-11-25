@@ -704,6 +704,87 @@ async fn handle_mix_rotation(
     }
 }
 
+async fn handle_sensor_rotation(
+    event: &Event,
+    selected_chord_mode: &mut touch_matrix::ChordMode,
+    tilt_route: &mut TiltRoute,
+    sender: &crate::LocalMidiPublisher,
+) {
+    match event.id {
+        0 => {
+            *selected_chord_mode = step_chord_mode(
+                *selected_chord_mode,
+                event.value == encoder::ENCODER_CLOCKWISE,
+            );
+            notify_sensor_setting(SENSOR_CHORD_MODE_EVENT, *selected_chord_mode as u8 as u16).await;
+            NAVIGATION_SIGNAL
+                .send(Event {
+                    event_identifier: CHORD_CHANGED_EVENT_IDENTIFIER,
+                    id: *selected_chord_mode as u8,
+                    value: 0,
+                })
+                .await;
+        }
+        1 => {
+            let next_route = tilt_route.step(event.value == encoder::ENCODER_CLOCKWISE);
+            if tilt_route.controls_pitch() && !next_route.controls_pitch() {
+                sender
+                    .publish(midi_msg::MidiMsg::ChannelVoice {
+                        channel: Channel::Ch1,
+                        msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                            control: midi_msg::ControlChange::CC {
+                                control: TILT_PITCH_CONTROL,
+                                value: 64,
+                            },
+                        },
+                    })
+                    .await;
+            }
+            *tilt_route = next_route;
+            notify_sensor_setting(SENSOR_ROUTE_EVENT, *tilt_route as u16).await;
+        }
+        _ => {}
+    }
+}
+
+async fn handle_routing_rotation(event: &Event, sender: &crate::LocalMidiPublisher) {
+    let control = match event.id {
+        0 => ROUTING_FILTER_CONTROL,
+        1 => ROUTING_FREQ_CONTROL,
+        2 => ROUTING_AMOUNT_CONTROL,
+        3 => ROUTING_BALANCE_CONTROL,
+        _ => return,
+    };
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control,
+                    value: u8::from(event.value == encoder::ENCODER_CLOCKWISE),
+                },
+            },
+        })
+        .await;
+}
+
+async fn handle_lfo_rotation(event: &Event, pair: u8, sender: &crate::LocalMidiPublisher) {
+    let Some(control) = lfo_menu_control(pair, event.id) else {
+        return;
+    };
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control,
+                    value: u8::from(event.value == encoder::ENCODER_CLOCKWISE),
+                },
+            },
+        })
+        .await;
+}
+
 fn handle_delay_menu_submenu(event: &Event) -> Option<(u8, u8)> {
     let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
     match event.id {
@@ -1508,46 +1589,13 @@ pub async fn mapping_task() {
                     }
                     continue;
                 } else if sensor_menu_active {
-                    match event.id {
-                        0 => {
-                            selected_chord_mode = step_chord_mode(
-                                selected_chord_mode,
-                                event.value == encoder::ENCODER_CLOCKWISE,
-                            );
-                            notify_sensor_setting(
-                                SENSOR_CHORD_MODE_EVENT,
-                                selected_chord_mode as u8 as u16,
-                            )
-                            .await;
-                            NAVIGATION_SIGNAL
-                                .send(Event {
-                                    event_identifier: CHORD_CHANGED_EVENT_IDENTIFIER,
-                                    id: selected_chord_mode as u8,
-                                    value: 0,
-                                })
-                                .await;
-                        }
-                        1 => {
-                            let next_route =
-                                tilt_route.step(event.value == encoder::ENCODER_CLOCKWISE);
-                            if tilt_route.controls_pitch() && !next_route.controls_pitch() {
-                                sender
-                                    .publish(midi_msg::MidiMsg::ChannelVoice {
-                                        channel: Channel::Ch1,
-                                        msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                                            control: midi_msg::ControlChange::CC {
-                                                control: TILT_PITCH_CONTROL,
-                                                value: 64,
-                                            },
-                                        },
-                                    })
-                                    .await;
-                            }
-                            tilt_route = next_route;
-                            notify_sensor_setting(SENSOR_ROUTE_EVENT, tilt_route as u16).await;
-                        }
-                        _ => {}
-                    }
+                    handle_sensor_rotation(
+                        &event,
+                        &mut selected_chord_mode,
+                        &mut tilt_route,
+                        &sender,
+                    )
+                    .await;
                     continue;
                 } else if led_show_menu_active {
                     match event.id {
@@ -1598,39 +1646,9 @@ pub async fn mapping_task() {
                 } else if machine_mode_menu_active {
                     handle_machine_mode_rotation(&event, &mut surround_depth, &sender).await;
                 } else if let Some(pair) = lfo_menu_pair {
-                    let Some(control) = lfo_menu_control(pair, event.id) else {
-                        continue;
-                    };
-                    sender
-                        .publish(midi_msg::MidiMsg::ChannelVoice {
-                            channel: Channel::Ch1,
-                            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                                control: midi_msg::ControlChange::CC {
-                                    control,
-                                    value: u8::from(event.value == encoder::ENCODER_CLOCKWISE),
-                                },
-                            },
-                        })
-                        .await;
+                    handle_lfo_rotation(&event, pair, &sender).await;
                 } else if routing_menu_active {
-                    let control = match event.id {
-                        0 => ROUTING_FILTER_CONTROL,
-                        1 => ROUTING_FREQ_CONTROL,
-                        2 => ROUTING_AMOUNT_CONTROL,
-                        3 => ROUTING_BALANCE_CONTROL,
-                        _ => continue,
-                    };
-                    sender
-                        .publish(midi_msg::MidiMsg::ChannelVoice {
-                            channel: Channel::Ch1,
-                            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                                control: midi_msg::ControlChange::CC {
-                                    control,
-                                    value: u8::from(event.value == encoder::ENCODER_CLOCKWISE),
-                                },
-                            },
-                        })
-                        .await;
+                    handle_routing_rotation(&event, &sender).await;
                 } else if voice_parameters_active {
                     let (control, value) = match voice_page {
                         VoicePage::Main => {
