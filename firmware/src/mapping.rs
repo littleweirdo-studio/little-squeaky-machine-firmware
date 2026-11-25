@@ -165,19 +165,8 @@ pub const ROUTING_FREQ_CONTROL: u8 = 81;
 pub const ROUTING_AMOUNT_CONTROL: u8 = 82;
 pub const ROUTING_BALANCE_CONTROL: u8 = 83;
 pub const ROUTING_STATUS_CONTROL: u8 = 84;
-pub const CHORD_NAMES: [&str; 8] = [
-    "Major",
-    "Minor",
-    "Diminished",
-    "Augmented",
-    "Suspended 2",
-    "Suspended 4",
-    "Major 7",
-    "Minor 7",
-];
-
 fn handle_flanger_submenu(event: &Event) -> Option<(u8, u8)> {
-    let value = (event.value == encoder::ENCODER_CLOCKWISE) as u8;
+    let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
     match event.id {
         0 => Some((FLANGER_BASE_DELAY_CONTROL, value)),
         1 => Some((FLANGER_DEPTH_CONTROL, value)),
@@ -188,7 +177,7 @@ fn handle_flanger_submenu(event: &Event) -> Option<(u8, u8)> {
 }
 
 fn handle_bitcrunch_submenu(event: &Event) -> Option<(u8, u8)> {
-    let value = (event.value == encoder::ENCODER_CLOCKWISE) as u8;
+    let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
     match event.id {
         0 => Some((BITCRUNCH_QUANTIZE_STEP_CONTROL, value)),
         1 => Some((BITCRUNCH_SAMPLE_HOLD_INTERVAL_CONTROL, value)),
@@ -267,7 +256,7 @@ async fn set_encoder_led_colors(color_index: u8, mode: EncoderMode) {
 
 static EFFECT_SWITCH_STATES: EffectSwitchStates = EffectSwitchStates::new();
 static EFFECT_SWITCH_CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
-static FM_ENABLED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static FM_ENABLED: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn update_fm_enabled(enabled: bool) {
     FM_ENABLED.store(enabled, Ordering::Release);
@@ -295,10 +284,7 @@ fn action_key_highlighted(key_id: u8, mode: EncoderMode) -> bool {
         OVERDRIVE_KEY_ID => 1,
         _ => return false,
     };
-    action_keys_active(
-        mode,
-        crate::GROUP_ENVELOPE_ENABLED.load(core::sync::atomic::Ordering::Acquire),
-    )[index]
+    action_keys_active(mode, crate::GROUP_ENVELOPE_ENABLED.load(Ordering::Acquire))[index]
 }
 
 async fn set_action_key_led_colors(
@@ -309,8 +295,8 @@ async fn set_action_key_led_colors(
 ) {
     let switches = ActionSwitchStates {
         effect: effect_for_mode(mode).and_then(|effect| EFFECT_SWITCH_STATES.get(effect)),
-        usb: crate::USB_MIDI_ENABLED.load(core::sync::atomic::Ordering::Acquire),
-        uart: crate::UART_MIDI_ENABLED.load(core::sync::atomic::Ordering::Acquire),
+        usb: crate::USB_MIDI_ENABLED.load(Ordering::Acquire),
+        uart: crate::UART_MIDI_ENABLED.load(Ordering::Acquire),
         leds: leds_enabled,
         surround: surround_enabled,
         fm: FM_ENABLED.load(Ordering::Acquire),
@@ -320,7 +306,7 @@ async fn set_action_key_led_colors(
     let key_colors = action_key_colors(
         color_index,
         mode,
-        crate::GROUP_ENVELOPE_ENABLED.load(core::sync::atomic::Ordering::Acquire),
+        crate::GROUP_ENVELOPE_ENABLED.load(Ordering::Acquire),
         &switches,
     );
     for (id, color) in [FM_KEY_LED_ID, OVERDRIVE_KEY_LED_ID]
@@ -337,18 +323,6 @@ async fn set_octave_led_colors(color_index: u8, octave: i8) {
         LED_MESSAGE_CHANNEL.send(LedMessage { color, id }).await;
     }
 }
-
-// Touch pads 0..7 select major, minor, diminished, augmented, sus2, sus4, maj7, and min7.
-const CHORD_INTERVALS: [&[u8]; 8] = [
-    &[0, 4, 7],
-    &[0, 3, 7],
-    &[0, 3, 6],
-    &[0, 4, 8],
-    &[0, 2, 7],
-    &[0, 5, 7],
-    &[0, 4, 7, 11],
-    &[0, 3, 7, 10],
-];
 
 #[derive(Clone, Copy, Default)]
 struct ActiveNotes {
@@ -589,7 +563,7 @@ pub const ENVELOPE_KEY_LED_ID: u8 = 24;
 pub const GPIO0_MENU_LED_ID: u8 = 26;
 
 fn handle_overdrive_submenu(event: &Event) -> Option<(u8, u8)> {
-    let value = (event.value == encoder::ENCODER_CLOCKWISE) as u8;
+    let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
     match event.id {
         0 => Some((OVERDRIVE_KIND_CONTROL, value)),
         1 => Some((OVERDRIVE_THRESHOLD_CONTROL, value)),
@@ -598,7 +572,7 @@ fn handle_overdrive_submenu(event: &Event) -> Option<(u8, u8)> {
 }
 
 fn handle_delay_submenu(event: &Event) -> Option<(u8, u8)> {
-    let value = (event.value == encoder::ENCODER_CLOCKWISE) as u8;
+    let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
     match event.id {
         0 => Some((DELAY_ENABLE_CONTROL, 0)),
         1 => Some((DELAY_TIME_CONTROL, value)),
@@ -609,7 +583,7 @@ fn handle_delay_submenu(event: &Event) -> Option<(u8, u8)> {
 }
 
 fn handle_filter_submenu(event: &Event) -> Option<(u8, u8)> {
-    let value = (event.value == encoder::ENCODER_CLOCKWISE) as u8;
+    let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
     match event.id {
         0 => Some((FILTER_CUTOFF_CONTROL, value)),
         1 => Some((FILTER_RESONANCE_CONTROL, value)),
@@ -625,7 +599,7 @@ fn handle_main_menu_filter(event: &Event) -> Option<(u8, u8)> {
         2 => FILTER_RESONANCE_CONTROL,
         _ => return None,
     };
-    Some((control, (event.value == encoder::ENCODER_CLOCKWISE) as u8))
+    Some((control, u8::from(event.value == encoder::ENCODER_CLOCKWISE)))
 }
 
 #[cfg(test)]
@@ -649,7 +623,7 @@ async fn change_headphone_volume(volume: &mut u8, clockwise: bool) {
 }
 
 fn handle_delay_menu_submenu(event: &Event) -> Option<(u8, u8)> {
-    let value = (event.value == encoder::ENCODER_CLOCKWISE) as u8;
+    let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
     match event.id {
         0 => Some((DELAY_TIME_CONTROL, value)),
         1 => Some((DELAY_MIX_CONTROL, value)),
@@ -659,7 +633,7 @@ fn handle_delay_menu_submenu(event: &Event) -> Option<(u8, u8)> {
 }
 
 fn handle_fm_submenu(event: &Event) -> Option<(u8, u8)> {
-    let value = (event.value == encoder::ENCODER_CLOCKWISE) as u8;
+    let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
     match event.id {
         0 => Some((FM_CARRIER_WAVEFORM_CONTROL, value)),
         1 => Some((FM_WAVEFORM_CONTROL, value)),
@@ -743,7 +717,6 @@ pub async fn mapping_task() {
 
     let mut lane = 0;
     let mut pattern = 0;
-    let mut selected_chord: Option<usize> = None;
     let mut active_notes: [Option<ActiveNotes>; 25] = [None; 25];
     let mut selected_chord_mode = touch_matrix::ChordMode::None;
     TOUCH_SENSOR_ENABLED.store(touch_enabled, Ordering::Release);
@@ -2024,7 +1997,7 @@ pub async fn mapping_task() {
                 if envelope_edit_mode
                     && event.id == FM_KEY_ID
                     && !gui_menu_open
-                    && crate::GROUP_ENVELOPE_ENABLED.load(core::sync::atomic::Ordering::Acquire)
+                    && crate::GROUP_ENVELOPE_ENABLED.load(Ordering::Acquire)
                 {
                     sender
                         .publish(midi_msg::MidiMsg::ChannelVoice {
@@ -2194,19 +2167,15 @@ pub async fn mapping_task() {
                     && matches!(event.id, MIDI_USB_KEY_ID | MIDI_UART_KEY_ID)
                 {
                     let (enabled, option_id) = if event.id == MIDI_USB_KEY_ID {
-                        let enabled =
-                            !crate::USB_MIDI_ENABLED.load(core::sync::atomic::Ordering::Acquire);
-                        crate::USB_MIDI_ENABLED
-                            .store(enabled, core::sync::atomic::Ordering::Release);
+                        let enabled = !crate::USB_MIDI_ENABLED.load(Ordering::Acquire);
+                        crate::USB_MIDI_ENABLED.store(enabled, Ordering::Release);
                         if !enabled {
                             crate::midi_output::USB_OUT.clear();
                         }
                         (enabled, 0)
                     } else {
-                        let enabled =
-                            !crate::UART_MIDI_ENABLED.load(core::sync::atomic::Ordering::Acquire);
-                        crate::UART_MIDI_ENABLED
-                            .store(enabled, core::sync::atomic::Ordering::Release);
+                        let enabled = !crate::UART_MIDI_ENABLED.load(Ordering::Acquire);
+                        crate::UART_MIDI_ENABLED.store(enabled, Ordering::Release);
                         if !enabled {
                             crate::midi_output::UART_OUT.clear();
                         }
