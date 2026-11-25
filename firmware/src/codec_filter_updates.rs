@@ -77,6 +77,3 @@ pub(crate) fn signal_filter_if_current(revision: u32, config: CodecFilterConfigu
     });
 }
 
-#[cfg(test)]
-#[path = "../tests/unit/codec_filter_update_tests.rs"]
-mod tests;

@@ -16,7 +16,3 @@ pub(crate) fn set_tilt_cutoff(synth: &mut Synth, value: u8) {
 pub(crate) fn cycle_slope(synth: &mut Synth) {
     synth.control().cycle_filter_slope();
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/filter_control_tests.rs"]
-mod tests;

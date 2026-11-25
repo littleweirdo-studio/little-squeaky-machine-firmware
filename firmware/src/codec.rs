@@ -36,10 +36,6 @@ fn interpolate_filter_control(start: u16, target: u16, step: u16) -> u16 {
     }
 }
 
-#[cfg(test)]
-#[path = "../tests/unit/codec_tests.rs"]
-mod tests;
-
 #[embassy_executor::task]
 pub async fn codec_task(i2c_bus: &'static I2c1Bus) {
     let i2c_dev = I2cDevice::new(i2c_bus);

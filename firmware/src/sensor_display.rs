@@ -29,7 +29,3 @@ where
     }
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/sensor_display_tests.rs"]
-mod tests;

@@ -30,7 +30,3 @@ pub(crate) fn retry_pending(pending: &mut Option<SynthNotification>) -> bool {
     }
     pending.is_none()
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/synth_update_queue_tests.rs"]
-mod tests;

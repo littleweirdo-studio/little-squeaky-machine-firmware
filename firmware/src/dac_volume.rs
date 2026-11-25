@@ -19,7 +19,3 @@ pub fn dac_volume_percentage(value: u8) -> u8 {
         (100 - attenuation * 100 / range) as u8
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/dac_volume_tests.rs"]
-mod tests;

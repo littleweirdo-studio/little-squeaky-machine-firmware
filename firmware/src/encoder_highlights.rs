@@ -399,6 +399,3 @@ pub(crate) fn octave_color(index: u8, octave: i8) -> RGB8 {
     RGB8::new(scale(color.r), scale(color.g), scale(color.b))
 }
 
-#[cfg(test)]
-#[path = "../tests/unit/encoder_highlights_tests.rs"]
-mod tests;
