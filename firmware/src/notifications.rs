@@ -133,7 +133,7 @@ pub(super) fn notify_routing_settings(synth: &mut Synth) {
     }
 }
 
-pub(super) fn sync_effect_switches(synth: &mut Synth, filter_enabled: bool) {
+pub(super) fn notify_sync_effect_switches(synth: &mut Synth, filter_enabled: bool) {
     update_effect_switch(EffectSwitch::Filter, filter_enabled);
     update_effect_switch(
         EffectSwitch::Distortion,

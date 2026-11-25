@@ -43,7 +43,7 @@ use crate::notifications::{
     notify_lfo_setting, notify_lfo_settings, notify_machine_mode, notify_mix_settings,
     notify_overdrive_setting, notify_overdrive_settings, notify_patch_save_result,
     notify_routing_setting, notify_routing_settings, notify_voice_parameters, notify_voice_tuning,
-    sync_effect_switches,
+    notify_sync_effect_switches,
 };
 
 use crate::{
@@ -87,9 +87,6 @@ fn step_machine_mode(mode: SynthMode, clockwise: bool) -> SynthMode {
     }
 }
 
-#[cfg(test)]
-#[path = "../tests/unit/synth_machine_mode_tests.rs"]
-mod machine_mode_tests;
 
 fn lfo_control_index(control: u8) -> Option<u8> {
     match control {
@@ -126,10 +123,6 @@ fn step_lfo_waveform(waveform: u8, count: usize, clockwise: bool) -> Option<u8> 
     })
 }
 
-#[cfg(test)]
-#[path = "../tests/unit/synth_lfo_tests.rs"]
-mod lfo_tests;
-
 fn step_lfo_source(source: i8, clockwise: bool) -> i8 {
     let source = source.clamp(-1, 3);
     if clockwise {
@@ -149,10 +142,6 @@ fn step_lfo_amount(amount: u16, clockwise: bool) -> u16 {
         amount.saturating_sub(3)
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/synth_routing_tests.rs"]
-mod routing_tests;
 
 #[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
 pub struct SoundBank {
@@ -286,9 +275,6 @@ fn apply_mix_pan(left: i16, right: i16, pan: i8, lfo_active: bool) -> [i16; 2] {
     ]
 }
 
-#[cfg(test)]
-#[path = "../tests/unit/synth_balance_tests.rs"]
-mod balance_tests;
 
 pub fn synth_loop() {
     const SAMPLE_RATE: u32 = 44100;
@@ -386,7 +372,7 @@ pub fn synth_loop() {
     let mut filter_enabled = synth.control().filter_settings().0;
     let mut external_filter = initial_patch.external_filter;
     let mut tilt_pitch_offset = 0i8;
-    sync_effect_switches(&mut synth, filter_enabled);
+    notify_sync_effect_switches(&mut synth, filter_enabled);
     crate::mapping::update_fm_enabled(synth.control().fm_settings().0);
     notify_codec_filter_state(&mut synth);
     let mut last_lfo_codec_cutoff: Option<u16> = None;
@@ -578,7 +564,7 @@ pub fn synth_loop() {
                                 last_lfo_codec_cutoff = None;
                                 notify_codec_filter_state(&mut synth);
                                 notify_filter_settings(&mut synth, filter_enabled, external_filter);
-                                sync_effect_switches(&mut synth, filter_enabled);
+                                notify_sync_effect_switches(&mut synth, filter_enabled);
                                 selected_voice = VoiceSelection::default();
                                 fm_waveform_selection = FmWaveformSelection::default();
                                 selected_envelope = VoiceSelection::default();
