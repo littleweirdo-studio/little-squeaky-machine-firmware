@@ -378,12 +378,12 @@ where
     .draw(display)?;
     EncoderDisplay::new(
         2,
-        "",
+        None,
         Some(&format!("Hold Int {}", sample_hold_interval)),
         Point::new(7, 37),
     )
     .draw(display)?;
-    EncoderDisplay::new(3, "■x■", None, Point::new(7, 47)).draw(display)?;
+    EncoderDisplay::new(3, Some("■x■"), None, Point::new(7, 47)).draw(display)?;
     EncoderDisplay::new(4, "■x■", None, Point::new(7, 57)).draw(display)?;
     draw_screen_border(display)
 }
@@ -543,24 +543,24 @@ where
     .draw_styled(&line_style, display)?;
 
     let title = match selected {
-        Some(VoiceGroup::First) => "ENV 1 FM:2",
-        Some(VoiceGroup::Second) => "ENV 2 FM:1",
-        Some(VoiceGroup::BiFirst) => "ENV 1 FM:2",
-        Some(VoiceGroup::BiSecond) => "ENV 2 FM:3",
-        Some(VoiceGroup::BiThird) => "ENV 3 FM:4",
-        Some(VoiceGroup::BiFourth) => "ENV 4 FM:1",
-        Some(VoiceGroup::MonoFirst) => "ENV 1 FM:2",
-        Some(VoiceGroup::MonoSecond) => "ENV 2 FM:3",
-        Some(VoiceGroup::MonoThird) => "ENV 3 FM:4",
-        Some(VoiceGroup::MonoFourth) => "ENV 4 FM:5",
-        Some(VoiceGroup::MonoFifth) => "ENV 5 FM:6",
-        Some(VoiceGroup::MonoSixth) => "ENV 6 FM:7",
-        Some(VoiceGroup::MonoSeventh) => "ENV 7 FM:8",
-        Some(VoiceGroup::MonoEighth) => "ENV 8 FM:1",
-        _ => "ADSR",
+        Some(VoiceGroup::First) => "■ ENV 1 ■",
+        Some(VoiceGroup::Second) => "■ ENV 2 ■",
+        Some(VoiceGroup::BiFirst) => "■ ENV 1 ■",
+        Some(VoiceGroup::BiSecond) => "■ ENV 2 ■",
+        Some(VoiceGroup::BiThird) => "■ ENV 3 ■",
+        Some(VoiceGroup::BiFourth) => "■ ENV 4 ■",
+        Some(VoiceGroup::MonoFirst) => "■ ENV 1 ■",
+        Some(VoiceGroup::MonoSecond) => "■ ENV 2 ■",
+        Some(VoiceGroup::MonoThird) => "■ ENV 3 ■",
+        Some(VoiceGroup::MonoFourth) => "■ ENV 4 ■",
+        Some(VoiceGroup::MonoFifth) => "■ ENV 5 ■",
+        Some(VoiceGroup::MonoSixth) => "■ ENV 6 ■",
+        Some(VoiceGroup::MonoSeventh) => "■ ENV 7 ■",
+        Some(VoiceGroup::MonoEighth) => "■ ENV 8 ■",
+        _ => "■ ENV ■",
     };
     Text::new(
-        &format!("{title} 2:{}", if reversed { "REV" } else { "NORM" }),
+        &format!("{} {} ■", title,if reversed { "REV" } else { "NORM" }),
         Point::new(7, 12),
         text_style,
     )
@@ -630,8 +630,8 @@ where
         _ => "○",
     };
     let slope_text = match parameters.slope {
-        Some(0) => "12dB",
-        Some(1) => "24dB",
+        Some(0) => "12",
+        Some(1) => "24",
         _ => "○",
     };
     let source_text = match parameters.source {
@@ -643,7 +643,7 @@ where
     let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
     Text::new(
         &format!(
-            "FILTER I{} X{} {}",
+            "■ FILTER ■I{}■X{}■{}■",
             internal_text, external_text, slope_text
         ),
         Point::new(7, 16),
@@ -1718,25 +1718,25 @@ where
         .unwrap_or_else(|| "".to_string());
     let title = if fm_enabled {
         match parameters.fm_selection {
-            crate::voice_selection::FmWaveformSelection::Carrier => "FM CARRIER  1/2",
-            crate::voice_selection::FmWaveformSelection::Modulator => "FM MODULATOR 1/2",
+            crate::voice_selection::FmWaveformSelection::Carrier => "■ FM CARRIER ■",
+            crate::voice_selection::FmWaveformSelection::Modulator => "■ FM MODULATOR ■",
         }
     } else {
         match parameters.selected {
-            Some(VoiceGroup::First) => "VOICE 1  FM:2",
-            Some(VoiceGroup::Second) => "VOICE 2  FM:1",
-            Some(VoiceGroup::BiFirst) => "VOICE 1  FM:2",
-            Some(VoiceGroup::BiSecond) => "VOICE 2  FM:3",
-            Some(VoiceGroup::BiThird) => "VOICE 3  FM:4",
-            Some(VoiceGroup::BiFourth) => "VOICE 4  FM:1",
-            Some(VoiceGroup::MonoFirst) => "VOICE 1  FM:2",
-            Some(VoiceGroup::MonoSecond) => "VOICE 2  FM:3",
-            Some(VoiceGroup::MonoThird) => "VOICE 3  FM:4",
-            Some(VoiceGroup::MonoFourth) => "VOICE 4  FM:5",
-            Some(VoiceGroup::MonoFifth) => "VOICE 5  FM:6",
-            Some(VoiceGroup::MonoSixth) => "VOICE 6  FM:7",
-            Some(VoiceGroup::MonoSeventh) => "VOICE 7  FM:8",
-            Some(VoiceGroup::MonoEighth) => "VOICE 8  FM:1",
+            Some(VoiceGroup::First) => "■ VOICE 1 ■",
+            Some(VoiceGroup::Second) => "■ VOICE 2 ■",
+            Some(VoiceGroup::BiFirst) => "■ VOICE 1 ■",
+            Some(VoiceGroup::BiSecond) => "■ VOICE 2 ■",
+            Some(VoiceGroup::BiThird) => "■ VOICE 3 ■",
+            Some(VoiceGroup::BiFourth) => "■ VOICE 4 ■",
+            Some(VoiceGroup::MonoFirst) => "■ VOICE 1 ■",
+            Some(VoiceGroup::MonoSecond) => "■ VOICE 2 ■",
+            Some(VoiceGroup::MonoThird) => "■ VOICE 3 ■",
+            Some(VoiceGroup::MonoFourth) => "■ VOICE 4 ■",
+            Some(VoiceGroup::MonoFifth) => "■ VOICE 5 ■",
+            Some(VoiceGroup::MonoSixth) => "■ VOICE 6 ■",
+            Some(VoiceGroup::MonoSeventh) => "■ VOICE 7 ■",
+            Some(VoiceGroup::MonoEighth) => "■ VOICE 8 ■",
             _ => "■ VOICES ■",
         }
     };
@@ -1772,18 +1772,18 @@ where
     } else {
         match parameters.selected {
             Some(VoiceGroup::First | VoiceGroup::BiFirst | VoiceGroup::MonoFirst) => {
-                "VOICE 1  TUNE 2/2"
+                "■ VOICE 1 ■ TUNE ■"
             }
             Some(VoiceGroup::Second | VoiceGroup::BiSecond | VoiceGroup::MonoSecond) => {
-                "VOICE 2  TUNE 2/2"
+                "■ VOICE 2 ■ TUNE ■"
             }
-            Some(VoiceGroup::BiThird | VoiceGroup::MonoThird) => "VOICE 3  TUNE 2/2",
-            Some(VoiceGroup::BiFourth | VoiceGroup::MonoFourth) => "VOICE 4  TUNE 2/2",
-            Some(VoiceGroup::MonoFifth) => "VOICE 5  TUNE 2/2",
-            Some(VoiceGroup::MonoSixth) => "VOICE 6  TUNE 2/2",
-            Some(VoiceGroup::MonoSeventh) => "VOICE 7  TUNE 2/2",
-            Some(VoiceGroup::MonoEighth) => "VOICE 8  TUNE 2/2",
-            _ => "VOICES  TUNE 2/2",
+            Some(VoiceGroup::BiThird | VoiceGroup::MonoThird) => "■ VOICE 3 ■ TUNE ■",
+            Some(VoiceGroup::BiFourth | VoiceGroup::MonoFourth) => "■ VOICE 4 ■ TUNE ■",
+            Some(VoiceGroup::MonoFifth) => "■ VOICE 5 ■ TUNE ■",
+            Some(VoiceGroup::MonoSixth) => "■ VOICE 6 ■ TUNE ■",
+            Some(VoiceGroup::MonoSeventh) => "■ VOICE 7 ■ TUNE ■",
+            Some(VoiceGroup::MonoEighth) => "■ VOICE 8 ■ TUNE ■",
+            _ => "■ VOICE ■ TUNE ■",
         }
     };
     Text::new(title, Point::new(7, 12), style).draw(display)?;
