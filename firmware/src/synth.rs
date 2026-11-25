@@ -164,125 +164,11 @@ pub struct PatchSaveResult {
 
 const BITCRUNCH_QUANTIZE_STEPS: [u16; 8] = [8, 16, 32, 64, 128, 256, 512, 1024];
 
-fn step_bitcrunch_quantize_step(current: u16, increase: bool) -> u16 {
-    let mut index = 0;
-    for candidate in 1..BITCRUNCH_QUANTIZE_STEPS.len() {
-        if current.abs_diff(BITCRUNCH_QUANTIZE_STEPS[candidate])
-            < current.abs_diff(BITCRUNCH_QUANTIZE_STEPS[index])
-        {
-            index = candidate;
-        }
-    }
-
-    let next = if increase {
-        (index + 1).min(BITCRUNCH_QUANTIZE_STEPS.len() - 1)
-    } else {
-        index.saturating_sub(1)
-    };
-    BITCRUNCH_QUANTIZE_STEPS[next]
-}
-
-fn step_bitcrunch_sample_hold_interval(current: u8, increase: bool) -> u8 {
-    if increase {
-        current.clamp(1, 10).saturating_add(1).min(10)
-    } else {
-        current.clamp(1, 10).saturating_sub(1).max(1)
-    }
-}
-
-fn balance_lfo_active(source: i8) -> bool {
-    matches!(source, 0..=3)
-}
-
-fn notify_codec_filter_state(synth: &mut Synth) {
-    let config = synth.control().filter_config(true);
-    let cutoff = if config.enabled {
-        synth
-            .control()
-            .lfo_filter_cutoff()
-            .unwrap_or(config.cutoff_frequency)
-    } else {
-        config.cutoff_frequency
-    };
-    notify_codec_filter(synth, cutoff);
-}
-
-fn notify_codec_filter_state_with_cutoff(synth: &mut Synth, cutoff: u16) {
-    notify_codec_filter(synth, cutoff);
-}
-
-fn tilt_voice_group(index: usize) -> little_weirdo::synth::control::VoiceGroup {
-    use little_weirdo::synth::control::VoiceGroup;
-
-    match index {
-        0 => VoiceGroup::MonoFirst,
-        1 => VoiceGroup::MonoSecond,
-        2 => VoiceGroup::MonoThird,
-        3 => VoiceGroup::MonoFourth,
-        4 => VoiceGroup::MonoFifth,
-        5 => VoiceGroup::MonoSixth,
-        6 => VoiceGroup::MonoSeventh,
-        _ => VoiceGroup::MonoEighth,
-    }
-}
-
-fn apply_tilt_pitch_offset(synth: &mut Synth, base_detune: &[i8; 8], offset: i8) {
-    for (index, base) in base_detune.iter().enumerate() {
-        synth
-            .control()
-            .set_voices_detune(tilt_voice_group(index), base.saturating_add(offset));
-    }
-}
-
-fn notify_codec_filter(synth: &mut Synth, cutoff: u16) {
-    let config = synth.control().filter_config(true);
-    let filter_type = match config.kind_of_filter {
-        KindOfFilter::Low => CodecFilterType::LowPass,
-        KindOfFilter::High => CodecFilterType::HighPass,
-        KindOfFilter::Band => CodecFilterType::BandPass,
-        KindOfFilter::Notch => CodecFilterType::Notch,
-        KindOfFilter::LowShelf => CodecFilterType::LowShelf,
-        KindOfFilter::HighShelf => CodecFilterType::HighShelf,
-    };
-    let slope = match config.slope {
-        FilterSlope::Db12 => CodecFilterSlope::Db12,
-        FilterSlope::Db24 => CodecFilterSlope::Db24,
-    };
-    CODEC_FILTER_SIGNAL.signal(CodecFilterConfiguration {
-        enabled: config.enabled,
-        cutoff,
-        resonance: config.resonance,
-        filter_type,
-        slope,
-    });
-}
-
-fn apply_mix_pan(left: i16, right: i16, pan: i8, lfo_active: bool) -> [i16; 2] {
-    if lfo_active {
-        return [left, right];
-    }
-    // Replace the synth's balance stage using its full-level output channel.
-    let mono = if (left as i32).abs() >= (right as i32).abs() {
-        left
-    } else {
-        right
-    };
-    let left_percentage = (100 - pan.max(0)) as i16;
-    let right_percentage = (100 + pan.min(0)) as i16;
-    [
-        math::percentage(mono, left_percentage),
-        math::percentage(mono, right_percentage),
-    ]
-}
-
 
 pub fn synth_loop() {
     const SAMPLE_RATE: u32 = 44100;
     const AMOUNT_OF_SAMPLES_BUFFERING: usize = 1100;
     const BUFFER_SIZE: usize = 4 * AMOUNT_OF_SAMPLES_BUFFERING;
-    const DMA_STATS_ENABLED: bool = false;
-    const DMA_DIAGNOSTICS_INTERVAL_US: u64 = 5_000_000;
-    const DMA_RESTART_CORRELATION_US: u64 = 2_000_000;
     const DMA_RECOVERY_COOLDOWN_US: u64 = 100_000;
 
     esp_println::println!(
@@ -309,7 +195,6 @@ pub fn synth_loop() {
     let mut wt_on_heap = BoxedWaveforms::new();
     let mut wt_read_buffer = vec![0u8; 1200];
     for wt in 0..sound_bank.amount_of_waveforms as u32 {
-        //        println!("key = {:?}", wt);
         let _ = filesystem
             .read_key_value(700 + wt, wt_read_buffer.as_mut_slice())
             .unwrap();
@@ -320,7 +205,6 @@ pub fn synth_loop() {
     let mut samples_on_heap = BoxedSamples::new();
 
     for wt in 0..sound_bank.amount_of_samples as u32 {
-        //   println!("Load Sample from flash and create it with ID {}", wt);
         let size_of_value = filesystem.size_of_key_value(900 + wt).unwrap();
         let mut sample: vec::Vec<u8> = vec![0u8; size_of_value as usize]; //vec::Vec::with_capacity(size_of_value as usize);
 
@@ -339,7 +223,6 @@ pub fn synth_loop() {
             .read_key_value(100 + pt, &mut patch_read_buffer)
             .unwrap();
         let patch = Patch::from_postcard(&patch_read_buffer[..length_of_patch as usize]).unwrap();
-        println!("patch {}", patch.name);
         patches_on_heap.add(BoxedPatch::new(patch));
     }
 
@@ -355,13 +238,10 @@ pub fn synth_loop() {
             .unwrap();
         // let patch: sampler::patch::Patch =
         //     postcard::from_bytes(&sampler_patch_read_buffer[..length_of_patch as usize]).unwrap();
-        // println!("sampler patch {}", patch.name);
         // sampler_patches_on_heap.add(BoxedSamplerPatch::new(patch));
     }
 
     let _sampler_patches = Arc::new(sampler_patches_on_heap);
-
-    esp_println::println!("-:= > \n{}-:= >", esp_alloc::HEAP.stats());
 
     let mut synth: synth::Synth = Synth::new(SAMPLE_RATE as u16, 0, patches, Arc::clone(&wt));
     synth.set_filter_cache_capacity(512).unwrap();
@@ -446,24 +326,8 @@ pub fn synth_loop() {
         }
     };
 
-    let mut diagnostics_started = Instant::now();
-    let mut diagnostic_check_iterations = 0u16;
-    let mut tx_dma_late_count = 0u32;
-    let mut tx_dma_error_count = 0u32;
-    let mut tx_push_error_count = 0u32;
-    let mut rx_dma_error_count = 0u32;
-    let mut rx_dma_late_count = 0u32;
-    let mut dma_recovery_count = 0u32;
-    let mut dma_recovery_throttled_count = 0u32;
-    let mut midi_message_count = 0u32;
-    let mut midi_cc_count = 0u32;
-    let mut max_midi_backlog = 0u64;
-    let mut max_midi_drain_us = 0u32;
-    let mut max_audio_batch_us = 0u32;
-    let mut patch_save_dma_restarts = 0u32;
-    let mut late_after_patch_save_restart = 0u32;
-    let mut last_dma_restart: Option<Instant> = None;
     let mut last_dma_recovery: Option<Instant> = None;
+    let mut tx_push_error_reported = false;
 
     loop {
         while let Ok(result) = PATCH_SAVE_RESULT_CHANNEL.try_receive() {
@@ -518,38 +382,15 @@ pub fn synth_loop() {
                 }
             };
             println!("I2S DMA restarted after patch save");
-            if DMA_STATS_ENABLED {
-                patch_save_dma_restarts = patch_save_dma_restarts.saturating_add(1);
-                last_dma_restart = Some(Instant::now());
-            }
             last_dma_recovery = None;
             if PATCH_SAVE_DMA_RESUMED_CHANNEL.try_send(true).is_err() {
                 println!("I2S DMA restart status channel full");
             }
         }
 
-        let midi_drain_started = if DMA_STATS_ENABLED {
-            let midi_backlog = midi_message_receiver.available();
-            max_midi_backlog = max_midi_backlog.max(midi_backlog);
-            (midi_backlog > 0).then(Instant::now)
-        } else {
-            None
-        };
         while midi_message_receiver.available() > 0 {
             if let Some(event) = midi_message_receiver.try_next_message_pure() {
                 let msg = event.message;
-                if DMA_STATS_ENABLED {
-                    midi_message_count = midi_message_count.saturating_add(1);
-                    if matches!(
-                        &msg,
-                        midi_msg::MidiMsg::ChannelVoice {
-                            msg: midi_msg::ChannelVoiceMsg::ControlChange { .. },
-                            ..
-                        }
-                    ) {
-                        midi_cc_count = midi_cc_count.saturating_add(1);
-                    }
-                }
                 if let midi_msg::MidiMsg::ChannelVoice { channel, msg } = msg {
                     match channel {
                         Channel::Ch2 | Channel::Ch1 => match msg {
@@ -1422,13 +1263,6 @@ pub fn synth_loop() {
                 }
             }
         }
-        if let Some(started) = midi_drain_started {
-            if DMA_STATS_ENABLED {
-                let elapsed_us = (Instant::now() - started).as_micros().min(u32::MAX as u64) as u32;
-                max_midi_drain_us = max_midi_drain_us.max(elapsed_us);
-            }
-        }
-
         // 1. Always drain RX first to prevent buffer overflow & sample loss
         let mut rx_dma_error = None;
         let rx_bytes_popped = match receiver.available() {
@@ -1454,39 +1288,12 @@ pub fn synth_loop() {
         let mut tx_dma_error = None;
         let tx_avail = match transfer.available() {
             Ok(n) => n,
-            Err(error @ esp_hal::dma::DmaError::Late) => {
-                tx_dma_error = Some(error);
-                if DMA_STATS_ENABLED
-                    && last_dma_restart.is_some_and(|restart| {
-                        (Instant::now() - restart).as_micros() <= DMA_RESTART_CORRELATION_US
-                    })
-                {
-                    late_after_patch_save_restart = late_after_patch_save_restart.saturating_add(1);
-                }
-                0
-            }
             Err(error) => {
                 tx_dma_error = Some(error);
                 0
             }
         };
         let tx_frames = tx_avail / 4;
-
-        if DMA_STATS_ENABLED {
-            if let Some(error) = rx_dma_error {
-                rx_dma_error_count = rx_dma_error_count.saturating_add(1);
-                if error == esp_hal::dma::DmaError::Late {
-                    rx_dma_late_count = rx_dma_late_count.saturating_add(1);
-                }
-            }
-            if let Some(error) = tx_dma_error {
-                if error == esp_hal::dma::DmaError::Late {
-                    tx_dma_late_count = tx_dma_late_count.saturating_add(1);
-                } else {
-                    tx_dma_error_count = tx_dma_error_count.saturating_add(1);
-                }
-            }
-        }
 
         if rx_dma_error.is_some() || tx_dma_error.is_some() {
             let now = Instant::now();
@@ -1495,6 +1302,10 @@ pub fn synth_loop() {
             });
 
             if recovery_allowed {
+                println!(
+                    "I2S DMA error (RX: {:?}, TX: {:?}); restarting",
+                    rx_dma_error, tx_dma_error
+                );
                 if let Err(error) = transfer.stop() {
                     println!("I2S TX DMA stop during recovery failed: {:?}", error);
                 }
@@ -1521,14 +1332,7 @@ pub fn synth_loop() {
                     }
                 };
 
-                if DMA_STATS_ENABLED {
-                    dma_recovery_count = dma_recovery_count.saturating_add(1);
-                }
                 last_dma_recovery = Some(now);
-            } else {
-                if DMA_STATS_ENABLED {
-                    dma_recovery_throttled_count = dma_recovery_throttled_count.saturating_add(1);
-                }
             }
         }
 
@@ -1537,8 +1341,6 @@ pub fn synth_loop() {
         {
             let frames_to_push = tx_frames.min(rx_frames_total);
             let push_len = frames_to_push * 4;
-            let audio_batch_started = DMA_STATS_ENABLED.then(Instant::now);
-
             // Direct slice copy avoids manual index math & endianness bugs
             //  buffer[..push_len].copy_from_slice(&buffer_receiver[..push_len]);
             for i in 0..frames_to_push {
@@ -1577,58 +1379,129 @@ pub fn synth_loop() {
                 last_lfo_codec_cutoff = None;
             }
 
-            if transfer.push(&buffer[..push_len]).is_err() {
-                if DMA_STATS_ENABLED {
-                    tx_push_error_count = tx_push_error_count.saturating_add(1);
+            if let Err(error) = transfer.push(&buffer[..push_len]) {
+                if !tx_push_error_reported {
+                    println!("I2S TX DMA push failed: {:?}", error);
+                    tx_push_error_reported = true;
                 }
-            }
-            if let Some(started) = audio_batch_started {
-                let elapsed_us = (Instant::now() - started).as_micros().min(u32::MAX as u64) as u32;
-                max_audio_batch_us = max_audio_batch_us.max(elapsed_us);
+            } else {
+                tx_push_error_reported = false;
             }
         }
         // If tx_frames == 0, we simply loop back. RX was already drained, so no data is lost.
-
-        if DMA_STATS_ENABLED {
-            diagnostic_check_iterations += 1;
-            if diagnostic_check_iterations == 256 {
-                diagnostic_check_iterations = 0;
-                let now = Instant::now();
-                if (now - diagnostics_started).as_micros() >= DMA_DIAGNOSTICS_INTERVAL_US {
-                    println!(
-                        "DMA stats/5s: tx_late={} tx_errors={} tx_push_errors={} rx_errors={} rx_late={} dma_recoveries={} recovery_throttled={} midi={} cc={} midi_backlog_max={} midi_drain_max_us={} audio_batch_max_us={} patch_save_restarts={} late_after_restart={}",
-                        tx_dma_late_count,
-                        tx_dma_error_count,
-                        tx_push_error_count,
-                        rx_dma_error_count,
-                        rx_dma_late_count,
-                        dma_recovery_count,
-                        dma_recovery_throttled_count,
-                        midi_message_count,
-                        midi_cc_count,
-                        max_midi_backlog,
-                        max_midi_drain_us,
-                        max_audio_batch_us,
-                        patch_save_dma_restarts,
-                        late_after_patch_save_restart
-                    );
-                    diagnostics_started = now;
-                    tx_dma_late_count = 0;
-                    tx_dma_error_count = 0;
-                    tx_push_error_count = 0;
-                    rx_dma_error_count = 0;
-                    rx_dma_late_count = 0;
-                    dma_recovery_count = 0;
-                    dma_recovery_throttled_count = 0;
-                    midi_message_count = 0;
-                    midi_cc_count = 0;
-                    max_midi_backlog = 0;
-                    max_midi_drain_us = 0;
-                    max_audio_batch_us = 0;
-                    patch_save_dma_restarts = 0;
-                    late_after_patch_save_restart = 0;
-                }
-            }
-        }
     }
 }
+
+
+fn step_bitcrunch_quantize_step(current: u16, increase: bool) -> u16 {
+    let mut index = 0;
+    for candidate in 1..BITCRUNCH_QUANTIZE_STEPS.len() {
+        if current.abs_diff(BITCRUNCH_QUANTIZE_STEPS[candidate])
+            < current.abs_diff(BITCRUNCH_QUANTIZE_STEPS[index])
+        {
+            index = candidate;
+        }
+    }
+
+    let next = if increase {
+        (index + 1).min(BITCRUNCH_QUANTIZE_STEPS.len() - 1)
+    } else {
+        index.saturating_sub(1)
+    };
+    BITCRUNCH_QUANTIZE_STEPS[next]
+}
+
+fn step_bitcrunch_sample_hold_interval(current: u8, increase: bool) -> u8 {
+    if increase {
+        current.clamp(1, 10).saturating_add(1).min(10)
+    } else {
+        current.clamp(1, 10).saturating_sub(1).max(1)
+    }
+}
+
+fn balance_lfo_active(source: i8) -> bool {
+    matches!(source, 0..=3)
+}
+
+fn notify_codec_filter_state(synth: &mut Synth) {
+    let config = synth.control().filter_config(true);
+    let cutoff = if config.enabled {
+        synth
+            .control()
+            .lfo_filter_cutoff()
+            .unwrap_or(config.cutoff_frequency)
+    } else {
+        config.cutoff_frequency
+    };
+    notify_codec_filter(synth, cutoff);
+}
+
+fn notify_codec_filter_state_with_cutoff(synth: &mut Synth, cutoff: u16) {
+    notify_codec_filter(synth, cutoff);
+}
+
+fn tilt_voice_group(index: usize) -> little_weirdo::synth::control::VoiceGroup {
+    use little_weirdo::synth::control::VoiceGroup;
+
+    match index {
+        0 => VoiceGroup::MonoFirst,
+        1 => VoiceGroup::MonoSecond,
+        2 => VoiceGroup::MonoThird,
+        3 => VoiceGroup::MonoFourth,
+        4 => VoiceGroup::MonoFifth,
+        5 => VoiceGroup::MonoSixth,
+        6 => VoiceGroup::MonoSeventh,
+        _ => VoiceGroup::MonoEighth,
+    }
+}
+
+fn apply_tilt_pitch_offset(synth: &mut Synth, base_detune: &[i8; 8], offset: i8) {
+    for (index, base) in base_detune.iter().enumerate() {
+        synth
+            .control()
+            .set_voices_detune(tilt_voice_group(index), base.saturating_add(offset));
+    }
+}
+
+fn notify_codec_filter(synth: &mut Synth, cutoff: u16) {
+    let config = synth.control().filter_config(true);
+    let filter_type = match config.kind_of_filter {
+        KindOfFilter::Low => CodecFilterType::LowPass,
+        KindOfFilter::High => CodecFilterType::HighPass,
+        KindOfFilter::Band => CodecFilterType::BandPass,
+        KindOfFilter::Notch => CodecFilterType::Notch,
+        KindOfFilter::LowShelf => CodecFilterType::LowShelf,
+        KindOfFilter::HighShelf => CodecFilterType::HighShelf,
+    };
+    let slope = match config.slope {
+        FilterSlope::Db12 => CodecFilterSlope::Db12,
+        FilterSlope::Db24 => CodecFilterSlope::Db24,
+    };
+    CODEC_FILTER_SIGNAL.signal(CodecFilterConfiguration {
+        enabled: config.enabled,
+        cutoff,
+        resonance: config.resonance,
+        filter_type,
+        slope,
+    });
+}
+
+fn apply_mix_pan(left: i16, right: i16, pan: i8, lfo_active: bool) -> [i16; 2] {
+    if lfo_active {
+        return [left, right];
+    }
+    // Replace the synth's balance stage using its full-level output channel.
+    let mono = if (left as i32).abs() >= (right as i32).abs() {
+        left
+    } else {
+        right
+    };
+    let left_percentage = (100 - pan.max(0)) as i16;
+    let right_percentage = (100 + pan.min(0)) as i16;
+    [
+        math::percentage(mono, left_percentage),
+        math::percentage(mono, right_percentage),
+    ]
+}
+
+
