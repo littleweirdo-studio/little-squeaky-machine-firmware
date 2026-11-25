@@ -170,6 +170,84 @@ const MACHINE_MODE_SURROUND_KEY_ID: u8 = FM_KEY_ID;
 const KEYPAD_OCTAVE_DOWN_KEY_ID: u8 = DELAY_KEY_ID;
 const KEYPAD_OCTAVE_UP_KEY_ID: u8 = ENVELOPE_KEY_ID;
 
+#[derive(Clone, Copy, Default)]
+struct ActiveNotes {
+    notes: [u8; 4],
+    len: usize,
+}
+
+#[rustfmt::skip]
+const REMAP_MIDI: [u8; 25] = [
+    99, 00, 08, 09, 17, //00..04
+    01, 02, 10, 11, 19, //05..09
+    03, 04, 99, 12, 99, //10..14
+    99, 05, 13, 14, 18, //15..19
+    06, 07, 15, 16, 99, //20..24
+];
+
+#[rustfmt::skip]
+const REMAP_MIDI_LED: [u8; 25] = [
+    99, 07, 12, 17, 22, //00..04
+    03, 08, 13, 18, 23, //05..09
+    04, 09, 99, 19, 24, //10..14
+    99, 10, 15, 20, 25, //15..19
+    06, 11, 16, 21, 99, //20..24
+];
+
+#[rustfmt::skip]
+const REMAP_SEQ: [u8; 25] = [
+    00, 01, 02, 03, 04, 
+    08, 09, 10, 11, 12, 
+    05, 06, 07, 99, 99, 
+    13, 14, 15, 99, 99, 
+    99, 99, 99, 99, 99,
+];
+
+const VEL: u8 = 70;
+const MIN_KEYPAD_OCTAVE_SHIFT: i8 = -2;
+const MAX_KEYPAD_OCTAVE_SHIFT: i8 = 3;
+pub const INITIAL_VOLUME: u8 = 50;
+pub const INITIAL_KEYPAD_OCTAVE_SHIFT: i8 = 0;
+
+pub const ABOUT_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::About);
+pub const MIDI_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Midi);
+pub const MACHINE_MODE_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::MachineMode);
+pub const PATCHES_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Patches);
+pub const SENSOR_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Sensors);
+pub const LED_SHOW_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::LedShow);
+pub const MIX_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Mix);
+pub const INITIAL_LED_COLOR_INDEX: u8 = 17;
+pub const ENVELOPE_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Envelope);
+pub const FLANGER_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Flanger);
+pub const BITCRUNCH_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Bitcrunch);
+pub const FILTER_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Filter);
+pub const ROUTING_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Routing);
+pub const LFO1_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Lfo1);
+pub const LFO2_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Lfo2);
+const MACHINE_MODE_SURROUND_ENCODER_ID: u8 = 1;
+const MIN_SURROUND_DEPTH: u8 = 1;
+const MAX_SURROUND_DEPTH: u8 = 7;
+static TOUCH_SENSOR_ENABLED: AtomicBool = AtomicBool::new(true);
+static TILT_SENSOR_ENABLED: AtomicBool = AtomicBool::new(false);
+static EFFECT_SWITCH_STATES: EffectSwitchStates = EffectSwitchStates::new();
+static EFFECT_SWITCH_CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+static FM_ENABLED: AtomicBool = AtomicBool::new(false);
+
+pub const INITIAL_ENVELOPE_VALUES: [u8; 4] = [20, 20, 80, 20];
+pub fn envelope_time_ms(value: u8) -> u16 {
+    crate::voice_selection::envelope_time_ms(value)
+}
+
+// led assignment
+pub const FM_KEY_LED_ID: u8 = 2;
+pub const PATCH_KEY_LED_ID: u8 = 2;
+pub const OVERDRIVE_KEY_LED_ID: u8 = 5;
+pub const DELAY_KEY_LED_ID: u8 = 14;
+pub const ENVELOPE_KEY_LED_ID: u8 = 24;
+pub const GPIO0_MENU_LED_ID: u8 = 26;
+
+const DEBUG: bool = false;
+
 // Keep this order as the source of truth for both menu display and event routing.
 pub const GUI_MENU_OPTIONS: &[GuiMenuOption] = &[
     GuiMenuOption::Voices,
@@ -201,27 +279,6 @@ const fn gui_menu_option_index(option: GuiMenuOption) -> usize {
     }
     panic!("required GUI menu option is missing")
 }
-
-pub const ABOUT_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::About);
-pub const MIDI_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Midi);
-pub const MACHINE_MODE_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::MachineMode);
-pub const PATCHES_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Patches);
-pub const SENSOR_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Sensors);
-pub const LED_SHOW_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::LedShow);
-pub const MIX_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Mix);
-pub const INITIAL_LED_COLOR_INDEX: u8 = 17;
-pub const ENVELOPE_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Envelope);
-pub const FLANGER_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Flanger);
-pub const BITCRUNCH_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Bitcrunch);
-pub const FILTER_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Filter);
-pub const ROUTING_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Routing);
-pub const LFO1_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Lfo1);
-pub const LFO2_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Lfo2);
-const MACHINE_MODE_SURROUND_ENCODER_ID: u8 = 1;
-const MIN_SURROUND_DEPTH: u8 = 1;
-const MAX_SURROUND_DEPTH: u8 = 7;
-static TOUCH_SENSOR_ENABLED: AtomicBool = AtomicBool::new(true);
-static TILT_SENSOR_ENABLED: AtomicBool = AtomicBool::new(false);
 
 fn step_surround_depth(depth: u8, clockwise: bool) -> u8 {
     let depth = depth.clamp(MIN_SURROUND_DEPTH, MAX_SURROUND_DEPTH);
@@ -313,10 +370,6 @@ async fn set_encoder_led_colors(color_index: u8, mode: EncoderMode) {
     }
 }
 
-static EFFECT_SWITCH_STATES: EffectSwitchStates = EffectSwitchStates::new();
-static EFFECT_SWITCH_CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
-static FM_ENABLED: AtomicBool = AtomicBool::new(false);
-
 pub(crate) fn update_fm_enabled(enabled: bool) {
     FM_ENABLED.store(enabled, Ordering::Release);
     EFFECT_SWITCH_CHANGED.signal(());
@@ -382,47 +435,6 @@ async fn set_octave_led_colors(color_index: u8, octave: i8) {
         LED_MESSAGE_CHANNEL.send(LedMessage { color, id }).await;
     }
 }
-
-#[derive(Clone, Copy, Default)]
-struct ActiveNotes {
-    notes: [u8; 4],
-    len: usize,
-}
-
-#[rustfmt::skip]
-const REMAP_MIDI: [u8; 25] = [
-    99, 00, 08, 09, 17, //00..04
-    01, 02, 10, 11, 19, //05..09
-    03, 04, 99, 12, 99, //10..14
-    99, 05, 13, 14, 18, //15..19
-    06, 07, 15, 16, 99, //20..24
-];
-
-#[rustfmt::skip]
-const REMAP_MIDI_LED: [u8; 25] = [
-    99, 07, 12, 17, 22, //00..04
-    03, 08, 13, 18, 23, //05..09
-    04, 09, 99, 19, 24, //10..14
-    99, 10, 15, 20, 25, //15..19
-    06, 11, 16, 21, 99, //20..24
-];
-
-#[rustfmt::skip]
-const REMAP_SEQ: [u8; 25] = [
-    00, 01, 02, 03, 04, 
-    08, 09, 10, 11, 12, 
-    05, 06, 07, 99, 99, 
-    13, 14, 15, 99, 99, 
-    99, 99, 99, 99, 99,
-];
-
-const VEL: u8 = 70;
-const MIN_KEYPAD_OCTAVE_SHIFT: i8 = -2;
-const MAX_KEYPAD_OCTAVE_SHIFT: i8 = 3;
-pub const INITIAL_VOLUME: u8 = 50;
-pub const INITIAL_KEYPAD_OCTAVE_SHIFT: i8 = 0;
-
-const DEBUG: bool = false;
 
 fn load_patch_count(filesystem: &mut WeirdoFileSystem<FlashStorage>) -> Option<u16> {
     let mut settings_buffer = [0u8; 512];
@@ -538,21 +550,6 @@ fn save_patch_to_flash(
 
     Some(patch)
 }
-
-pub const INITIAL_ENVELOPE_VALUES: [u8; 4] = [20, 20, 80, 20];
-pub fn envelope_time_ms(value: u8) -> u16 {
-    crate::voice_selection::envelope_time_ms(value)
-}
-
-pub const TOUCH_MODE_CONTROL: u8 = 110;
-
-// led assignment
-pub const FM_KEY_LED_ID: u8 = 2;
-pub const PATCH_KEY_LED_ID: u8 = 2;
-pub const OVERDRIVE_KEY_LED_ID: u8 = 5;
-pub const DELAY_KEY_LED_ID: u8 = 14;
-pub const ENVELOPE_KEY_LED_ID: u8 = 24;
-pub const GPIO0_MENU_LED_ID: u8 = 26;
 
 fn handle_overdrive_submenu(event: &Event) -> Option<(u8, u8)> {
     let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
