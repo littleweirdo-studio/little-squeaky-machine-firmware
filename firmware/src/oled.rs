@@ -16,6 +16,8 @@ use embedded_graphics::primitives::{
 };
 use embedded_graphics::text::Text;
 use embedded_graphics_unicodefonts::MONO_6X10;
+use embedded_graphics_unicodefonts::MONO_7X14_BOLD;
+use embedded_graphics_unicodefonts::MONO_8X13;
 use embedded_icon::mdi::size24px::GestureTap;
 use embedded_icon::{
     NewIcon,
@@ -318,7 +320,7 @@ fn read_waveform_samples(
 
 fn octave_range(octave_shift: i8) -> String {
     let first_octave = octave_shift + 3;
-    format!("C{}-G{}", first_octave, first_octave + 1)
+    format!("⇒ C{}-G{} ♥♫", first_octave, first_octave + 1)
 }
 
 fn routing_amount_bar(amount: u16) -> String {
@@ -669,19 +671,19 @@ where
     D: DrawTarget<Color = BinaryColor>,
 {
     let style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
-    Text::new("■ LFO ROUTING ■", Point::new(7, 16), style).draw(display)?;
-    for (index, label) in ["Filter", "Freq", "Amount", "Balance"].iter().enumerate() {
+    Text::new("■ ~ LFO ROUTING ■", Point::new(7, 16), style).draw(display)?;
+    for (index, label) in [" ⇒ FilTR", " ⇒ FreQ", "AmouNT", " ⇒ BalanCE"].iter().enumerate() {
         let value = match (index, values[index]) {
             (_, None) => "--".to_string(),
             (2, Some(amount)) => routing_amount_bar(amount),
             (_, Some(0)) => "Off".to_string(),
-            (_, Some(source @ 1..=4)) => format!("LFO {}", source),
+            (_, Some(source @ 1..=4)) => format!("~ {}", source),
             _ => "?".to_string(),
         };
         EncoderDisplay::new(
             index as u8 + 1,
             Some(*label),
-            Some(&format!("{label} {value}")),
+            Some(&value),
             Point::new(7, 27 + index as i32 * 10),
         )
         .draw(display)?;
@@ -689,7 +691,7 @@ where
     draw_screen_border(display)
 }
 
-fn draw_machine_mode<D>(
+fn draw_synth_mode<D>(
     display: &mut D,
     mode: Option<SynthMode>,
     surround_enabled: bool,
@@ -700,20 +702,20 @@ where
     D: DrawTarget<Color = BinaryColor>,
 {
     let style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
-    Text::new("■ MACHINE MODE ■", Point::new(7, 16), style).draw(display)?;
+    Text::new("■ SYNTH MODE ■", Point::new(7, 16), style).draw(display)?;
     let name = match mode {
-        Some(SynthMode::Mono) => "Mono",
-        Some(SynthMode::BiPoly) => "BiPoly",
-        Some(SynthMode::QuadPoly) => "QuadPoly",
-        Some(SynthMode::OctoPoly) => "OctoPoly",
+        Some(SynthMode::Mono) => "MoNo",
+        Some(SynthMode::BiPoly) => "BiPo",
+        Some(SynthMode::QuadPoly) => "QuaD",
+        Some(SynthMode::OctoPoly) => "OctO",
         None => "--",
     };
     let mode_text = if fm_enabled {
-        format!("{name} FM")
+        format!("FM")
     } else {
         format!("{name}")
     };
-    EncoderDisplay::new(1, Some("Mode"), Some(&mode_text), Point::new(7, 27)).draw(display)?;
+    EncoderDisplay::new(1, Some("Synth"), Some(&mode_text), Point::new(13, 27)).draw(display)?;
     let surround = if surround_enabled { "●" } else { "○" };
     Text::new(
         &format!("■⠁⇒ ■Surround ╸■{surround}■"),
@@ -725,7 +727,7 @@ where
         2,
         Some("Depth"),
         Some(&format!("{surround_depth}")),
-        Point::new(7, 47),
+        Point::new(13, 47),
     )
     .draw(display)?;
 
@@ -905,11 +907,14 @@ fn draw_octave_overlay<D>(display: &mut D, octave_shift: i8) -> Result<(), D::Er
 where
     D: DrawTarget<Color = BinaryColor>,
 {
-    let bounds = Rectangle::new(Point::new(24, 21), Size::new(80, 24));
-    bounds.draw_styled(&PrimitiveStyle::with_fill(BinaryColor::Off), display)?;
-    bounds.draw_styled(&PrimitiveStyle::with_stroke(BinaryColor::On, 1), display)?;
-    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
-    Text::new(&octave_range(octave_shift), Point::new(34, 37), text_style)
+     let line_style = PrimitiveStyle::with_fill(BinaryColor::On);
+    RoundedRectangle::with_equal_corners(
+        Rectangle::new(Point::new(0, 0), Size::new(128, 25)),
+        Size::new(5, 5),
+    )
+    .draw_styled(&line_style, display)?;
+    let text_style = MonoTextStyle::new(&MONO_8X13, BinaryColor::Off);
+    Text::new(&octave_range(octave_shift), Point::new(7, 16), text_style)
         .draw(display)
         .map(|_| ())
 }
@@ -918,11 +923,15 @@ fn draw_chord_mode_overlay<D>(display: &mut D, chord_mode: ChordMode) -> Result<
 where
     D: DrawTarget<Color = BinaryColor>,
 {
-    let bounds = Rectangle::new(Point::new(16, 21), Size::new(96, 24));
-    bounds.draw_styled(&PrimitiveStyle::with_fill(BinaryColor::Off), display)?;
-    bounds.draw_styled(&PrimitiveStyle::with_stroke(BinaryColor::On, 1), display)?;
-    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
-    Text::new(chord_mode.name(), Point::new(26, 37), text_style)
+     let line_style = PrimitiveStyle::with_fill(BinaryColor::On);
+    RoundedRectangle::with_equal_corners(
+        Rectangle::new(Point::new(0, 0), Size::new(128, 25)),
+        Size::new(5, 5),
+    )
+    .draw_styled(&line_style, display)?;
+
+    let text_style = MonoTextStyle::new(&MONO_8X13, BinaryColor::Off);
+    Text::new(&chord_mode.name().to_uppercase(), Point::new(7, 16), text_style)
         .draw(display)
         .map(|_| ())
 }
@@ -1168,7 +1177,7 @@ impl DisplayState {
             routing_values: [None; 4],
             machine_mode: None,
             surround_enabled: true,
-            surround_depth: 7,
+            surround_depth: 3,
             lfo_waveforms: [None; 4],
             lfo_times: [None; 4],
             lfo_waveform_samples: [None; 2],
@@ -1561,7 +1570,7 @@ fn draw_screen<D>(
             let _ = draw_routing(display, &state.routing_values);
         }
         Some(DisplaySetting::MachineMode) => {
-            let _ = draw_machine_mode(
+            let _ = draw_synth_mode(
                 display,
                 state.machine_mode,
                 state.surround_enabled,
@@ -1747,8 +1756,8 @@ where
     } else {
         Text::new("Waveform unavailable", Point::new(25, 30), text_style).draw(display)?;
     }
-    EncoderDisplay::new(1, Some("Wv"), Some(&waveform_label), Point::new(7, 49)).draw(display)?;
-    EncoderDisplay::new(2, Some("Gl"), Some(&glide_time), Point::new(64, 49)).draw(display)?;
+    EncoderDisplay::new(1, Some("W"), Some(&waveform_label), Point::new(7, 49)).draw(display)?;
+    EncoderDisplay::new(2, Some("G"), Some(&glide_time), Point::new(64, 49)).draw(display)?;
     EncoderDisplay::new(3, None, Some(noise), Point::new(7, 59)).draw(display)?;
     EncoderDisplay::new(4, None, Some(&gain), Point::new(64, 59)).draw(display)?;
     draw_screen_border(display)
@@ -1838,7 +1847,7 @@ where
 {
     let style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
     Text::new(
-        &format!("■ LFO {}   LFO {} ■", first + 1, first + 2),
+        &format!("■ LFO~{}  LFO~{} ■", first + 1, first + 2),
         Point::new(7, 12),
         style,
     )
@@ -1852,10 +1861,10 @@ where
         let time_encoder = if index == 0 { "⠃" } else { "⡇" };
         Text::new(
             &format!(
-                "{time_encoder}{}",
+                "{time_encoder}⇒ ■{}╸",
                 lfo_time_text(state.lfo_times[first + index])
             ),
-            Point::new(left, 46),
+            Point::new(left, 58),
             style,
         )
         .draw(display)?;
@@ -1864,8 +1873,8 @@ where
             .map(|value| format!("#{value}"))
             .unwrap_or_else(|| "--".to_string());
         Text::new(
-            &format!("{waveform_encoder}{waveform}"),
-            Point::new(left, 58),
+            &format!("{waveform_encoder}⇒ ■{waveform}╸"),
+            Point::new(left, 46),
             style,
         )
         .draw(display)?;

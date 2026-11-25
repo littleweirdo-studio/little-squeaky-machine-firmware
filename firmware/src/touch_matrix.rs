@@ -30,15 +30,15 @@ impl ChordMode {
     /// Get the name of the chord mode.
     pub fn name(self) -> &'static str {
         match self {
-            ChordMode::None => "Single Note",
-            ChordMode::Major => "Major",
-            ChordMode::Minor => "Minor",
-            ChordMode::Diminished => "Diminished",
-            ChordMode::Augmented => "Augmented",
-            ChordMode::Sus2 => "Sus 2",
-            ChordMode::Sus4 => "Sus 4",
-            ChordMode::Maj7 => "Maj 7",
-            ChordMode::Min7 => "Min 7",
+            ChordMode::None => " ⇒ Nope ",
+            ChordMode::Major => " ⇒ Maj ♫ ",
+            ChordMode::Minor => " ⇒ Min ♫ ",
+            ChordMode::Diminished => " ⇒ Dim ♫ ",
+            ChordMode::Augmented => " ⇒ Aug ♫ ",
+            ChordMode::Sus2 => " ⇒ Sus 2 ♫ ",
+            ChordMode::Sus4 => " ⇒ Sus 4 ♫ ",
+            ChordMode::Maj7 => " ⇒ Maj 7 ♫ ",
+            ChordMode::Min7 => " ⇒ Min 7 ♫ ",
         }
     }
 

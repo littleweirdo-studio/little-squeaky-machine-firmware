@@ -87,9 +87,7 @@ pub async fn codec_task(i2c_bus: &'static I2c1Bus) {
                     .await
                     .map_err(FilterError::I2c);
 
-                //sgtl500.enable_mixer().await;
-                // sgtl500.set_mix_channel_volume_level().await;
-                if let Err(error) = sgtl500.set_surround_depth(7).await {
+                if let Err(error) = sgtl500.set_surround_depth(3).await {
                     println!("failed to set surround depth: {:?}", error);
                 }
                 if let Err(error) = sgtl500.set_surround_enabled(true).await {
