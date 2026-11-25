@@ -7,7 +7,6 @@ use esp_hal::{
 };
 use esp_println::println;
 use esp_storage::FlashStorage;
-use little_weirdo::sequencer::MAX_AMOUNT_OF_PATTERNS;
 use little_weirdo_filesystem::WeirdoFileSystem;
 use little_weirdo_gui::{Event, MAPPING_SIGNAL, NAVIGATION_SIGNAL};
 use midi_msg::Channel;
@@ -194,15 +193,6 @@ const REMAP_MIDI_LED: [u8; 25] = [
     06, 11, 16, 21, 99, //20..24
 ];
 
-#[rustfmt::skip]
-const REMAP_SEQ: [u8; 25] = [
-    00, 01, 02, 03, 04, 
-    08, 09, 10, 11, 12, 
-    05, 06, 07, 99, 99, 
-    13, 14, 15, 99, 99, 
-    99, 99, 99, 99, 99,
-];
-
 const VEL: u8 = 70;
 const MIN_KEYPAD_OCTAVE_SHIFT: i8 = -2;
 const MAX_KEYPAD_OCTAVE_SHIFT: i8 = 3;
@@ -269,1389 +259,6 @@ pub const GUI_MENU_OPTIONS: &[GuiMenuOption] = &[
     GuiMenuOption::Envelope,
 ];
 
-const fn gui_menu_option_index(option: GuiMenuOption) -> usize {
-    let mut index = 0;
-    while index < GUI_MENU_OPTIONS.len() {
-        if GUI_MENU_OPTIONS[index] as u8 == option as u8 {
-            return index;
-        }
-        index += 1;
-    }
-    panic!("required GUI menu option is missing")
-}
-
-fn step_surround_depth(depth: u8, clockwise: bool) -> u8 {
-    let depth = depth.clamp(MIN_SURROUND_DEPTH, MAX_SURROUND_DEPTH);
-    if clockwise {
-        depth.saturating_add(1).min(MAX_SURROUND_DEPTH)
-    } else {
-        depth.saturating_sub(1).max(MIN_SURROUND_DEPTH)
-    }
-}
-
-fn handle_flanger_submenu(event: &Event) -> Option<(u8, u8)> {
-    let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
-    match event.id {
-        0 => Some((FLANGER_BASE_DELAY_CONTROL, value)),
-        1 => Some((FLANGER_DEPTH_CONTROL, value)),
-        2 => Some((FLANGER_RATE_CONTROL, value)),
-        3 => Some((FLANGER_MIX_CONTROL, value)),
-        _ => None,
-    }
-}
-
-fn handle_bitcrunch_submenu(event: &Event) -> Option<(u8, u8)> {
-    let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
-    match event.id {
-        0 => Some((BITCRUNCH_QUANTIZE_STEP_CONTROL, value)),
-        1 => Some((BITCRUNCH_SAMPLE_HOLD_INTERVAL_CONTROL, value)),
-        _ => None,
-    }
-}
-
-fn lfo_menu_control(pair: u8, encoder: u8) -> Option<u8> {
-    match (pair, encoder) {
-        (0, 0) => Some(LFO1_WAVEFORM_CONTROL),
-        (0, 1) => Some(LFO1_TIME_CONTROL),
-        (0, 2) => Some(LFO2_WAVEFORM_CONTROL),
-        (0, 3) => Some(LFO2_TIME_CONTROL),
-        (1, 0) => Some(LFO3_WAVEFORM_CONTROL),
-        (1, 1) => Some(LFO3_TIME_CONTROL),
-        (1, 2) => Some(LFO4_WAVEFORM_CONTROL),
-        (1, 3) => Some(LFO4_TIME_CONTROL),
-        _ => None,
-    }
-}
-
-fn menu_action_key_is_active(
-    key_id: u8,
-    gui_menu_open: bool,
-    patch_selection_mode: bool,
-    menu_option_selected: bool,
-    led_show_menu_active: bool,
-    filter_menu_active: bool,
-    overdrive_menu_active: bool,
-    delay_menu_active: bool,
-    flanger_menu_active: bool,
-    bitcrunch_menu_active: bool,
-    midi_menu_active: bool,
-    sensor_menu_active: bool,
-) -> bool {
-    if patch_selection_mode {
-        return matches!(key_id, FM_KEY_ID | PATCH_SAVE_KEY_ID);
-    }
-
-    if gui_menu_open || !menu_option_selected {
-        return false;
-    }
-
-    if led_show_menu_active {
-        key_id == FM_KEY_ID
-    } else if filter_menu_active {
-        matches!(key_id, FILTER_ENABLE_KEY_ID | FILTER_SLOPE_KEY_ID)
-    } else if overdrive_menu_active
-        || delay_menu_active
-        || flanger_menu_active
-        || bitcrunch_menu_active
-    {
-        key_id == FM_KEY_ID
-    } else if midi_menu_active {
-        matches!(key_id, MIDI_USB_KEY_ID | MIDI_UART_KEY_ID)
-    } else if sensor_menu_active {
-        matches!(key_id, FM_KEY_ID | OVERDRIVE_KEY_ID)
-    } else {
-        false
-    }
-}
-
-async fn set_encoder_led_colors(color_index: u8, mode: EncoderMode) {
-    for (id, color) in encoder_led_updates(color_index, mode) {
-        LED_MESSAGE_CHANNEL.send(LedMessage { color, id }).await;
-    }
-}
-
-pub(crate) fn update_fm_enabled(enabled: bool) {
-    FM_ENABLED.store(enabled, Ordering::Release);
-    EFFECT_SWITCH_CHANGED.signal(());
-}
-
-async fn notify_sensor_setting(id: u8, value: u16) {
-    NAVIGATION_SIGNAL
-        .send(Event {
-            event_identifier: SENSOR_SETTINGS_CHANGED_EVENT_IDENTIFIER,
-            id,
-            value,
-        })
-        .await;
-}
-
-pub(crate) fn update_effect_switch(effect: EffectSwitch, enabled: bool) {
-    EFFECT_SWITCH_STATES.set(effect, enabled);
-    EFFECT_SWITCH_CHANGED.signal(());
-}
-
-fn action_key_highlighted(key_id: u8, mode: EncoderMode) -> bool {
-    let index = match key_id {
-        FM_KEY_ID => 0,
-        OVERDRIVE_KEY_ID => 1,
-        _ => return false,
-    };
-    action_keys_active(mode, crate::GROUP_ENVELOPE_ENABLED.load(Ordering::Acquire))[index]
-}
-
-async fn set_action_key_led_colors(
-    color_index: u8,
-    mode: EncoderMode,
-    leds_enabled: bool,
-    surround_enabled: bool,
-) {
-    let switches = ActionSwitchStates {
-        effect: effect_for_mode(mode).and_then(|effect| EFFECT_SWITCH_STATES.get(effect)),
-        usb: crate::USB_MIDI_ENABLED.load(Ordering::Acquire),
-        uart: crate::UART_MIDI_ENABLED.load(Ordering::Acquire),
-        leds: leds_enabled,
-        surround: surround_enabled,
-        fm: FM_ENABLED.load(Ordering::Acquire),
-        touch_enabled: TOUCH_SENSOR_ENABLED.load(Ordering::Acquire),
-        tilt_enabled: TILT_SENSOR_ENABLED.load(Ordering::Acquire),
-    };
-    let key_colors = action_key_colors(
-        color_index,
-        mode,
-        crate::GROUP_ENVELOPE_ENABLED.load(Ordering::Acquire),
-        &switches,
-    );
-    for (id, color) in [FM_KEY_LED_ID, OVERDRIVE_KEY_LED_ID]
-        .into_iter()
-        .zip(key_colors)
-    {
-        LED_MESSAGE_CHANNEL.send(LedMessage { color, id }).await;
-    }
-}
-
-async fn set_octave_led_colors(color_index: u8, octave: i8) {
-    let color = octave_color(color_index, octave);
-    for id in [DELAY_KEY_LED_ID, ENVELOPE_KEY_LED_ID] {
-        LED_MESSAGE_CHANNEL.send(LedMessage { color, id }).await;
-    }
-}
-
-fn load_patch_count(filesystem: &mut WeirdoFileSystem<FlashStorage>) -> Option<u16> {
-    let mut settings_buffer = [0u8; 512];
-    let bytes_read = match filesystem.read_key_value(0, &mut settings_buffer) {
-        Ok(bytes_read) => bytes_read as usize,
-        Err(error) => {
-            println!(
-                "failed to read soundbank settings for patch selection: {:?}",
-                error
-            );
-            return None;
-        }
-    };
-
-    match postcard::from_bytes::<SoundBank>(&settings_buffer[..bytes_read]) {
-        Ok(sound_bank) => Some(sound_bank.amount_of_patches),
-        Err(error) => {
-            println!(
-                "failed to decode soundbank settings for patch selection: {:?}",
-                error
-            );
-            None
-        }
-    }
-}
-
-fn save_patch_to_flash(
-    filesystem: &mut WeirdoFileSystem<FlashStorage>,
-    cpu_control: &mut CpuControl<'_>,
-    patch_index: u16,
-    patch_count: u16,
-    mut patch: little_weirdo::synth::patch::Patch,
-    buffer: &mut [u8],
-) -> Option<little_weirdo::synth::patch::Patch> {
-    if patch_index >= patch_count {
-        println!("patch save rejected: index {} is out of range", patch_index);
-        return None;
-    }
-
-    let key = 100 + u32::from(patch_index);
-    let patch_size = match filesystem.size_of_key_value(key) {
-        Ok(size) if size > 0 => size as usize,
-        Ok(_) => {
-            println!("patch save rejected: patch {} is missing", patch_index);
-            return None;
-        }
-        Err(error) => {
-            println!(
-                "patch save failed to locate patch {}: {:?}",
-                patch_index, error
-            );
-            return None;
-        }
-    };
-    if patch_size > buffer.len() {
-        println!(
-            "patch save failed: patch {} is too large to read",
-            patch_index
-        );
-        return None;
-    }
-
-    let bytes_read = match filesystem.read_key_value(key, buffer) {
-        Ok(size) => size as usize,
-        Err(error) => {
-            println!(
-                "patch save failed to read patch {}: {:?}",
-                patch_index, error
-            );
-            return None;
-        }
-    };
-    let target_patch =
-        match little_weirdo::synth::patch::Patch::from_postcard(&buffer[..bytes_read]) {
-            Ok(patch) => patch,
-            Err(error) => {
-                println!(
-                    "patch save failed to decode patch {}: {:?}",
-                    patch_index, error
-                );
-                return None;
-            }
-        };
-    patch.name = target_patch.name;
-
-    let serialized = match postcard::to_slice(&patch, buffer) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            println!(
-                "patch save failed to serialize patch {}: {:?}",
-                patch_index, error
-            );
-            return None;
-        }
-    };
-
-    println!(
-        "patch save {}: pausing synth core for flash write",
-        patch_index
-    );
-    // SAFETY: mapping_task runs on the main core, not the app core being parked.
-    unsafe { cpu_control.park_core(Cpu::AppCpu) };
-    let write_result = filesystem.replace_key_value(key, serialized);
-    cpu_control.unpark_core(Cpu::AppCpu);
-    println!("patch save {}: synth core resumed", patch_index);
-    if let Err(error) = write_result {
-        println!(
-            "patch save failed to replace patch {}: {:?}",
-            patch_index, error
-        );
-        return None;
-    }
-
-    Some(patch)
-}
-
-fn handle_overdrive_submenu(event: &Event) -> Option<(u8, u8)> {
-    let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
-    match event.id {
-        0 => Some((OVERDRIVE_KIND_CONTROL, value)),
-        1 => Some((OVERDRIVE_THRESHOLD_CONTROL, value)),
-        _ => None,
-    }
-}
-
-fn handle_delay_submenu(event: &Event) -> Option<(u8, u8)> {
-    let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
-    match event.id {
-        0 => Some((DELAY_ENABLE_CONTROL, 0)),
-        1 => Some((DELAY_TIME_CONTROL, value)),
-        2 => Some((DELAY_MIX_CONTROL, value)),
-        3 => Some((DELAY_FEEDBACK_CONTROL, value)),
-        _ => None,
-    }
-}
-
-fn handle_filter_submenu(event: &Event) -> Option<(u8, u8)> {
-    let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
-    match event.id {
-        0 => Some((FILTER_CUTOFF_CONTROL, value)),
-        1 => Some((FILTER_RESONANCE_CONTROL, value)),
-        2 => Some((FILTER_KIND_CONTROL, value)),
-        3 => Some((FILTER_SOURCE_CONTROL, value)),
-        _ => None,
-    }
-}
-
-fn handle_main_menu_filter(event: &Event) -> Option<(u8, u8)> {
-    let control = match event.id {
-        1 => FILTER_CUTOFF_CONTROL,
-        2 => FILTER_RESONANCE_CONTROL,
-        _ => return None,
-    };
-    Some((control, u8::from(event.value == encoder::ENCODER_CLOCKWISE)))
-}
-
-#[cfg(test)]
-#[path = "../tests/unit/mapping_filter_menu_tests.rs"]
-mod filter_menu_tests;
-
-async fn change_headphone_volume(volume: &mut u8, clockwise: bool) {
-    *volume = if clockwise {
-        volume.saturating_add(5).min(127)
-    } else {
-        volume.saturating_sub(5)
-    };
-    CODEC_SIGNAL.send(CodecEvent::ChangeVolume(*volume)).await;
-    NAVIGATION_SIGNAL
-        .send(Event {
-            event_identifier: VOLUME_CHANGED_EVENT_IDENTIFIER,
-            id: 0,
-            value: u16::from(*volume),
-        })
-        .await;
-}
-
-async fn handle_machine_mode_rotation(
-    event: &Event,
-    surround_depth: &mut u8,
-    sender: &crate::LocalMidiPublisher,
-) {
-    match event.id {
-        0 => {
-            sender
-                .publish(midi_msg::MidiMsg::ChannelVoice {
-                    channel: Channel::Ch1,
-                    msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                        control: midi_msg::ControlChange::CC {
-                            control: MACHINE_MODE_CONTROL,
-                            value: u8::from(event.value == encoder::ENCODER_CLOCKWISE),
-                        },
-                    },
-                })
-                .await;
-        }
-        MACHINE_MODE_SURROUND_ENCODER_ID => {
-            *surround_depth =
-                step_surround_depth(*surround_depth, event.value == encoder::ENCODER_CLOCKWISE);
-            CODEC_SIGNAL
-                .send(CodecEvent::SetSurroundDepth(*surround_depth))
-                .await;
-            NAVIGATION_SIGNAL
-                .send(Event {
-                    event_identifier: SURROUND_CHANGED_EVENT_IDENTIFIER,
-                    id: SURROUND_DEPTH_EVENT_ID,
-                    value: u16::from(*surround_depth),
-                })
-                .await;
-        }
-        _ => {}
-    }
-}
-
-async fn handle_mix_rotation(
-    event: &Event,
-    volume: &mut u8,
-    dac_volume: &mut u8,
-    sender: &crate::LocalMidiPublisher,
-) {
-    match event.id {
-        0 => {
-            change_headphone_volume(volume, event.value == encoder::ENCODER_CLOCKWISE).await;
-        }
-        2 => {
-            *dac_volume = step_dac_volume(*dac_volume, event.value == encoder::ENCODER_CLOCKWISE);
-            CODEC_SIGNAL
-                .send(CodecEvent::ChangeDacVolume(*dac_volume))
-                .await;
-            NAVIGATION_SIGNAL
-                .send(Event {
-                    event_identifier: MIX_CHANGED_EVENT_IDENTIFIER,
-                    id: 2,
-                    value: u16::from(*dac_volume),
-                })
-                .await;
-        }
-        1 | 3 => {
-            let control = if event.id == 1 {
-                MIX_GAIN_CONTROL
-            } else {
-                MIX_PAN_CONTROL
-            };
-            sender
-                .publish(midi_msg::MidiMsg::ChannelVoice {
-                    channel: Channel::Ch1,
-                    msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                        control: midi_msg::ControlChange::CC {
-                            control,
-                            value: u8::from(event.value == encoder::ENCODER_CLOCKWISE),
-                        },
-                    },
-                })
-                .await;
-        }
-        _ => {}
-    }
-}
-
-async fn handle_sensor_rotation(
-    event: &Event,
-    selected_chord_mode: &mut touch_matrix::ChordMode,
-    tilt_route: &mut TiltRoute,
-    sender: &crate::LocalMidiPublisher,
-) {
-    match event.id {
-        0 => {
-            *selected_chord_mode = step_chord_mode(
-                *selected_chord_mode,
-                event.value == encoder::ENCODER_CLOCKWISE,
-            );
-            notify_sensor_setting(SENSOR_CHORD_MODE_EVENT, *selected_chord_mode as u8 as u16).await;
-            NAVIGATION_SIGNAL
-                .send(Event {
-                    event_identifier: CHORD_CHANGED_EVENT_IDENTIFIER,
-                    id: *selected_chord_mode as u8,
-                    value: 0,
-                })
-                .await;
-        }
-        1 => {
-            let next_route = tilt_route.step(event.value == encoder::ENCODER_CLOCKWISE);
-            if tilt_route.controls_pitch() && !next_route.controls_pitch() {
-                sender
-                    .publish(midi_msg::MidiMsg::ChannelVoice {
-                        channel: Channel::Ch1,
-                        msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                            control: midi_msg::ControlChange::CC {
-                                control: TILT_PITCH_CONTROL,
-                                value: 64,
-                            },
-                        },
-                    })
-                    .await;
-            }
-            *tilt_route = next_route;
-            notify_sensor_setting(SENSOR_ROUTE_EVENT, *tilt_route as u16).await;
-        }
-        _ => {}
-    }
-}
-
-async fn handle_routing_rotation(event: &Event, sender: &crate::LocalMidiPublisher) {
-    let control = match event.id {
-        0 => ROUTING_FILTER_CONTROL,
-        1 => ROUTING_FREQ_CONTROL,
-        2 => ROUTING_AMOUNT_CONTROL,
-        3 => ROUTING_BALANCE_CONTROL,
-        _ => return,
-    };
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control,
-                    value: u8::from(event.value == encoder::ENCODER_CLOCKWISE),
-                },
-            },
-        })
-        .await;
-}
-
-async fn handle_lfo_rotation(event: &Event, pair: u8, sender: &crate::LocalMidiPublisher) {
-    let Some(control) = lfo_menu_control(pair, event.id) else {
-        return;
-    };
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control,
-                    value: u8::from(event.value == encoder::ENCODER_CLOCKWISE),
-                },
-            },
-        })
-        .await;
-}
-
-async fn handle_voice_rotation(
-    event: &Event,
-    voice_page: VoicePage,
-    sender: &crate::LocalMidiPublisher,
-) {
-    let (control, value) = match voice_page {
-        VoicePage::Main => {
-            let control = match event.id {
-                0 => VOICE_WAVEFORM_CONTROL,
-                1 => VOICE_GLIDE_CONTROL,
-                2 => VOICE_NOISE_CONTROL,
-                3 => VOICE_GAIN_CONTROL,
-                _ => return,
-            };
-            (control, event.value as u8)
-        }
-        VoicePage::Tuning => {
-            let clockwise = event.value == encoder::ENCODER_CLOCKWISE;
-            match voice_page.tuning_action(event.id, clockwise, FM_ENABLED.load(Ordering::Acquire))
-            {
-                Some(crate::voice_selection::VoiceTuningAction::Tune(value)) => {
-                    (VOICE_TUNING_CONTROL, value)
-                }
-                Some(crate::voice_selection::VoiceTuningAction::FmRatio(direction)) => {
-                    (FM_RATIO_CONTROL, u8::from(direction))
-                }
-                Some(crate::voice_selection::VoiceTuningAction::FmDepth(direction)) => {
-                    (FM_DEPTH_CONTROL, u8::from(direction))
-                }
-                None => return,
-            }
-        }
-    };
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC { control, value },
-            },
-        })
-        .await;
-}
-
-async fn handle_overdrive_rotation(event: &Event, sender: &crate::LocalMidiPublisher) {
-    if let Some((control, value)) = handle_overdrive_submenu(event) {
-        sender
-            .publish(midi_msg::MidiMsg::ChannelVoice {
-                channel: Channel::Ch1,
-                msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                    control: midi_msg::ControlChange::CC { control, value },
-                },
-            })
-            .await;
-    }
-}
-
-async fn handle_delay_menu_rotation(event: &Event, sender: &crate::LocalMidiPublisher) {
-    if let Some((control, value)) = handle_delay_menu_submenu(event) {
-        sender
-            .publish(midi_msg::MidiMsg::ChannelVoice {
-                channel: Channel::Ch1,
-                msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                    control: midi_msg::ControlChange::CC { control, value },
-                },
-            })
-            .await;
-    }
-}
-
-async fn handle_delay_edit_rotation(event: &Event, sender: &crate::LocalMidiPublisher) {
-    if let Some((control, value)) = handle_delay_submenu(event) {
-        sender
-            .publish(midi_msg::MidiMsg::ChannelVoice {
-                channel: Channel::Ch1,
-                msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                    control: midi_msg::ControlChange::CC { control, value },
-                },
-            })
-            .await;
-    }
-}
-
-async fn handle_flanger_rotation(event: &Event, sender: &crate::LocalMidiPublisher) {
-    if let Some((control, value)) = handle_flanger_submenu(event) {
-        sender
-            .publish(midi_msg::MidiMsg::ChannelVoice {
-                channel: Channel::Ch1,
-                msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                    control: midi_msg::ControlChange::CC { control, value },
-                },
-            })
-            .await;
-    }
-}
-
-async fn handle_bitcrunch_rotation(event: &Event, sender: &crate::LocalMidiPublisher) {
-    if let Some((control, value)) = handle_bitcrunch_submenu(event) {
-        sender
-            .publish(midi_msg::MidiMsg::ChannelVoice {
-                channel: Channel::Ch1,
-                msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                    control: midi_msg::ControlChange::CC { control, value },
-                },
-            })
-            .await;
-    }
-}
-
-async fn handle_filter_rotation(event: &Event, sender: &crate::LocalMidiPublisher) {
-    if let Some((control, value)) = handle_filter_submenu(event) {
-        sender
-            .publish(midi_msg::MidiMsg::ChannelVoice {
-                channel: Channel::Ch1,
-                msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                    control: midi_msg::ControlChange::CC { control, value },
-                },
-            })
-            .await;
-    }
-}
-
-async fn handle_envelope_rotation(
-    event: &Event,
-    synth_active: bool,
-    sender: &crate::LocalMidiPublisher,
-) {
-    if event.id < 4 {
-        let command = EnvelopeCommand::Adjust {
-            parameter: event.id,
-            clockwise: event.value == encoder::ENCODER_CLOCKWISE,
-        };
-        sender
-            .publish(midi_msg::MidiMsg::ChannelVoice {
-                channel: if synth_active {
-                    Channel::Ch1
-                } else {
-                    Channel::Ch2
-                },
-                msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                    control: midi_msg::ControlChange::CC {
-                        control: ENVELOPE_CONTROL,
-                        value: command.value(),
-                    },
-                },
-            })
-            .await;
-    }
-}
-
-async fn handle_fm_rotation(event: &Event, sender: &crate::LocalMidiPublisher) {
-    if let Some((control, value)) = handle_fm_submenu(event) {
-        sender
-            .publish(midi_msg::MidiMsg::ChannelVoice {
-                channel: Channel::Ch1,
-                msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                    control: midi_msg::ControlChange::CC { control, value },
-                },
-            })
-            .await;
-    }
-}
-
-async fn handle_patch_browser_rotation(event: &Event, selected_patch: &mut u8, patch_count: usize) {
-    if event.id == 3 && patch_count > 0 {
-        *selected_patch = if event.value == encoder::ENCODER_CLOCKWISE {
-            if *selected_patch == 0 {
-                (patch_count - 1) as u8
-            } else {
-                *selected_patch - 1
-            }
-        } else {
-            ((*selected_patch as usize + 1) % patch_count) as u8
-        };
-        NAVIGATION_SIGNAL
-            .send(Event {
-                event_identifier: GUI_MENU_ROTATION_EVENT_IDENTIFIER,
-                id: event.id,
-                value: event.value,
-            })
-            .await;
-    }
-}
-
-async fn handle_main_menu_rotation(
-    event: &Event,
-    volume: &mut u8,
-    sender: &crate::LocalMidiPublisher,
-) {
-    match event.id {
-        0 => {
-            change_headphone_volume(volume, event.value == encoder::ENCODER_CLOCKWISE).await;
-        }
-        1 | 2 => {
-            if let Some((control, value)) = handle_main_menu_filter(event) {
-                sender
-                    .publish(midi_msg::MidiMsg::ChannelVoice {
-                        channel: Channel::Ch1,
-                        msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                            control: midi_msg::ControlChange::CC { control, value },
-                        },
-                    })
-                    .await;
-            }
-        }
-        3 => {
-            NAVIGATION_SIGNAL
-                .send(Event {
-                    event_identifier: GUI_MENU_ROTATION_EVENT_IDENTIFIER,
-                    id: event.id,
-                    value: event.value,
-                })
-                .await;
-        }
-        _ => {}
-    }
-}
-
-async fn handle_led_show_rotation(
-    event: &Event,
-    led_brightness: &mut u8,
-    led_color_index: &mut u8,
-    note_led_color: &mut smart_leds::RGB8,
-    encoder_mode: EncoderMode,
-    leds_enabled: bool,
-    surround_enabled: bool,
-    keypad_octave_shift: i8,
-) {
-    match event.id {
-        0 => {
-            *led_brightness = if event.value == encoder::ENCODER_CLOCKWISE {
-                led_brightness.saturating_add(5)
-            } else {
-                led_brightness.saturating_sub(5)
-            };
-            LED_BRIGHTNESS_CHANNEL.send(*led_brightness).await;
-            NAVIGATION_SIGNAL
-                .send(Event {
-                    event_identifier: LED_SHOW_CHANGED_EVENT_IDENTIFIER,
-                    id: 0,
-                    value: *led_brightness as u16,
-                })
-                .await;
-        }
-        1 => {
-            *led_color_index = if event.value == encoder::ENCODER_CLOCKWISE {
-                (*led_color_index + 1) % LED_COLOR_NAMES.len() as u8
-            } else {
-                (*led_color_index + LED_COLOR_NAMES.len() as u8 - 1) % LED_COLOR_NAMES.len() as u8
-            };
-            *note_led_color = led_color(*led_color_index);
-            set_encoder_led_colors(*led_color_index, encoder_mode).await;
-            set_action_key_led_colors(
-                *led_color_index,
-                encoder_mode,
-                leds_enabled,
-                surround_enabled,
-            )
-            .await;
-            set_octave_led_colors(*led_color_index, keypad_octave_shift).await;
-            NAVIGATION_SIGNAL
-                .send(Event {
-                    event_identifier: LED_SHOW_CHANGED_EVENT_IDENTIFIER,
-                    id: 1,
-                    value: *led_color_index as u16,
-                })
-                .await;
-        }
-        _ => {}
-    }
-}
-
-async fn enter_envelope_menu(sender: &crate::LocalMidiPublisher) {
-    NAVIGATION_SIGNAL
-        .send(Event {
-            event_identifier: ENVELOPE_CHANGED_EVENT_IDENTIFIER,
-            id: ENVELOPE_MODE_EVENT_ID,
-            value: 1,
-        })
-        .await;
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control: ENVELOPE_CONTROL,
-                    value: EnvelopeCommand::Refresh.value(),
-                },
-            },
-        })
-        .await;
-}
-
-async fn enter_voice_menu(sender: &crate::LocalMidiPublisher) {
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control: FM_STATUS_CONTROL,
-                    value: 0,
-                },
-            },
-        })
-        .await;
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control: VOICE_STATUS_CONTROL,
-                    value: 0,
-                },
-            },
-        })
-        .await;
-}
-
-async fn enter_mix_menu(sender: &crate::LocalMidiPublisher) {
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control: MIX_REFRESH_CONTROL,
-                    value: 0,
-                },
-            },
-        })
-        .await;
-}
-
-async fn enter_routing_menu(sender: &crate::LocalMidiPublisher) {
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control: ROUTING_STATUS_CONTROL,
-                    value: 0,
-                },
-            },
-        })
-        .await;
-}
-
-async fn enter_machine_mode_menu(sender: &crate::LocalMidiPublisher) {
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control: MACHINE_MODE_STATUS_CONTROL,
-                    value: 0,
-                },
-            },
-        })
-        .await;
-}
-
-async fn enter_sensor_menu(
-    touch_enabled: bool,
-    tilt_enabled: bool,
-    tilt_route: TiltRoute,
-    selected_chord_mode: touch_matrix::ChordMode,
-    tilt_readings: &[Option<u8>; 2],
-) {
-    notify_sensor_setting(SENSOR_TOUCH_STATE_EVENT, u16::from(touch_enabled)).await;
-    notify_sensor_setting(SENSOR_TILT_STATE_EVENT, u16::from(tilt_enabled)).await;
-    notify_sensor_setting(SENSOR_ROUTE_EVENT, tilt_route as u16).await;
-    notify_sensor_setting(SENSOR_CHORD_MODE_EVENT, selected_chord_mode as u8 as u16).await;
-    if tilt_readings.iter().all(Option::is_none) {
-        notify_sensor_setting(SENSOR_TILT_UNAVAILABLE_EVENT, 0).await;
-    } else {
-        for (axis, reading) in tilt_readings.iter().enumerate() {
-            if let Some(value) = reading {
-                notify_sensor_setting(SENSOR_TILT_X_EVENT + axis as u8, u16::from(*value)).await;
-            }
-        }
-    }
-}
-
-async fn enter_lfo_menu(pair: u8, sender: &crate::LocalMidiPublisher) {
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control: LFO_STATUS_CONTROL,
-                    value: pair,
-                },
-            },
-        })
-        .await;
-}
-
-async fn enter_overdrive_menu(sender: &crate::LocalMidiPublisher) {
-    NAVIGATION_SIGNAL
-        .send(Event {
-            event_identifier: OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
-            id: OVERDRIVE_MODE_EVENT_ID,
-            value: 1,
-        })
-        .await;
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control: OVERDRIVE_STATUS_CONTROL,
-                    value: 0,
-                },
-            },
-        })
-        .await;
-}
-
-async fn enter_delay_menu(sender: &crate::LocalMidiPublisher) {
-    NAVIGATION_SIGNAL
-        .send(Event {
-            event_identifier: DELAY_CHANGED_EVENT_IDENTIFIER,
-            id: DELAY_MODE_EVENT_ID,
-            value: 1,
-        })
-        .await;
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control: DELAY_STATUS_CONTROL,
-                    value: 0,
-                },
-            },
-        })
-        .await;
-}
-
-async fn enter_flanger_menu(sender: &crate::LocalMidiPublisher) {
-    NAVIGATION_SIGNAL
-        .send(Event {
-            event_identifier: FLANGER_CHANGED_EVENT_IDENTIFIER,
-            id: FLANGER_MODE_EVENT_ID,
-            value: 1,
-        })
-        .await;
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control: FLANGER_STATUS_CONTROL,
-                    value: 0,
-                },
-            },
-        })
-        .await;
-}
-
-async fn enter_bitcrunch_menu(sender: &crate::LocalMidiPublisher) {
-    NAVIGATION_SIGNAL
-        .send(Event {
-            event_identifier: BITCRUNCH_CHANGED_EVENT_IDENTIFIER,
-            id: BITCRUNCH_MODE_EVENT_ID,
-            value: 1,
-        })
-        .await;
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control: BITCRUNCH_STATUS_CONTROL,
-                    value: 0,
-                },
-            },
-        })
-        .await;
-}
-
-async fn enter_led_show_menu(led_brightness: u8, led_color_index: u8, leds_enabled: bool) {
-    LED_POWER_CHANNEL.send(leds_enabled).await;
-    for (id, value) in [
-        (0, led_brightness as u16),
-        (1, led_color_index as u16),
-        (2, leds_enabled as u16),
-    ] {
-        NAVIGATION_SIGNAL
-            .send(Event {
-                event_identifier: LED_SHOW_CHANGED_EVENT_IDENTIFIER,
-                id,
-                value,
-            })
-            .await;
-    }
-}
-
-async fn enter_filter_menu(sender: &crate::LocalMidiPublisher) {
-    NAVIGATION_SIGNAL
-        .send(Event {
-            event_identifier: FILTER_CHANGED_EVENT_IDENTIFIER,
-            id: FILTER_MODE_EVENT_ID,
-            value: 1,
-        })
-        .await;
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control: FILTER_STATUS_CONTROL,
-                    value: 0,
-                },
-            },
-        })
-        .await;
-}
-
-async fn handle_machine_fm_key(sender: &crate::LocalMidiPublisher) {
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control: MACHINE_FM_TOGGLE_CONTROL,
-                    value: 0,
-                },
-            },
-        })
-        .await;
-}
-
-async fn handle_envelope_reverse_key(sender: &crate::LocalMidiPublisher) {
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control: ENVELOPE_CONTROL,
-                    value: EnvelopeCommand::ToggleReverse.value(),
-                },
-            },
-        })
-        .await;
-}
-
-async fn handle_envelope_select_key(sender: &crate::LocalMidiPublisher) {
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control: ENVELOPE_CONTROL,
-                    value: EnvelopeCommand::Select.value(),
-                },
-            },
-        })
-        .await;
-}
-
-async fn handle_voice_select_key(sender: &crate::LocalMidiPublisher) {
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control: VOICE_SELECT_CONTROL,
-                    value: 0,
-                },
-            },
-        })
-        .await;
-}
-
-async fn handle_filter_enable_key(sender: &crate::LocalMidiPublisher) {
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control: FILTER_ENABLE_CONTROL,
-                    value: 0,
-                },
-            },
-        })
-        .await;
-}
-
-async fn handle_filter_slope_key(sender: &crate::LocalMidiPublisher) {
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control: FILTER_SLOPE_CONTROL,
-                    value: 0,
-                },
-            },
-        })
-        .await;
-}
-
-async fn handle_overdrive_enable_key(sender: &crate::LocalMidiPublisher) {
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control: OVERDRIVE_ENABLE_CONTROL,
-                    value: 0,
-                },
-            },
-        })
-        .await;
-}
-
-async fn handle_delay_enable_key(sender: &crate::LocalMidiPublisher) {
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control: DELAY_ENABLE_CONTROL,
-                    value: 0,
-                },
-            },
-        })
-        .await;
-}
-
-async fn handle_flanger_enable_key(sender: &crate::LocalMidiPublisher) {
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control: FLANGER_ENABLE_CONTROL,
-                    value: 0,
-                },
-            },
-        })
-        .await;
-}
-
-async fn handle_bitcrunch_enable_key(sender: &crate::LocalMidiPublisher) {
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control: BITCRUNCH_ENABLE_CONTROL,
-                    value: 0,
-                },
-            },
-        })
-        .await;
-}
-
-async fn handle_machine_surround_key(
-    surround_enabled: &mut bool,
-    led_color_index: u8,
-    encoder_mode: EncoderMode,
-    leds_enabled: bool,
-) {
-    *surround_enabled = !*surround_enabled;
-    set_action_key_led_colors(
-        led_color_index,
-        encoder_mode,
-        leds_enabled,
-        *surround_enabled,
-    )
-    .await;
-    CODEC_SIGNAL
-        .send(CodecEvent::SetSurroundEnabled(*surround_enabled))
-        .await;
-    NAVIGATION_SIGNAL
-        .send(Event {
-            event_identifier: SURROUND_CHANGED_EVENT_IDENTIFIER,
-            id: SURROUND_ENABLED_EVENT_ID,
-            value: u16::from(*surround_enabled),
-        })
-        .await;
-}
-
-async fn handle_sensor_key(
-    key_id: u8,
-    touch_enabled: &mut bool,
-    tilt_enabled: &mut bool,
-    selected_chord_mode: &mut touch_matrix::ChordMode,
-    tilt_route: TiltRoute,
-    sender: &crate::LocalMidiPublisher,
-) {
-    if key_id == FM_KEY_ID {
-        *touch_enabled = !*touch_enabled;
-        TOUCH_SENSOR_ENABLED.store(*touch_enabled, Ordering::Release);
-        if !*touch_enabled {
-            *selected_chord_mode = touch_matrix::ChordMode::None;
-            NAVIGATION_SIGNAL
-                .send(Event {
-                    event_identifier: CHORD_CHANGED_EVENT_IDENTIFIER,
-                    id: *selected_chord_mode as u8,
-                    value: 0,
-                })
-                .await;
-            notify_sensor_setting(SENSOR_CHORD_MODE_EVENT, *selected_chord_mode as u8 as u16).await;
-        }
-        notify_sensor_setting(SENSOR_TOUCH_STATE_EVENT, u16::from(*touch_enabled)).await;
-    } else {
-        *tilt_enabled = !*tilt_enabled;
-        TILT_SENSOR_ENABLED.store(*tilt_enabled, Ordering::Release);
-        if !*tilt_enabled && tilt_route.controls_pitch() {
-            sender
-                .publish(midi_msg::MidiMsg::ChannelVoice {
-                    channel: Channel::Ch1,
-                    msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                        control: midi_msg::ControlChange::CC {
-                            control: TILT_PITCH_CONTROL,
-                            value: 64,
-                        },
-                    },
-                })
-                .await;
-        }
-        notify_sensor_setting(SENSOR_TILT_STATE_EVENT, u16::from(*tilt_enabled)).await;
-    }
-}
-
-async fn handle_midi_menu_key(
-    key_id: u8,
-    led_color_index: u8,
-    encoder_mode: EncoderMode,
-    leds_enabled: bool,
-    surround_enabled: bool,
-) {
-    let (enabled, option_id) = if key_id == MIDI_USB_KEY_ID {
-        let enabled = !crate::USB_MIDI_ENABLED.load(Ordering::Acquire);
-        crate::USB_MIDI_ENABLED.store(enabled, Ordering::Release);
-        if !enabled {
-            crate::midi_output::USB_OUT.clear();
-        }
-        (enabled, 0)
-    } else {
-        let enabled = !crate::UART_MIDI_ENABLED.load(Ordering::Acquire);
-        crate::UART_MIDI_ENABLED.store(enabled, Ordering::Release);
-        if !enabled {
-            crate::midi_output::UART_OUT.clear();
-        }
-        (enabled, 1)
-    };
-    set_action_key_led_colors(
-        led_color_index,
-        encoder_mode,
-        leds_enabled,
-        surround_enabled,
-    )
-    .await;
-    NAVIGATION_SIGNAL
-        .send(Event {
-            event_identifier: MIDI_CHANGED_EVENT_IDENTIFIER,
-            id: option_id,
-            value: enabled as u16,
-        })
-        .await;
-}
-
-async fn handle_voice_page_key(
-    voice_page: VoicePage,
-    encoder_mode: &mut EncoderMode,
-    led_color_index: u8,
-) {
-    *encoder_mode = EncoderMode::Menu {
-        option: GuiMenuOption::Voices,
-        tuning: voice_page == VoicePage::Tuning,
-    }
-    .with_fm(FM_ENABLED.load(Ordering::Acquire));
-    set_encoder_led_colors(led_color_index, *encoder_mode).await;
-    NAVIGATION_SIGNAL
-        .send(Event {
-            event_identifier: VOICE_PAGE_CHANGED_EVENT_IDENTIFIER,
-            id: 0,
-            value: u16::from(voice_page == VoicePage::Tuning),
-        })
-        .await;
-}
-
-async fn handle_patch_load_key(selected_patch: u8, sender: &crate::LocalMidiPublisher) {
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ProgramChange {
-                program: selected_patch,
-            },
-        })
-        .await;
-    NAVIGATION_SIGNAL
-        .send(Event {
-            event_identifier: PATCH_SELECTION_EVENT_IDENTIFIER,
-            id: selected_patch,
-            value: 2,
-        })
-        .await;
-}
-
-async fn handle_patch_save_key(selected_patch: u8, sender: &crate::LocalMidiPublisher) {
-    NAVIGATION_SIGNAL
-        .send(Event {
-            event_identifier: PATCH_SAVE_STARTED_EVENT_IDENTIFIER,
-            id: selected_patch,
-            value: 0,
-        })
-        .await;
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control: PATCH_SAVE_INDEX_HIGH_CONTROL,
-                    value: selected_patch >> 7,
-                },
-            },
-        })
-        .await;
-    sender
-        .publish(midi_msg::MidiMsg::ChannelVoice {
-            channel: Channel::Ch1,
-            msg: midi_msg::ChannelVoiceMsg::ControlChange {
-                control: midi_msg::ControlChange::CC {
-                    control: PATCH_SAVE_CONTROL,
-                    value: selected_patch & 0x7F,
-                },
-            },
-        })
-        .await;
-}
-
-async fn handle_led_show_key(
-    leds_enabled: &mut bool,
-    led_color_index: u8,
-    encoder_mode: EncoderMode,
-    surround_enabled: bool,
-) {
-    *leds_enabled = !*leds_enabled;
-    set_action_key_led_colors(
-        led_color_index,
-        encoder_mode,
-        *leds_enabled,
-        surround_enabled,
-    )
-    .await;
-    LED_POWER_CHANNEL.send(*leds_enabled).await;
-    NAVIGATION_SIGNAL
-        .send(Event {
-            event_identifier: LED_SHOW_CHANGED_EVENT_IDENTIFIER,
-            id: 2,
-            value: *leds_enabled as u16,
-        })
-        .await;
-}
-
-fn handle_delay_menu_submenu(event: &Event) -> Option<(u8, u8)> {
-    let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
-    match event.id {
-        0 => Some((DELAY_TIME_CONTROL, value)),
-        1 => Some((DELAY_MIX_CONTROL, value)),
-        2 => Some((DELAY_FEEDBACK_CONTROL, value)),
-        _ => None,
-    }
-}
-
-fn handle_fm_submenu(event: &Event) -> Option<(u8, u8)> {
-    let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
-    match event.id {
-        0 => Some((FM_CARRIER_WAVEFORM_CONTROL, value)),
-        1 => Some((FM_WAVEFORM_CONTROL, value)),
-        2 => Some((FM_RATIO_CONTROL, value)),
-        3 => Some((FM_DEPTH_CONTROL, value)),
-        _ => None,
-    }
-}
 
 #[embassy_executor::task]
 pub async fn mapping_task() {
@@ -1667,7 +274,6 @@ pub async fn mapping_task() {
     let base = 36;
     let mut keypad_octave_shift = INITIAL_KEYPAD_OCTAVE_SHIFT;
     let synth_active = true;
-    let seq_active = false;
 
     let mut volume = INITIAL_VOLUME;
     let mut dac_volume = INITIAL_DAC_VOLUME;
@@ -1726,8 +332,6 @@ pub async fn mapping_task() {
     .await;
     set_octave_led_colors(led_color_index, keypad_octave_shift).await;
 
-    let mut lane = 0;
-    let mut pattern = 0;
     let mut active_notes: [Option<ActiveNotes>; 25] = [None; 25];
     let mut selected_chord_mode = touch_matrix::ChordMode::None;
     TOUCH_SENSOR_ENABLED.store(touch_enabled, Ordering::Release);
@@ -2343,7 +947,7 @@ pub async fn mapping_task() {
                     }
                 }
             }
-            // Key press: handles octave shifts, mode/effect toggles, and note-on or sequencer actions.
+            // Key press: handles octave shifts, mode/effect toggles, and note-on actions.
             keyboard_input::KEYPAD_EVENT_DOWN => {
                 if machine_mode_menu_active && event.id == OVERDRIVE_KEY_ID {
                     handle_machine_fm_key(&sender).await;
@@ -2409,7 +1013,7 @@ pub async fn mapping_task() {
                     suppress_key_release = Some(event.id);
                     continue;
                 }
-                if patch_selection_mode && !seq_active && synth_active {
+                if patch_selection_mode && synth_active {
                     match event.id {
                         FM_KEY_ID => {
                             handle_patch_load_key(selected_patch, &sender).await;
@@ -2501,7 +1105,6 @@ pub async fn mapping_task() {
                 let mut led_remap = REMAP_MIDI_LED[event.id as usize];
 
                 if midi_menu_active
-                    && !seq_active
                     && synth_active
                     && matches!(event.id, MIDI_USB_KEY_ID | MIDI_UART_KEY_ID)
                 {
@@ -2516,11 +1119,7 @@ pub async fn mapping_task() {
                     continue;
                 }
 
-                if seq_active {
-                    remap = REMAP_SEQ[event.id as usize];
-                }
-
-                if filter_menu_active && !voice_parameters_active && !seq_active && synth_active {
+                if filter_menu_active && !voice_parameters_active && synth_active {
                     if event.id == FILTER_SLOPE_KEY_ID {
                         remap = 99;
                         led_remap = 99;
@@ -2535,7 +1134,6 @@ pub async fn mapping_task() {
                     && !envelope_menu_active
                     && !voice_parameters_active
                     && !filter_menu_active
-                    && !seq_active
                     && synth_active
                 {
                     envelope_edit_mode = !envelope_edit_mode;
@@ -2612,7 +1210,6 @@ pub async fn mapping_task() {
                 if event.id == OVERDRIVE_KEY_ID
                     && !voice_parameters_active
                     && !filter_menu_active
-                    && !seq_active
                     && synth_active
                 {
                     overdrive_edit_mode = !overdrive_edit_mode;
@@ -2689,7 +1286,6 @@ pub async fn mapping_task() {
                 if event.id == DELAY_KEY_ID
                     && !voice_parameters_active
                     && !filter_menu_active
-                    && !seq_active
                     && synth_active
                 {
                     delay_edit_mode = !delay_edit_mode;
@@ -2763,7 +1359,7 @@ pub async fn mapping_task() {
                     }
                 }
 
-                if event.id == FM_KEY_ID && led_show_menu_active && !seq_active && synth_active {
+                if event.id == FM_KEY_ID && led_show_menu_active && synth_active {
                     handle_led_show_key(
                         &mut leds_enabled,
                         led_color_index,
@@ -2774,43 +1370,34 @@ pub async fn mapping_task() {
                 } else if event.id == FILTER_ENABLE_KEY_ID
                     && filter_menu_active
                     && !voice_parameters_active
-                    && !seq_active
                     && synth_active
                 {
                     handle_filter_enable_key(&sender).await;
                 } else if event.id == FM_KEY_ID
                     && overdrive_menu_active
                     && !voice_parameters_active
-                    && !seq_active
                     && synth_active
                 {
                     handle_overdrive_enable_key(&sender).await;
                 } else if event.id == FM_KEY_ID
                     && delay_menu_active
                     && !voice_parameters_active
-                    && !seq_active
                     && synth_active
                 {
                     handle_delay_enable_key(&sender).await;
                 } else if event.id == FM_KEY_ID
                     && flanger_menu_active
                     && !voice_parameters_active
-                    && !seq_active
                     && synth_active
                 {
                     handle_flanger_enable_key(&sender).await;
                 } else if event.id == FM_KEY_ID
                     && bitcrunch_menu_active
                     && !voice_parameters_active
-                    && !seq_active
                     && synth_active
                 {
                     handle_bitcrunch_enable_key(&sender).await;
-                } else if event.id == FM_KEY_ID
-                    && !voice_parameters_active
-                    && !seq_active
-                    && synth_active
-                {
+                } else if event.id == FM_KEY_ID && !voice_parameters_active && synth_active {
                     fm_edit_mode = !fm_edit_mode;
                     if fm_edit_mode && envelope_edit_mode {
                         envelope_edit_mode = false;
@@ -2883,245 +1470,98 @@ pub async fn mapping_task() {
                 }
 
                 if remap != 99 {
-                    if !seq_active {
-                        let intervals = selected_chord_mode.intervals();
-                        let mut notes = ActiveNotes::default();
-                        for (index, interval) in intervals.iter().enumerate() {
-                            let note = ((base as i16 + remap as i16 + *interval as i16)
-                                + keypad_octave_shift as i16 * 12)
-                                as u8;
-                            notes.notes[index] = note;
-                            notes.len += 1;
-                            let message = midi_msg::MidiMsg::ChannelVoice {
-                                channel: if synth_active {
-                                    Channel::Ch1
-                                } else {
-                                    Channel::Ch2
-                                },
-                                msg: midi_msg::ChannelVoiceMsg::NoteOn {
-                                    note,
-                                    velocity: VEL,
-                                },
-                            };
-                            crate::midi_output::send_local_note(&message);
-                            sender.publish(message).await;
-                        }
-                        active_notes[event.id as usize] = Some(notes);
-                    } else {
-                        /*    SEQUENCE_KEY_CHANNEL
-                        .send(KeyEvent {
-                            event: EventType::ChangeSeqKey,
-                            id: remap,
-                            value: lane,
-                        })
-                        .await;*/
+                    let intervals = selected_chord_mode.intervals();
+                    let mut notes = ActiveNotes::default();
+                    for (index, interval) in intervals.iter().enumerate() {
+                        let note = ((base as i16 + remap as i16 + *interval as i16)
+                            + keypad_octave_shift as i16 * 12)
+                            as u8;
+                        notes.notes[index] = note;
+                        notes.len += 1;
+                        let message = midi_msg::MidiMsg::ChannelVoice {
+                            channel: if synth_active {
+                                Channel::Ch1
+                            } else {
+                                Channel::Ch2
+                            },
+                            msg: midi_msg::ChannelVoiceMsg::NoteOn {
+                                note,
+                                velocity: VEL,
+                            },
+                        };
+                        crate::midi_output::send_local_note(&message);
+                        sender.publish(message).await;
                     }
+                    active_notes[event.id as usize] = Some(notes);
                 } else if event.id != FM_KEY_ID && !voice_parameters_active {
                     println!("no node {}", event.id);
-                    match event.id {
-                        13
-                            if seq_active
-                                && pattern > 0 => {
-                                    pattern -= 1;
-                                    println!("pattern {}", pattern);
-                                    /*
-                                    SEQUENCE_KEY_CHANNEL
-                                        .send(KeyEvent {
-                                            event: EventType::ChangeSeqPattern,
-                                            id: 0,
-                                            value: pattern,
-                                        })
-                                        .await;*/
-                                }
-                        14
-                            //if synth_active { base += 12; }
-                            if seq_active
-                                && pattern < (MAX_AMOUNT_OF_PATTERNS - 1) as u16 => {
-                                    pattern += 1;
-                                    println!("pattern {}", pattern);
-                                    /*
-                                    SEQUENCE_KEY_CHANNEL
-                                        .send(KeyEvent {
-                                            event: EventType::ChangeSeqPattern,
-                                            id: 0,
-                                            value: pattern,
-                                        })
-                                        .await;
-                                    */
-                                }
-                        18
-                            if seq_active => {
-                                /*
-                                SEQUENCE_KEY_CHANNEL
-                                    .send(KeyEvent {
-                                        event: EventType::PlayActiveLaneNoteSeq,
-                                        id: 0,
-                                        value: 0,
-                                    })
-                                    .await;
-                                */
-                            }
-                        23
-                            if seq_active => {
-                                /*
-                                SEQUENCE_KEY_CHANNEL
-                                    .send(KeyEvent {
-                                        event: EventType::StartStopSeqPattern,
-                                        id: 0,
-                                        value: 0,
-                                    })
-                                    .await;
-                                */
-                            }
-
-                            //TILT_SIGNAL.send(EventType::TiltNoteDown).await;
-                        19 => {
-                            /*
-                            NAVIGATION_SIGNAL
-                                .send(KeyEvent {
-                                    event: EventType::MenuLeft,
-                                    id: 0,
-                                    value: 0,
-                                })
-                                .await;
-                            */
-                            //TILT_SIGNAL.send(EventType::TiltNoteDown).await;
-                        }
-                        //C2
-                        20
-                            //   base = 36;
-                            if seq_active
-                                && lane > 0 => {
-                                    lane -= 1;
-                                    /*
-                                    SEQUENCE_KEY_CHANNEL
-                                        .send(KeyEvent {
-                                            event: EventType::ChangeSeqLane,
-                                            id: 0,
-                                            value: lane,
-                                        })
-                                        .await;
-                                    */
-                                }
-                            /*
-                            NAVIGATION_SIGNAL
-                                .send(KeyEvent {
-                                    event: EventType::MenuUp,
-                                    id: 0,
-                                    value: 0,
-                                })
-                                .await;
-                            */
-                        //C3
-                        21 => {
-                            //    base = 48;
-                            /*
-                            NAVIGATION_SIGNAL
-                                .send(KeyEvent {
-                                    event: EventType::MenuRight,
-                                    id: 0,
-                                    value: 0,
-                                })
-                                .await;
-                             */
-                        }
-                        //C4
-                        22 => {
-                            // base = 60;
-                            /*
-                            if seq_active {
-                                if lane < (AMOUNT_OF_LANES - 1) as u16 {
-                                    lane = lane + 1;
-                                    SEQUENCE_KEY_CHANNEL
-                                        .send(KeyEvent {
-                                            event: EventType::ChangeSeqLane,
-                                            id: 0,
-                                            value: lane,
-                                        })
-                                        .await;
-                                }
-                            }
-
-                            NAVIGATION_SIGNAL
-                                .send(KeyEvent {
-                                    event: EventType::MenuDown,
-                                    id: 0,
-                                    value: 0,
-                                })
-                                .await;
-                            */
-                        }
-                        _ => {}
+                }
+                if !voice_parameters_active && !filter_menu_active && !led_show_menu_active {
+                    if event.id == ENVELOPE_KEY_ID {
+                        led_remap = ENVELOPE_KEY_LED_ID;
+                    } else if event.id == OVERDRIVE_KEY_ID {
+                        led_remap = OVERDRIVE_KEY_LED_ID;
+                    } else if event.id == DELAY_KEY_ID {
+                        led_remap = DELAY_KEY_LED_ID;
+                    } else if event.id == FM_KEY_ID {
+                        led_remap = FM_KEY_LED_ID;
                     }
-                };
-                if !seq_active {
-                    if !voice_parameters_active && !filter_menu_active && !led_show_menu_active {
-                        if event.id == ENVELOPE_KEY_ID {
-                            led_remap = ENVELOPE_KEY_LED_ID;
-                        } else if event.id == OVERDRIVE_KEY_ID {
-                            led_remap = OVERDRIVE_KEY_LED_ID;
-                        } else if event.id == DELAY_KEY_ID {
-                            led_remap = DELAY_KEY_LED_ID;
-                        } else if event.id == FM_KEY_ID {
-                            led_remap = FM_KEY_LED_ID;
-                        }
-                    }
-                    if bitcrunch_menu_active && event.id == FM_KEY_ID {
-                        led_remap = 99;
-                    }
-                    if action_key_highlighted(event.id, encoder_mode) {
-                        led_remap = 99;
-                    }
-                    if led_remap != 99 {
-                        LED_MESSAGE_CHANNEL
-                            .send(LedMessage {
-                                color: if !voice_parameters_active
-                                    && !filter_menu_active
-                                    && !led_show_menu_active
-                                    && event.id == ENVELOPE_KEY_ID
-                                {
-                                    if envelope_edit_mode {
-                                        colors::BLUE
-                                    } else {
-                                        colors::BLACK
-                                    }
-                                } else if !voice_parameters_active
-                                    && !filter_menu_active
-                                    && !led_show_menu_active
-                                    && event.id == OVERDRIVE_KEY_ID
-                                {
-                                    if overdrive_edit_mode {
-                                        colors::BLUE
-                                    } else {
-                                        colors::BLACK
-                                    }
-                                } else if !voice_parameters_active
-                                    && !filter_menu_active
-                                    && !led_show_menu_active
-                                    && event.id == DELAY_KEY_ID
-                                {
-                                    if delay_edit_mode {
-                                        colors::BLUE
-                                    } else {
-                                        colors::BLACK
-                                    }
-                                } else if !voice_parameters_active
-                                    && !filter_menu_active
-                                    && !led_show_menu_active
-                                    && event.id == FM_KEY_ID
-                                {
-                                    if fm_edit_mode {
-                                        colors::BLUE
-                                    } else {
-                                        colors::BLACK
-                                    }
+                }
+                if bitcrunch_menu_active && event.id == FM_KEY_ID {
+                    led_remap = 99;
+                }
+                if action_key_highlighted(event.id, encoder_mode) {
+                    led_remap = 99;
+                }
+                if led_remap != 99 {
+                    LED_MESSAGE_CHANNEL
+                        .send(LedMessage {
+                            color: if !voice_parameters_active
+                                && !filter_menu_active
+                                && !led_show_menu_active
+                                && event.id == ENVELOPE_KEY_ID
+                            {
+                                if envelope_edit_mode {
+                                    colors::BLUE
                                 } else {
-                                    note_led_color
-                                },
-                                id: led_remap,
-                            })
-                            .await;
-                    }
+                                    colors::BLACK
+                                }
+                            } else if !voice_parameters_active
+                                && !filter_menu_active
+                                && !led_show_menu_active
+                                && event.id == OVERDRIVE_KEY_ID
+                            {
+                                if overdrive_edit_mode {
+                                    colors::BLUE
+                                } else {
+                                    colors::BLACK
+                                }
+                            } else if !voice_parameters_active
+                                && !filter_menu_active
+                                && !led_show_menu_active
+                                && event.id == DELAY_KEY_ID
+                            {
+                                if delay_edit_mode {
+                                    colors::BLUE
+                                } else {
+                                    colors::BLACK
+                                }
+                            } else if !voice_parameters_active
+                                && !filter_menu_active
+                                && !led_show_menu_active
+                                && event.id == FM_KEY_ID
+                            {
+                                if fm_edit_mode {
+                                    colors::BLUE
+                                } else {
+                                    colors::BLACK
+                                }
+                            } else {
+                                note_led_color
+                            },
+                            id: led_remap,
+                        })
+                        .await;
                 }
             }
 
@@ -3165,7 +1605,6 @@ pub async fn mapping_task() {
                     led_remap = 99;
                 }
                 if filter_menu_active
-                    && !seq_active
                     && matches!(event.id, FILTER_ENABLE_KEY_ID | FILTER_SLOPE_KEY_ID)
                 {
                     remap = 99;
@@ -3186,28 +1625,24 @@ pub async fn mapping_task() {
                     led_remap = 99;
                 }
                 if event.id == ENVELOPE_KEY_ID
-                    && !seq_active
                     && !voice_parameters_active
                     && !filter_menu_active
                     && !led_show_menu_active
                 {
                     led_remap = ENVELOPE_KEY_LED_ID;
                 } else if event.id == OVERDRIVE_KEY_ID
-                    && !seq_active
                     && !voice_parameters_active
                     && !filter_menu_active
                     && !led_show_menu_active
                 {
                     led_remap = OVERDRIVE_KEY_LED_ID;
                 } else if event.id == DELAY_KEY_ID
-                    && !seq_active
                     && !voice_parameters_active
                     && !filter_menu_active
                     && !led_show_menu_active
                 {
                     led_remap = DELAY_KEY_LED_ID;
                 } else if event.id == FM_KEY_ID
-                    && !seq_active
                     && !voice_parameters_active
                     && !filter_menu_active
                     && !led_show_menu_active
@@ -3244,7 +1679,7 @@ pub async fn mapping_task() {
                         sender.publish(message).await;
                     }
                 }
-                if !seq_active && led_remap != 99 {
+                if led_remap != 99 {
                     let keep_edit_led = (event.id == ENVELOPE_KEY_ID && envelope_edit_mode)
                         || (event.id == OVERDRIVE_KEY_ID && overdrive_edit_mode)
                         || (event.id == DELAY_KEY_ID && delay_edit_mode);
@@ -3262,5 +1697,1386 @@ pub async fn mapping_task() {
             // Ignore event kinds that are not handled by this mapping task.
             _ => {}
         }
+    }
+}
+
+
+const fn gui_menu_option_index(option: GuiMenuOption) -> usize {
+    let mut index = 0;
+    while index < GUI_MENU_OPTIONS.len() {
+        if GUI_MENU_OPTIONS[index] as u8 == option as u8 {
+            return index;
+        }
+        index += 1;
+    }
+    panic!("required GUI menu option is missing")
+}
+
+fn step_surround_depth(depth: u8, clockwise: bool) -> u8 {
+    let depth = depth.clamp(MIN_SURROUND_DEPTH, MAX_SURROUND_DEPTH);
+    if clockwise {
+        depth.saturating_add(1).min(MAX_SURROUND_DEPTH)
+    } else {
+        depth.saturating_sub(1).max(MIN_SURROUND_DEPTH)
+    }
+}
+
+async fn enter_envelope_menu(sender: &crate::LocalMidiPublisher) {
+    NAVIGATION_SIGNAL
+        .send(Event {
+            event_identifier: ENVELOPE_CHANGED_EVENT_IDENTIFIER,
+            id: ENVELOPE_MODE_EVENT_ID,
+            value: 1,
+        })
+        .await;
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control: ENVELOPE_CONTROL,
+                    value: EnvelopeCommand::Refresh.value(),
+                },
+            },
+        })
+        .await;
+}
+
+async fn enter_voice_menu(sender: &crate::LocalMidiPublisher) {
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control: FM_STATUS_CONTROL,
+                    value: 0,
+                },
+            },
+        })
+        .await;
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control: VOICE_STATUS_CONTROL,
+                    value: 0,
+                },
+            },
+        })
+        .await;
+}
+
+async fn enter_mix_menu(sender: &crate::LocalMidiPublisher) {
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control: MIX_REFRESH_CONTROL,
+                    value: 0,
+                },
+            },
+        })
+        .await;
+}
+
+async fn enter_routing_menu(sender: &crate::LocalMidiPublisher) {
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control: ROUTING_STATUS_CONTROL,
+                    value: 0,
+                },
+            },
+        })
+        .await;
+}
+
+async fn enter_machine_mode_menu(sender: &crate::LocalMidiPublisher) {
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control: MACHINE_MODE_STATUS_CONTROL,
+                    value: 0,
+                },
+            },
+        })
+        .await;
+}
+
+async fn enter_sensor_menu(
+    touch_enabled: bool,
+    tilt_enabled: bool,
+    tilt_route: TiltRoute,
+    selected_chord_mode: touch_matrix::ChordMode,
+    tilt_readings: &[Option<u8>; 2],
+) {
+    notify_sensor_setting(SENSOR_TOUCH_STATE_EVENT, u16::from(touch_enabled)).await;
+    notify_sensor_setting(SENSOR_TILT_STATE_EVENT, u16::from(tilt_enabled)).await;
+    notify_sensor_setting(SENSOR_ROUTE_EVENT, tilt_route as u16).await;
+    notify_sensor_setting(SENSOR_CHORD_MODE_EVENT, selected_chord_mode as u8 as u16).await;
+    if tilt_readings.iter().all(Option::is_none) {
+        notify_sensor_setting(SENSOR_TILT_UNAVAILABLE_EVENT, 0).await;
+    } else {
+        for (axis, reading) in tilt_readings.iter().enumerate() {
+            if let Some(value) = reading {
+                notify_sensor_setting(SENSOR_TILT_X_EVENT + axis as u8, u16::from(*value)).await;
+            }
+        }
+    }
+}
+
+async fn enter_lfo_menu(pair: u8, sender: &crate::LocalMidiPublisher) {
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control: LFO_STATUS_CONTROL,
+                    value: pair,
+                },
+            },
+        })
+        .await;
+}
+
+async fn enter_overdrive_menu(sender: &crate::LocalMidiPublisher) {
+    NAVIGATION_SIGNAL
+        .send(Event {
+            event_identifier: OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
+            id: OVERDRIVE_MODE_EVENT_ID,
+            value: 1,
+        })
+        .await;
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control: OVERDRIVE_STATUS_CONTROL,
+                    value: 0,
+                },
+            },
+        })
+        .await;
+}
+
+async fn enter_delay_menu(sender: &crate::LocalMidiPublisher) {
+    NAVIGATION_SIGNAL
+        .send(Event {
+            event_identifier: DELAY_CHANGED_EVENT_IDENTIFIER,
+            id: DELAY_MODE_EVENT_ID,
+            value: 1,
+        })
+        .await;
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control: DELAY_STATUS_CONTROL,
+                    value: 0,
+                },
+            },
+        })
+        .await;
+}
+
+async fn enter_flanger_menu(sender: &crate::LocalMidiPublisher) {
+    NAVIGATION_SIGNAL
+        .send(Event {
+            event_identifier: FLANGER_CHANGED_EVENT_IDENTIFIER,
+            id: FLANGER_MODE_EVENT_ID,
+            value: 1,
+        })
+        .await;
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control: FLANGER_STATUS_CONTROL,
+                    value: 0,
+                },
+            },
+        })
+        .await;
+}
+
+async fn enter_bitcrunch_menu(sender: &crate::LocalMidiPublisher) {
+    NAVIGATION_SIGNAL
+        .send(Event {
+            event_identifier: BITCRUNCH_CHANGED_EVENT_IDENTIFIER,
+            id: BITCRUNCH_MODE_EVENT_ID,
+            value: 1,
+        })
+        .await;
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control: BITCRUNCH_STATUS_CONTROL,
+                    value: 0,
+                },
+            },
+        })
+        .await;
+}
+
+async fn enter_led_show_menu(led_brightness: u8, led_color_index: u8, leds_enabled: bool) {
+    LED_POWER_CHANNEL.send(leds_enabled).await;
+    for (id, value) in [
+        (0, led_brightness as u16),
+        (1, led_color_index as u16),
+        (2, leds_enabled as u16),
+    ] {
+        NAVIGATION_SIGNAL
+            .send(Event {
+                event_identifier: LED_SHOW_CHANGED_EVENT_IDENTIFIER,
+                id,
+                value,
+            })
+            .await;
+    }
+}
+
+async fn enter_filter_menu(sender: &crate::LocalMidiPublisher) {
+    NAVIGATION_SIGNAL
+        .send(Event {
+            event_identifier: FILTER_CHANGED_EVENT_IDENTIFIER,
+            id: FILTER_MODE_EVENT_ID,
+            value: 1,
+        })
+        .await;
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control: FILTER_STATUS_CONTROL,
+                    value: 0,
+                },
+            },
+        })
+        .await;
+}
+
+fn handle_flanger_submenu(event: &Event) -> Option<(u8, u8)> {
+    let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
+    match event.id {
+        0 => Some((FLANGER_BASE_DELAY_CONTROL, value)),
+        1 => Some((FLANGER_DEPTH_CONTROL, value)),
+        2 => Some((FLANGER_RATE_CONTROL, value)),
+        3 => Some((FLANGER_MIX_CONTROL, value)),
+        _ => None,
+    }
+}
+
+fn handle_bitcrunch_submenu(event: &Event) -> Option<(u8, u8)> {
+    let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
+    match event.id {
+        0 => Some((BITCRUNCH_QUANTIZE_STEP_CONTROL, value)),
+        1 => Some((BITCRUNCH_SAMPLE_HOLD_INTERVAL_CONTROL, value)),
+        _ => None,
+    }
+}
+
+fn lfo_menu_control(pair: u8, encoder: u8) -> Option<u8> {
+    match (pair, encoder) {
+        (0, 0) => Some(LFO1_WAVEFORM_CONTROL),
+        (0, 1) => Some(LFO1_TIME_CONTROL),
+        (0, 2) => Some(LFO2_WAVEFORM_CONTROL),
+        (0, 3) => Some(LFO2_TIME_CONTROL),
+        (1, 0) => Some(LFO3_WAVEFORM_CONTROL),
+        (1, 1) => Some(LFO3_TIME_CONTROL),
+        (1, 2) => Some(LFO4_WAVEFORM_CONTROL),
+        (1, 3) => Some(LFO4_TIME_CONTROL),
+        _ => None,
+    }
+}
+
+fn menu_action_key_is_active(
+    key_id: u8,
+    gui_menu_open: bool,
+    patch_selection_mode: bool,
+    menu_option_selected: bool,
+    led_show_menu_active: bool,
+    filter_menu_active: bool,
+    overdrive_menu_active: bool,
+    delay_menu_active: bool,
+    flanger_menu_active: bool,
+    bitcrunch_menu_active: bool,
+    midi_menu_active: bool,
+    sensor_menu_active: bool,
+) -> bool {
+    if patch_selection_mode {
+        return matches!(key_id, FM_KEY_ID | PATCH_SAVE_KEY_ID);
+    }
+
+    if gui_menu_open || !menu_option_selected {
+        return false;
+    }
+
+    if led_show_menu_active {
+        key_id == FM_KEY_ID
+    } else if filter_menu_active {
+        matches!(key_id, FILTER_ENABLE_KEY_ID | FILTER_SLOPE_KEY_ID)
+    } else if overdrive_menu_active
+        || delay_menu_active
+        || flanger_menu_active
+        || bitcrunch_menu_active
+    {
+        key_id == FM_KEY_ID
+    } else if midi_menu_active {
+        matches!(key_id, MIDI_USB_KEY_ID | MIDI_UART_KEY_ID)
+    } else if sensor_menu_active {
+        matches!(key_id, FM_KEY_ID | OVERDRIVE_KEY_ID)
+    } else {
+        false
+    }
+}
+
+async fn set_encoder_led_colors(color_index: u8, mode: EncoderMode) {
+    for (id, color) in encoder_led_updates(color_index, mode) {
+        LED_MESSAGE_CHANNEL.send(LedMessage { color, id }).await;
+    }
+}
+
+pub(crate) fn update_fm_enabled(enabled: bool) {
+    FM_ENABLED.store(enabled, Ordering::Release);
+    EFFECT_SWITCH_CHANGED.signal(());
+}
+
+async fn notify_sensor_setting(id: u8, value: u16) {
+    NAVIGATION_SIGNAL
+        .send(Event {
+            event_identifier: SENSOR_SETTINGS_CHANGED_EVENT_IDENTIFIER,
+            id,
+            value,
+        })
+        .await;
+}
+
+pub(crate) fn update_effect_switch(effect: EffectSwitch, enabled: bool) {
+    EFFECT_SWITCH_STATES.set(effect, enabled);
+    EFFECT_SWITCH_CHANGED.signal(());
+}
+
+fn action_key_highlighted(key_id: u8, mode: EncoderMode) -> bool {
+    let index = match key_id {
+        FM_KEY_ID => 0,
+        OVERDRIVE_KEY_ID => 1,
+        _ => return false,
+    };
+    action_keys_active(mode, crate::GROUP_ENVELOPE_ENABLED.load(Ordering::Acquire))[index]
+}
+
+async fn set_action_key_led_colors(
+    color_index: u8,
+    mode: EncoderMode,
+    leds_enabled: bool,
+    surround_enabled: bool,
+) {
+    let switches = ActionSwitchStates {
+        effect: effect_for_mode(mode).and_then(|effect| EFFECT_SWITCH_STATES.get(effect)),
+        usb: crate::USB_MIDI_ENABLED.load(Ordering::Acquire),
+        uart: crate::UART_MIDI_ENABLED.load(Ordering::Acquire),
+        leds: leds_enabled,
+        surround: surround_enabled,
+        fm: FM_ENABLED.load(Ordering::Acquire),
+        touch_enabled: TOUCH_SENSOR_ENABLED.load(Ordering::Acquire),
+        tilt_enabled: TILT_SENSOR_ENABLED.load(Ordering::Acquire),
+    };
+    let key_colors = action_key_colors(
+        color_index,
+        mode,
+        crate::GROUP_ENVELOPE_ENABLED.load(Ordering::Acquire),
+        &switches,
+    );
+    for (id, color) in [FM_KEY_LED_ID, OVERDRIVE_KEY_LED_ID]
+        .into_iter()
+        .zip(key_colors)
+    {
+        LED_MESSAGE_CHANNEL.send(LedMessage { color, id }).await;
+    }
+}
+
+async fn set_octave_led_colors(color_index: u8, octave: i8) {
+    let color = octave_color(color_index, octave);
+    for id in [DELAY_KEY_LED_ID, ENVELOPE_KEY_LED_ID] {
+        LED_MESSAGE_CHANNEL.send(LedMessage { color, id }).await;
+    }
+}
+
+fn load_patch_count(filesystem: &mut WeirdoFileSystem<FlashStorage>) -> Option<u16> {
+    let mut settings_buffer = [0u8; 512];
+    let bytes_read = match filesystem.read_key_value(0, &mut settings_buffer) {
+        Ok(bytes_read) => bytes_read as usize,
+        Err(error) => {
+            println!(
+                "failed to read soundbank settings for patch selection: {:?}",
+                error
+            );
+            return None;
+        }
+    };
+
+    match postcard::from_bytes::<SoundBank>(&settings_buffer[..bytes_read]) {
+        Ok(sound_bank) => Some(sound_bank.amount_of_patches),
+        Err(error) => {
+            println!(
+                "failed to decode soundbank settings for patch selection: {:?}",
+                error
+            );
+            None
+        }
+    }
+}
+
+fn save_patch_to_flash(
+    filesystem: &mut WeirdoFileSystem<FlashStorage>,
+    cpu_control: &mut CpuControl<'_>,
+    patch_index: u16,
+    patch_count: u16,
+    mut patch: little_weirdo::synth::patch::Patch,
+    buffer: &mut [u8],
+) -> Option<little_weirdo::synth::patch::Patch> {
+    if patch_index >= patch_count {
+        println!("patch save rejected: index {} is out of range", patch_index);
+        return None;
+    }
+
+    let key = 100 + u32::from(patch_index);
+    let patch_size = match filesystem.size_of_key_value(key) {
+        Ok(size) if size > 0 => size as usize,
+        Ok(_) => {
+            println!("patch save rejected: patch {} is missing", patch_index);
+            return None;
+        }
+        Err(error) => {
+            println!(
+                "patch save failed to locate patch {}: {:?}",
+                patch_index, error
+            );
+            return None;
+        }
+    };
+    if patch_size > buffer.len() {
+        println!(
+            "patch save failed: patch {} is too large to read",
+            patch_index
+        );
+        return None;
+    }
+
+    let bytes_read = match filesystem.read_key_value(key, buffer) {
+        Ok(size) => size as usize,
+        Err(error) => {
+            println!(
+                "patch save failed to read patch {}: {:?}",
+                patch_index, error
+            );
+            return None;
+        }
+    };
+    let target_patch =
+        match little_weirdo::synth::patch::Patch::from_postcard(&buffer[..bytes_read]) {
+            Ok(patch) => patch,
+            Err(error) => {
+                println!(
+                    "patch save failed to decode patch {}: {:?}",
+                    patch_index, error
+                );
+                return None;
+            }
+        };
+    patch.name = target_patch.name;
+
+    let serialized = match postcard::to_slice(&patch, buffer) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            println!(
+                "patch save failed to serialize patch {}: {:?}",
+                patch_index, error
+            );
+            return None;
+        }
+    };
+
+    println!(
+        "patch save {}: pausing synth core for flash write",
+        patch_index
+    );
+    // SAFETY: mapping_task runs on the main core, not the app core being parked.
+    unsafe { cpu_control.park_core(Cpu::AppCpu) };
+    let write_result = filesystem.replace_key_value(key, serialized);
+    cpu_control.unpark_core(Cpu::AppCpu);
+    println!("patch save {}: synth core resumed", patch_index);
+    if let Err(error) = write_result {
+        println!(
+            "patch save failed to replace patch {}: {:?}",
+            patch_index, error
+        );
+        return None;
+    }
+
+    Some(patch)
+}
+
+fn handle_overdrive_submenu(event: &Event) -> Option<(u8, u8)> {
+    let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
+    match event.id {
+        0 => Some((OVERDRIVE_KIND_CONTROL, value)),
+        1 => Some((OVERDRIVE_THRESHOLD_CONTROL, value)),
+        _ => None,
+    }
+}
+
+fn handle_delay_submenu(event: &Event) -> Option<(u8, u8)> {
+    let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
+    match event.id {
+        0 => Some((DELAY_ENABLE_CONTROL, 0)),
+        1 => Some((DELAY_TIME_CONTROL, value)),
+        2 => Some((DELAY_MIX_CONTROL, value)),
+        3 => Some((DELAY_FEEDBACK_CONTROL, value)),
+        _ => None,
+    }
+}
+
+fn handle_filter_submenu(event: &Event) -> Option<(u8, u8)> {
+    let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
+    match event.id {
+        0 => Some((FILTER_CUTOFF_CONTROL, value)),
+        1 => Some((FILTER_RESONANCE_CONTROL, value)),
+        2 => Some((FILTER_KIND_CONTROL, value)),
+        3 => Some((FILTER_SOURCE_CONTROL, value)),
+        _ => None,
+    }
+}
+
+fn handle_main_menu_filter(event: &Event) -> Option<(u8, u8)> {
+    let control = match event.id {
+        1 => FILTER_CUTOFF_CONTROL,
+        2 => FILTER_RESONANCE_CONTROL,
+        _ => return None,
+    };
+    Some((control, u8::from(event.value == encoder::ENCODER_CLOCKWISE)))
+}
+
+async fn change_headphone_volume(volume: &mut u8, clockwise: bool) {
+    *volume = if clockwise {
+        volume.saturating_add(5).min(127)
+    } else {
+        volume.saturating_sub(5)
+    };
+    CODEC_SIGNAL.send(CodecEvent::ChangeVolume(*volume)).await;
+    NAVIGATION_SIGNAL
+        .send(Event {
+            event_identifier: VOLUME_CHANGED_EVENT_IDENTIFIER,
+            id: 0,
+            value: u16::from(*volume),
+        })
+        .await;
+}
+
+async fn handle_machine_mode_rotation(
+    event: &Event,
+    surround_depth: &mut u8,
+    sender: &crate::LocalMidiPublisher,
+) {
+    match event.id {
+        0 => {
+            sender
+                .publish(midi_msg::MidiMsg::ChannelVoice {
+                    channel: Channel::Ch1,
+                    msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                        control: midi_msg::ControlChange::CC {
+                            control: MACHINE_MODE_CONTROL,
+                            value: u8::from(event.value == encoder::ENCODER_CLOCKWISE),
+                        },
+                    },
+                })
+                .await;
+        }
+        MACHINE_MODE_SURROUND_ENCODER_ID => {
+            *surround_depth =
+                step_surround_depth(*surround_depth, event.value == encoder::ENCODER_CLOCKWISE);
+            CODEC_SIGNAL
+                .send(CodecEvent::SetSurroundDepth(*surround_depth))
+                .await;
+            NAVIGATION_SIGNAL
+                .send(Event {
+                    event_identifier: SURROUND_CHANGED_EVENT_IDENTIFIER,
+                    id: SURROUND_DEPTH_EVENT_ID,
+                    value: u16::from(*surround_depth),
+                })
+                .await;
+        }
+        _ => {}
+    }
+}
+
+async fn handle_mix_rotation(
+    event: &Event,
+    volume: &mut u8,
+    dac_volume: &mut u8,
+    sender: &crate::LocalMidiPublisher,
+) {
+    match event.id {
+        0 => {
+            change_headphone_volume(volume, event.value == encoder::ENCODER_CLOCKWISE).await;
+        }
+        2 => {
+            *dac_volume = step_dac_volume(*dac_volume, event.value == encoder::ENCODER_CLOCKWISE);
+            CODEC_SIGNAL
+                .send(CodecEvent::ChangeDacVolume(*dac_volume))
+                .await;
+            NAVIGATION_SIGNAL
+                .send(Event {
+                    event_identifier: MIX_CHANGED_EVENT_IDENTIFIER,
+                    id: 2,
+                    value: u16::from(*dac_volume),
+                })
+                .await;
+        }
+        1 | 3 => {
+            let control = if event.id == 1 {
+                MIX_GAIN_CONTROL
+            } else {
+                MIX_PAN_CONTROL
+            };
+            sender
+                .publish(midi_msg::MidiMsg::ChannelVoice {
+                    channel: Channel::Ch1,
+                    msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                        control: midi_msg::ControlChange::CC {
+                            control,
+                            value: u8::from(event.value == encoder::ENCODER_CLOCKWISE),
+                        },
+                    },
+                })
+                .await;
+        }
+        _ => {}
+    }
+}
+
+async fn handle_sensor_rotation(
+    event: &Event,
+    selected_chord_mode: &mut touch_matrix::ChordMode,
+    tilt_route: &mut TiltRoute,
+    sender: &crate::LocalMidiPublisher,
+) {
+    match event.id {
+        0 => {
+            *selected_chord_mode = step_chord_mode(
+                *selected_chord_mode,
+                event.value == encoder::ENCODER_CLOCKWISE,
+            );
+            notify_sensor_setting(SENSOR_CHORD_MODE_EVENT, *selected_chord_mode as u8 as u16).await;
+            NAVIGATION_SIGNAL
+                .send(Event {
+                    event_identifier: CHORD_CHANGED_EVENT_IDENTIFIER,
+                    id: *selected_chord_mode as u8,
+                    value: 0,
+                })
+                .await;
+        }
+        1 => {
+            let next_route = tilt_route.step(event.value == encoder::ENCODER_CLOCKWISE);
+            if tilt_route.controls_pitch() && !next_route.controls_pitch() {
+                sender
+                    .publish(midi_msg::MidiMsg::ChannelVoice {
+                        channel: Channel::Ch1,
+                        msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                            control: midi_msg::ControlChange::CC {
+                                control: TILT_PITCH_CONTROL,
+                                value: 64,
+                            },
+                        },
+                    })
+                    .await;
+            }
+            *tilt_route = next_route;
+            notify_sensor_setting(SENSOR_ROUTE_EVENT, *tilt_route as u16).await;
+        }
+        _ => {}
+    }
+}
+
+async fn handle_routing_rotation(event: &Event, sender: &crate::LocalMidiPublisher) {
+    let control = match event.id {
+        0 => ROUTING_FILTER_CONTROL,
+        1 => ROUTING_FREQ_CONTROL,
+        2 => ROUTING_AMOUNT_CONTROL,
+        3 => ROUTING_BALANCE_CONTROL,
+        _ => return,
+    };
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control,
+                    value: u8::from(event.value == encoder::ENCODER_CLOCKWISE),
+                },
+            },
+        })
+        .await;
+}
+
+async fn handle_lfo_rotation(event: &Event, pair: u8, sender: &crate::LocalMidiPublisher) {
+    let Some(control) = lfo_menu_control(pair, event.id) else {
+        return;
+    };
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control,
+                    value: u8::from(event.value == encoder::ENCODER_CLOCKWISE),
+                },
+            },
+        })
+        .await;
+}
+
+async fn handle_voice_rotation(
+    event: &Event,
+    voice_page: VoicePage,
+    sender: &crate::LocalMidiPublisher,
+) {
+    let (control, value) = match voice_page {
+        VoicePage::Main => {
+            let control = match event.id {
+                0 => VOICE_WAVEFORM_CONTROL,
+                1 => VOICE_GLIDE_CONTROL,
+                2 => VOICE_NOISE_CONTROL,
+                3 => VOICE_GAIN_CONTROL,
+                _ => return,
+            };
+            (control, event.value as u8)
+        }
+        VoicePage::Tuning => {
+            let clockwise = event.value == encoder::ENCODER_CLOCKWISE;
+            match voice_page.tuning_action(event.id, clockwise, FM_ENABLED.load(Ordering::Acquire))
+            {
+                Some(crate::voice_selection::VoiceTuningAction::Tune(value)) => {
+                    (VOICE_TUNING_CONTROL, value)
+                }
+                Some(crate::voice_selection::VoiceTuningAction::FmRatio(direction)) => {
+                    (FM_RATIO_CONTROL, u8::from(direction))
+                }
+                Some(crate::voice_selection::VoiceTuningAction::FmDepth(direction)) => {
+                    (FM_DEPTH_CONTROL, u8::from(direction))
+                }
+                None => return,
+            }
+        }
+    };
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC { control, value },
+            },
+        })
+        .await;
+}
+
+async fn handle_overdrive_rotation(event: &Event, sender: &crate::LocalMidiPublisher) {
+    if let Some((control, value)) = handle_overdrive_submenu(event) {
+        sender
+            .publish(midi_msg::MidiMsg::ChannelVoice {
+                channel: Channel::Ch1,
+                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                    control: midi_msg::ControlChange::CC { control, value },
+                },
+            })
+            .await;
+    }
+}
+
+async fn handle_delay_menu_rotation(event: &Event, sender: &crate::LocalMidiPublisher) {
+    if let Some((control, value)) = handle_delay_menu_submenu(event) {
+        sender
+            .publish(midi_msg::MidiMsg::ChannelVoice {
+                channel: Channel::Ch1,
+                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                    control: midi_msg::ControlChange::CC { control, value },
+                },
+            })
+            .await;
+    }
+}
+
+async fn handle_delay_edit_rotation(event: &Event, sender: &crate::LocalMidiPublisher) {
+    if let Some((control, value)) = handle_delay_submenu(event) {
+        sender
+            .publish(midi_msg::MidiMsg::ChannelVoice {
+                channel: Channel::Ch1,
+                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                    control: midi_msg::ControlChange::CC { control, value },
+                },
+            })
+            .await;
+    }
+}
+
+async fn handle_flanger_rotation(event: &Event, sender: &crate::LocalMidiPublisher) {
+    if let Some((control, value)) = handle_flanger_submenu(event) {
+        sender
+            .publish(midi_msg::MidiMsg::ChannelVoice {
+                channel: Channel::Ch1,
+                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                    control: midi_msg::ControlChange::CC { control, value },
+                },
+            })
+            .await;
+    }
+}
+
+async fn handle_bitcrunch_rotation(event: &Event, sender: &crate::LocalMidiPublisher) {
+    if let Some((control, value)) = handle_bitcrunch_submenu(event) {
+        sender
+            .publish(midi_msg::MidiMsg::ChannelVoice {
+                channel: Channel::Ch1,
+                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                    control: midi_msg::ControlChange::CC { control, value },
+                },
+            })
+            .await;
+    }
+}
+
+async fn handle_filter_rotation(event: &Event, sender: &crate::LocalMidiPublisher) {
+    if let Some((control, value)) = handle_filter_submenu(event) {
+        sender
+            .publish(midi_msg::MidiMsg::ChannelVoice {
+                channel: Channel::Ch1,
+                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                    control: midi_msg::ControlChange::CC { control, value },
+                },
+            })
+            .await;
+    }
+}
+
+async fn handle_envelope_rotation(
+    event: &Event,
+    synth_active: bool,
+    sender: &crate::LocalMidiPublisher,
+) {
+    if event.id < 4 {
+        let command = EnvelopeCommand::Adjust {
+            parameter: event.id,
+            clockwise: event.value == encoder::ENCODER_CLOCKWISE,
+        };
+        sender
+            .publish(midi_msg::MidiMsg::ChannelVoice {
+                channel: if synth_active {
+                    Channel::Ch1
+                } else {
+                    Channel::Ch2
+                },
+                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                    control: midi_msg::ControlChange::CC {
+                        control: ENVELOPE_CONTROL,
+                        value: command.value(),
+                    },
+                },
+            })
+            .await;
+    }
+}
+
+async fn handle_fm_rotation(event: &Event, sender: &crate::LocalMidiPublisher) {
+    if let Some((control, value)) = handle_fm_submenu(event) {
+        sender
+            .publish(midi_msg::MidiMsg::ChannelVoice {
+                channel: Channel::Ch1,
+                msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                    control: midi_msg::ControlChange::CC { control, value },
+                },
+            })
+            .await;
+    }
+}
+
+async fn handle_patch_browser_rotation(event: &Event, selected_patch: &mut u8, patch_count: usize) {
+    if event.id == 3 && patch_count > 0 {
+        *selected_patch = if event.value == encoder::ENCODER_CLOCKWISE {
+            if *selected_patch == 0 {
+                (patch_count - 1) as u8
+            } else {
+                *selected_patch - 1
+            }
+        } else {
+            ((*selected_patch as usize + 1) % patch_count) as u8
+        };
+        NAVIGATION_SIGNAL
+            .send(Event {
+                event_identifier: GUI_MENU_ROTATION_EVENT_IDENTIFIER,
+                id: event.id,
+                value: event.value,
+            })
+            .await;
+    }
+}
+
+async fn handle_main_menu_rotation(
+    event: &Event,
+    volume: &mut u8,
+    sender: &crate::LocalMidiPublisher,
+) {
+    match event.id {
+        0 => {
+            change_headphone_volume(volume, event.value == encoder::ENCODER_CLOCKWISE).await;
+        }
+        1 | 2 => {
+            if let Some((control, value)) = handle_main_menu_filter(event) {
+                sender
+                    .publish(midi_msg::MidiMsg::ChannelVoice {
+                        channel: Channel::Ch1,
+                        msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                            control: midi_msg::ControlChange::CC { control, value },
+                        },
+                    })
+                    .await;
+            }
+        }
+        3 => {
+            NAVIGATION_SIGNAL
+                .send(Event {
+                    event_identifier: GUI_MENU_ROTATION_EVENT_IDENTIFIER,
+                    id: event.id,
+                    value: event.value,
+                })
+                .await;
+        }
+        _ => {}
+    }
+}
+
+async fn handle_led_show_rotation(
+    event: &Event,
+    led_brightness: &mut u8,
+    led_color_index: &mut u8,
+    note_led_color: &mut smart_leds::RGB8,
+    encoder_mode: EncoderMode,
+    leds_enabled: bool,
+    surround_enabled: bool,
+    keypad_octave_shift: i8,
+) {
+    match event.id {
+        0 => {
+            *led_brightness = if event.value == encoder::ENCODER_CLOCKWISE {
+                led_brightness.saturating_add(5)
+            } else {
+                led_brightness.saturating_sub(5)
+            };
+            LED_BRIGHTNESS_CHANNEL.send(*led_brightness).await;
+            NAVIGATION_SIGNAL
+                .send(Event {
+                    event_identifier: LED_SHOW_CHANGED_EVENT_IDENTIFIER,
+                    id: 0,
+                    value: *led_brightness as u16,
+                })
+                .await;
+        }
+        1 => {
+            *led_color_index = if event.value == encoder::ENCODER_CLOCKWISE {
+                (*led_color_index + 1) % LED_COLOR_NAMES.len() as u8
+            } else {
+                (*led_color_index + LED_COLOR_NAMES.len() as u8 - 1) % LED_COLOR_NAMES.len() as u8
+            };
+            *note_led_color = led_color(*led_color_index);
+            set_encoder_led_colors(*led_color_index, encoder_mode).await;
+            set_action_key_led_colors(
+                *led_color_index,
+                encoder_mode,
+                leds_enabled,
+                surround_enabled,
+            )
+            .await;
+            set_octave_led_colors(*led_color_index, keypad_octave_shift).await;
+            NAVIGATION_SIGNAL
+                .send(Event {
+                    event_identifier: LED_SHOW_CHANGED_EVENT_IDENTIFIER,
+                    id: 1,
+                    value: *led_color_index as u16,
+                })
+                .await;
+        }
+        _ => {}
+    }
+}
+
+async fn handle_machine_fm_key(sender: &crate::LocalMidiPublisher) {
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control: MACHINE_FM_TOGGLE_CONTROL,
+                    value: 0,
+                },
+            },
+        })
+        .await;
+}
+
+async fn handle_envelope_reverse_key(sender: &crate::LocalMidiPublisher) {
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control: ENVELOPE_CONTROL,
+                    value: EnvelopeCommand::ToggleReverse.value(),
+                },
+            },
+        })
+        .await;
+}
+
+async fn handle_envelope_select_key(sender: &crate::LocalMidiPublisher) {
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control: ENVELOPE_CONTROL,
+                    value: EnvelopeCommand::Select.value(),
+                },
+            },
+        })
+        .await;
+}
+
+async fn handle_voice_select_key(sender: &crate::LocalMidiPublisher) {
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control: VOICE_SELECT_CONTROL,
+                    value: 0,
+                },
+            },
+        })
+        .await;
+}
+
+async fn handle_filter_enable_key(sender: &crate::LocalMidiPublisher) {
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control: FILTER_ENABLE_CONTROL,
+                    value: 0,
+                },
+            },
+        })
+        .await;
+}
+
+async fn handle_filter_slope_key(sender: &crate::LocalMidiPublisher) {
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control: FILTER_SLOPE_CONTROL,
+                    value: 0,
+                },
+            },
+        })
+        .await;
+}
+
+async fn handle_overdrive_enable_key(sender: &crate::LocalMidiPublisher) {
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control: OVERDRIVE_ENABLE_CONTROL,
+                    value: 0,
+                },
+            },
+        })
+        .await;
+}
+
+async fn handle_delay_enable_key(sender: &crate::LocalMidiPublisher) {
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control: DELAY_ENABLE_CONTROL,
+                    value: 0,
+                },
+            },
+        })
+        .await;
+}
+
+async fn handle_flanger_enable_key(sender: &crate::LocalMidiPublisher) {
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control: FLANGER_ENABLE_CONTROL,
+                    value: 0,
+                },
+            },
+        })
+        .await;
+}
+
+async fn handle_bitcrunch_enable_key(sender: &crate::LocalMidiPublisher) {
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control: BITCRUNCH_ENABLE_CONTROL,
+                    value: 0,
+                },
+            },
+        })
+        .await;
+}
+
+async fn handle_machine_surround_key(
+    surround_enabled: &mut bool,
+    led_color_index: u8,
+    encoder_mode: EncoderMode,
+    leds_enabled: bool,
+) {
+    *surround_enabled = !*surround_enabled;
+    set_action_key_led_colors(
+        led_color_index,
+        encoder_mode,
+        leds_enabled,
+        *surround_enabled,
+    )
+    .await;
+    CODEC_SIGNAL
+        .send(CodecEvent::SetSurroundEnabled(*surround_enabled))
+        .await;
+    NAVIGATION_SIGNAL
+        .send(Event {
+            event_identifier: SURROUND_CHANGED_EVENT_IDENTIFIER,
+            id: SURROUND_ENABLED_EVENT_ID,
+            value: u16::from(*surround_enabled),
+        })
+        .await;
+}
+
+async fn handle_sensor_key(
+    key_id: u8,
+    touch_enabled: &mut bool,
+    tilt_enabled: &mut bool,
+    selected_chord_mode: &mut touch_matrix::ChordMode,
+    tilt_route: TiltRoute,
+    sender: &crate::LocalMidiPublisher,
+) {
+    if key_id == FM_KEY_ID {
+        *touch_enabled = !*touch_enabled;
+        TOUCH_SENSOR_ENABLED.store(*touch_enabled, Ordering::Release);
+        if !*touch_enabled {
+            *selected_chord_mode = touch_matrix::ChordMode::None;
+            NAVIGATION_SIGNAL
+                .send(Event {
+                    event_identifier: CHORD_CHANGED_EVENT_IDENTIFIER,
+                    id: *selected_chord_mode as u8,
+                    value: 0,
+                })
+                .await;
+            notify_sensor_setting(SENSOR_CHORD_MODE_EVENT, *selected_chord_mode as u8 as u16).await;
+        }
+        notify_sensor_setting(SENSOR_TOUCH_STATE_EVENT, u16::from(*touch_enabled)).await;
+    } else {
+        *tilt_enabled = !*tilt_enabled;
+        TILT_SENSOR_ENABLED.store(*tilt_enabled, Ordering::Release);
+        if !*tilt_enabled && tilt_route.controls_pitch() {
+            sender
+                .publish(midi_msg::MidiMsg::ChannelVoice {
+                    channel: Channel::Ch1,
+                    msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                        control: midi_msg::ControlChange::CC {
+                            control: TILT_PITCH_CONTROL,
+                            value: 64,
+                        },
+                    },
+                })
+                .await;
+        }
+        notify_sensor_setting(SENSOR_TILT_STATE_EVENT, u16::from(*tilt_enabled)).await;
+    }
+}
+
+async fn handle_midi_menu_key(
+    key_id: u8,
+    led_color_index: u8,
+    encoder_mode: EncoderMode,
+    leds_enabled: bool,
+    surround_enabled: bool,
+) {
+    let (enabled, option_id) = if key_id == MIDI_USB_KEY_ID {
+        let enabled = !crate::USB_MIDI_ENABLED.load(Ordering::Acquire);
+        crate::USB_MIDI_ENABLED.store(enabled, Ordering::Release);
+        if !enabled {
+            crate::midi_output::USB_OUT.clear();
+        }
+        (enabled, 0)
+    } else {
+        let enabled = !crate::UART_MIDI_ENABLED.load(Ordering::Acquire);
+        crate::UART_MIDI_ENABLED.store(enabled, Ordering::Release);
+        if !enabled {
+            crate::midi_output::UART_OUT.clear();
+        }
+        (enabled, 1)
+    };
+    set_action_key_led_colors(
+        led_color_index,
+        encoder_mode,
+        leds_enabled,
+        surround_enabled,
+    )
+    .await;
+    NAVIGATION_SIGNAL
+        .send(Event {
+            event_identifier: MIDI_CHANGED_EVENT_IDENTIFIER,
+            id: option_id,
+            value: enabled as u16,
+        })
+        .await;
+}
+
+async fn handle_voice_page_key(
+    voice_page: VoicePage,
+    encoder_mode: &mut EncoderMode,
+    led_color_index: u8,
+) {
+    *encoder_mode = EncoderMode::Menu {
+        option: GuiMenuOption::Voices,
+        tuning: voice_page == VoicePage::Tuning,
+    }
+    .with_fm(FM_ENABLED.load(Ordering::Acquire));
+    set_encoder_led_colors(led_color_index, *encoder_mode).await;
+    NAVIGATION_SIGNAL
+        .send(Event {
+            event_identifier: VOICE_PAGE_CHANGED_EVENT_IDENTIFIER,
+            id: 0,
+            value: u16::from(voice_page == VoicePage::Tuning),
+        })
+        .await;
+}
+
+async fn handle_patch_load_key(selected_patch: u8, sender: &crate::LocalMidiPublisher) {
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ProgramChange {
+                program: selected_patch,
+            },
+        })
+        .await;
+    NAVIGATION_SIGNAL
+        .send(Event {
+            event_identifier: PATCH_SELECTION_EVENT_IDENTIFIER,
+            id: selected_patch,
+            value: 2,
+        })
+        .await;
+}
+
+async fn handle_patch_save_key(selected_patch: u8, sender: &crate::LocalMidiPublisher) {
+    NAVIGATION_SIGNAL
+        .send(Event {
+            event_identifier: PATCH_SAVE_STARTED_EVENT_IDENTIFIER,
+            id: selected_patch,
+            value: 0,
+        })
+        .await;
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control: PATCH_SAVE_INDEX_HIGH_CONTROL,
+                    value: selected_patch >> 7,
+                },
+            },
+        })
+        .await;
+    sender
+        .publish(midi_msg::MidiMsg::ChannelVoice {
+            channel: Channel::Ch1,
+            msg: midi_msg::ChannelVoiceMsg::ControlChange {
+                control: midi_msg::ControlChange::CC {
+                    control: PATCH_SAVE_CONTROL,
+                    value: selected_patch & 0x7F,
+                },
+            },
+        })
+        .await;
+}
+
+async fn handle_led_show_key(
+    leds_enabled: &mut bool,
+    led_color_index: u8,
+    encoder_mode: EncoderMode,
+    surround_enabled: bool,
+) {
+    *leds_enabled = !*leds_enabled;
+    set_action_key_led_colors(
+        led_color_index,
+        encoder_mode,
+        *leds_enabled,
+        surround_enabled,
+    )
+    .await;
+    LED_POWER_CHANNEL.send(*leds_enabled).await;
+    NAVIGATION_SIGNAL
+        .send(Event {
+            event_identifier: LED_SHOW_CHANGED_EVENT_IDENTIFIER,
+            id: 2,
+            value: *leds_enabled as u16,
+        })
+        .await;
+}
+
+fn handle_delay_menu_submenu(event: &Event) -> Option<(u8, u8)> {
+    let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
+    match event.id {
+        0 => Some((DELAY_TIME_CONTROL, value)),
+        1 => Some((DELAY_MIX_CONTROL, value)),
+        2 => Some((DELAY_FEEDBACK_CONTROL, value)),
+        _ => None,
+    }
+}
+
+fn handle_fm_submenu(event: &Event) -> Option<(u8, u8)> {
+    let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
+    match event.id {
+        0 => Some((FM_CARRIER_WAVEFORM_CONTROL, value)),
+        1 => Some((FM_WAVEFORM_CONTROL, value)),
+        2 => Some((FM_RATIO_CONTROL, value)),
+        3 => Some((FM_DEPTH_CONTROL, value)),
+        _ => None,
     }
 }

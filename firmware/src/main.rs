@@ -43,8 +43,6 @@ mod sensor_display;
 mod touch_matrix;
 use crate::keyboard_input::keyboard_input_task;
 
-mod sequence;
-
 mod mapping;
 use crate::mapping::mapping_task;
 
