@@ -114,8 +114,6 @@ pub const MIX_PAN_CONTROL: u8 = 101;
 pub const MIX_REFRESH_CONTROL: u8 = 102;
 pub const INITIAL_LED_COLOR_INDEX: u8 = 17;
 pub const ENVELOPE_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Envelope);
-pub const OVERDRIVE_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Distortion);
-pub const DELAY_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Delay);
 pub const FLANGER_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Flanger);
 pub const BITCRUNCH_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Bitcrunch);
 pub const FILTER_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Filter);
@@ -464,6 +462,7 @@ fn save_patch_to_flash(
         "patch save {}: pausing synth core for flash write",
         patch_index
     );
+    // SAFETY: mapping_task runs on the main core, not the app core being parked.
     unsafe { cpu_control.park_core(Cpu::AppCpu) };
     let write_result = filesystem.replace_key_value(key, serialized);
     cpu_control.unpark_core(Cpu::AppCpu);
@@ -915,15 +914,15 @@ pub async fn mapping_task() {
             }
             // GUI selection: activates the highlighted menu option or commits a patch choice.
             GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER => {
-                let Some(&selected_menu) = GUI_MENU_OPTIONS.get(event.id as usize) else {
+                let Some(&selected_menu) = GUI_MENU_OPTIONS.get(usize::from(event.id)) else {
                     println!("selected menu index {} is out of range", event.id);
                     continue;
                 };
                 menu_option_selected = true;
-                voice_parameters_active = event.id == 0;
+                voice_parameters_active = selected_menu == GuiMenuOption::Voices;
                 voice_page = VoicePage::default();
-                mix_menu_active = event.id as usize == MIX_MENU_OPTION_INDEX;
-                let selecting_envelope = event.id as usize == ENVELOPE_MENU_OPTION_INDEX;
+                mix_menu_active = selected_menu == GuiMenuOption::Mix;
+                let selecting_envelope = selected_menu == GuiMenuOption::Envelope;
                 if envelope_edit_mode && !selecting_envelope {
                     envelope_edit_mode = false;
                     NAVIGATION_SIGNAL
@@ -935,7 +934,7 @@ pub async fn mapping_task() {
                         .await;
                 }
                 envelope_menu_active = selecting_envelope;
-                if filter_menu_active && event.id as usize != FILTER_MENU_OPTION_INDEX {
+                if filter_menu_active && selected_menu != GuiMenuOption::Filter {
                     NAVIGATION_SIGNAL
                         .send(Event {
                             event_identifier: FILTER_CHANGED_EVENT_IDENTIFIER,
@@ -944,7 +943,7 @@ pub async fn mapping_task() {
                         })
                         .await;
                 }
-                if overdrive_menu_active && event.id as usize != OVERDRIVE_MENU_OPTION_INDEX {
+                if overdrive_menu_active && selected_menu != GuiMenuOption::Distortion {
                     NAVIGATION_SIGNAL
                         .send(Event {
                             event_identifier: OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
@@ -953,7 +952,7 @@ pub async fn mapping_task() {
                         })
                         .await;
                 }
-                if delay_menu_active && event.id as usize != DELAY_MENU_OPTION_INDEX {
+                if delay_menu_active && selected_menu != GuiMenuOption::Delay {
                     NAVIGATION_SIGNAL
                         .send(Event {
                             event_identifier: DELAY_CHANGED_EVENT_IDENTIFIER,
@@ -962,7 +961,7 @@ pub async fn mapping_task() {
                         })
                         .await;
                 }
-                if flanger_menu_active && event.id as usize != FLANGER_MENU_OPTION_INDEX {
+                if flanger_menu_active && selected_menu != GuiMenuOption::Flanger {
                     NAVIGATION_SIGNAL
                         .send(Event {
                             event_identifier: FLANGER_CHANGED_EVENT_IDENTIFIER,
@@ -971,7 +970,7 @@ pub async fn mapping_task() {
                         })
                         .await;
                 }
-                if bitcrunch_menu_active && event.id as usize != BITCRUNCH_MENU_OPTION_INDEX {
+                if bitcrunch_menu_active && selected_menu != GuiMenuOption::Bitcrunch {
                     NAVIGATION_SIGNAL
                         .send(Event {
                             event_identifier: BITCRUNCH_CHANGED_EVENT_IDENTIFIER,
@@ -980,14 +979,14 @@ pub async fn mapping_task() {
                         })
                         .await;
                 }
-                overdrive_menu_active = event.id as usize == OVERDRIVE_MENU_OPTION_INDEX;
-                delay_menu_active = event.id as usize == DELAY_MENU_OPTION_INDEX;
-                flanger_menu_active = event.id as usize == FLANGER_MENU_OPTION_INDEX;
-                bitcrunch_menu_active = event.id as usize == BITCRUNCH_MENU_OPTION_INDEX;
-                filter_menu_active = event.id as usize == FILTER_MENU_OPTION_INDEX;
-                routing_menu_active = event.id as usize == ROUTING_MENU_OPTION_INDEX;
-                sensor_menu_active = event.id as usize == SENSOR_MENU_OPTION_INDEX;
-                machine_mode_menu_active = event.id as usize == MACHINE_MODE_MENU_OPTION_INDEX;
+                overdrive_menu_active = selected_menu == GuiMenuOption::Distortion;
+                delay_menu_active = selected_menu == GuiMenuOption::Delay;
+                flanger_menu_active = selected_menu == GuiMenuOption::Flanger;
+                bitcrunch_menu_active = selected_menu == GuiMenuOption::Bitcrunch;
+                filter_menu_active = selected_menu == GuiMenuOption::Filter;
+                routing_menu_active = selected_menu == GuiMenuOption::Routing;
+                sensor_menu_active = selected_menu == GuiMenuOption::Sensors;
+                machine_mode_menu_active = selected_menu == GuiMenuOption::MachineMode;
                 if fm_edit_mode && (machine_mode_menu_active || voice_parameters_active) {
                     fm_edit_mode = false;
                     NAVIGATION_SIGNAL
@@ -998,14 +997,14 @@ pub async fn mapping_task() {
                         })
                         .await;
                 }
-                lfo_menu_pair = match event.id as usize {
-                    LFO1_MENU_OPTION_INDEX => Some(0),
-                    LFO2_MENU_OPTION_INDEX => Some(1),
+                lfo_menu_pair = match selected_menu {
+                    GuiMenuOption::Lfo1 => Some(0),
+                    GuiMenuOption::Lfo2 => Some(1),
                     _ => None,
                 };
-                led_show_menu_active = event.id as usize == LED_SHOW_MENU_OPTION_INDEX;
-                midi_menu_active = event.id as usize == MIDI_MENU_OPTION_INDEX;
-                if event.id as usize == PATCHES_MENU_OPTION_INDEX && patch_count > 0 {
+                led_show_menu_active = selected_menu == GuiMenuOption::LedShow;
+                midi_menu_active = selected_menu == GuiMenuOption::Midi;
+                if selected_menu == GuiMenuOption::Patches && patch_count > 0 {
                     patch_selection_mode = true;
                     gui_menu_open = true;
                     LED_MESSAGE_CHANNEL
@@ -1042,7 +1041,7 @@ pub async fn mapping_task() {
                     .send(Event {
                         event_identifier: GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER,
                         id: event.id,
-                        value: if event.id as usize == PATCHES_MENU_OPTION_INDEX {
+                        value: if selected_menu == GuiMenuOption::Patches {
                             if patch_count == 0 {
                                 u16::MAX
                             } else {
@@ -1547,8 +1546,9 @@ pub async fn mapping_task() {
                                     msg: midi_msg::ChannelVoiceMsg::ControlChange {
                                         control: midi_msg::ControlChange::CC {
                                             control,
-                                            value: (event.value == encoder::ENCODER_CLOCKWISE)
-                                                as u8,
+                                            value: u8::from(
+                                                event.value == encoder::ENCODER_CLOCKWISE,
+                                            ),
                                         },
                                     },
                                 })
@@ -1565,8 +1565,9 @@ pub async fn mapping_task() {
                                     msg: midi_msg::ChannelVoiceMsg::ControlChange {
                                         control: midi_msg::ControlChange::CC {
                                             control: MACHINE_MODE_CONTROL,
-                                            value: (event.value == encoder::ENCODER_CLOCKWISE)
-                                                as u8,
+                                            value: u8::from(
+                                                event.value == encoder::ENCODER_CLOCKWISE,
+                                            ),
                                         },
                                     },
                                 })
@@ -1600,7 +1601,7 @@ pub async fn mapping_task() {
                             msg: midi_msg::ChannelVoiceMsg::ControlChange {
                                 control: midi_msg::ControlChange::CC {
                                     control,
-                                    value: (event.value == encoder::ENCODER_CLOCKWISE) as u8,
+                                    value: u8::from(event.value == encoder::ENCODER_CLOCKWISE),
                                 },
                             },
                         })
@@ -1619,7 +1620,7 @@ pub async fn mapping_task() {
                             msg: midi_msg::ChannelVoiceMsg::ControlChange {
                                 control: midi_msg::ControlChange::CC {
                                     control,
-                                    value: (event.value == encoder::ENCODER_CLOCKWISE) as u8,
+                                    value: u8::from(event.value == encoder::ENCODER_CLOCKWISE),
                                 },
                             },
                         })
