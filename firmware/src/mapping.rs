@@ -38,6 +38,7 @@ use crate::{
 
 pub use crate::encoder_highlights::{GuiMenuOption, LED_COLOR_NAMES};
 
+// Event identifiers used by the mapping and navigation channels.
 pub const CHORD_CHANGED_EVENT_IDENTIFIER: u8 = 248;
 pub const SENSOR_SETTINGS_CHANGED_EVENT_IDENTIFIER: u8 = 220;
 pub const TILT_SENSOR_EVENT_IDENTIFIER: u8 = 221;
@@ -55,6 +56,120 @@ pub const PATCH_SAVE_EVENT_IDENTIFIER: u8 = 229;
 pub const GUI_MENU_BUTTON_EVENT_IDENTIFIER: u8 = 240;
 pub const GUI_MENU_ROTATION_EVENT_IDENTIFIER: u8 = 239;
 pub const GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER: u8 = 238;
+pub const MIDI_CHANGED_EVENT_IDENTIFIER: u8 = 232;
+pub const VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER: u8 = 235;
+pub const LED_SHOW_CHANGED_EVENT_IDENTIFIER: u8 = 234;
+pub const MIX_CHANGED_EVENT_IDENTIFIER: u8 = 233;
+pub const WAVEFORM_CHANGED_EVENT_IDENTIFIER: u8 = 250;
+pub const VOLUME_CHANGED_EVENT_IDENTIFIER: u8 = 249;
+pub const CUTOFF_CHANGED_EVENT_IDENTIFIER: u8 = 244;
+pub const ENVELOPE_CHANGED_EVENT_IDENTIFIER: u8 = 247;
+pub const OVERDRIVE_CHANGED_EVENT_IDENTIFIER: u8 = 246;
+pub const DELAY_CHANGED_EVENT_IDENTIFIER: u8 = 245;
+pub const FLANGER_CHANGED_EVENT_IDENTIFIER: u8 = 231;
+pub const BITCRUNCH_CHANGED_EVENT_IDENTIFIER: u8 = 230;
+pub const FM_CHANGED_EVENT_IDENTIFIER: u8 = 236;
+pub const FILTER_CHANGED_EVENT_IDENTIFIER: u8 = 237;
+
+// Event-specific IDs; their meanings depend on the event identifier.
+const SURROUND_ENABLED_EVENT_ID: u8 = 0;
+const SURROUND_DEPTH_EVENT_ID: u8 = 1;
+pub const SENSOR_TOUCH_STATE_EVENT: u8 = 0;
+pub const SENSOR_TILT_STATE_EVENT: u8 = 1;
+pub const SENSOR_ROUTE_EVENT: u8 = 2;
+pub const SENSOR_CHORD_MODE_EVENT: u8 = 3;
+pub const SENSOR_TILT_X_EVENT: u8 = 4;
+pub const SENSOR_TILT_Y_EVENT: u8 = 5;
+pub const SENSOR_TILT_UNAVAILABLE_EVENT: u8 = 6;
+pub const ENVELOPE_MODE_EVENT_ID: u8 = 4;
+pub const ENVELOPE_REVERSE_EVENT_ID: u8 = 5;
+pub const OVERDRIVE_MODE_EVENT_ID: u8 = 3;
+pub const DELAY_MODE_EVENT_ID: u8 = 5;
+pub const FLANGER_MODE_EVENT_ID: u8 = 8;
+pub const BITCRUNCH_MODE_EVENT_ID: u8 = 9;
+pub const FM_MODE_EVENT_ID: u8 = 6;
+pub const FM_WAVEFORM_SELECTION_EVENT_ID: u8 = 4;
+pub const FILTER_MODE_EVENT_ID: u8 = 7;
+
+// MIDI control change numbers.
+pub const VOICE_WAVEFORM_CONTROL: u8 = 104;
+pub const VOICE_GLIDE_CONTROL: u8 = 105;
+pub const VOICE_NOISE_CONTROL: u8 = 106;
+pub const VOICE_GAIN_CONTROL: u8 = 107;
+pub const VOICE_STATUS_CONTROL: u8 = 108;
+pub const VOICE_SELECT_CONTROL: u8 = 87;
+pub const VOICE_TUNING_CONTROL: u8 = 89;
+pub const PATCH_SAVE_INDEX_HIGH_CONTROL: u8 = 98;
+pub const PATCH_SAVE_CONTROL: u8 = 99;
+pub const MIX_GAIN_CONTROL: u8 = 100;
+pub const MIX_PAN_CONTROL: u8 = 101;
+pub const MIX_REFRESH_CONTROL: u8 = 102;
+pub const LFO1_WAVEFORM_CONTROL: u8 = 70;
+pub const LFO1_TIME_CONTROL: u8 = 71;
+pub const LFO2_WAVEFORM_CONTROL: u8 = 72;
+pub const LFO2_TIME_CONTROL: u8 = 73;
+pub const LFO_STATUS_CONTROL: u8 = 74;
+pub const LFO3_WAVEFORM_CONTROL: u8 = 75;
+pub const LFO3_TIME_CONTROL: u8 = 76;
+pub const LFO4_WAVEFORM_CONTROL: u8 = 77;
+pub const LFO4_TIME_CONTROL: u8 = 78;
+pub const MACHINE_MODE_CONTROL: u8 = 60;
+pub const MACHINE_MODE_STATUS_CONTROL: u8 = 61;
+pub const MACHINE_FM_TOGGLE_CONTROL: u8 = 62;
+pub const TILT_FILTER_CONTROL: u8 = 111;
+pub const TILT_PITCH_CONTROL: u8 = 112;
+pub const ROUTING_FILTER_CONTROL: u8 = 80;
+pub const ROUTING_FREQ_CONTROL: u8 = 81;
+pub const ROUTING_AMOUNT_CONTROL: u8 = 82;
+pub const ROUTING_BALANCE_CONTROL: u8 = 83;
+pub const ROUTING_STATUS_CONTROL: u8 = 84;
+pub const ENVELOPE_CONTROL: u8 = 88;
+pub const OVERDRIVE_ENABLE_CONTROL: u8 = 110;
+pub const OVERDRIVE_KIND_CONTROL: u8 = 111;
+pub const OVERDRIVE_THRESHOLD_CONTROL: u8 = 112;
+pub const OVERDRIVE_STATUS_CONTROL: u8 = 113;
+pub const DELAY_ENABLE_CONTROL: u8 = 114;
+pub const DELAY_TIME_CONTROL: u8 = 115;
+pub const DELAY_MIX_CONTROL: u8 = 116;
+pub const DELAY_FEEDBACK_CONTROL: u8 = 117;
+pub const DELAY_STATUS_CONTROL: u8 = 118;
+pub const FLANGER_ENABLE_CONTROL: u8 = 90;
+pub const FLANGER_BASE_DELAY_CONTROL: u8 = 91;
+pub const FLANGER_DEPTH_CONTROL: u8 = 92;
+pub const FLANGER_RATE_CONTROL: u8 = 93;
+pub const FLANGER_MIX_CONTROL: u8 = 94;
+pub const FLANGER_STATUS_CONTROL: u8 = 95;
+pub const BITCRUNCH_ENABLE_CONTROL: u8 = 96;
+pub const BITCRUNCH_STATUS_CONTROL: u8 = 97;
+pub const BITCRUNCH_QUANTIZE_STEP_CONTROL: u8 = 85;
+pub const BITCRUNCH_SAMPLE_HOLD_INTERVAL_CONTROL: u8 = 86;
+pub const FM_WAVEFORM_CONTROL: u8 = 119;
+pub const FM_RATIO_CONTROL: u8 = 120;
+pub const FM_DEPTH_CONTROL: u8 = 121;
+pub const FM_STATUS_CONTROL: u8 = 122;
+pub const FM_CARRIER_WAVEFORM_CONTROL: u8 = 123;
+pub const FILTER_STATUS_CONTROL: u8 = 103;
+pub const FILTER_ENABLE_CONTROL: u8 = 109;
+pub const FILTER_CUTOFF_CONTROL: u8 = 124;
+pub const FILTER_RESONANCE_CONTROL: u8 = 125;
+pub const FILTER_KIND_CONTROL: u8 = 126;
+pub const FILTER_SLOPE_CONTROL: u8 = 127;
+pub const FILTER_SOURCE_CONTROL: u8 = 79;
+
+// Keypad IDs and their menu-specific aliases.
+pub const FM_KEY_ID: u8 = 0;
+pub const DELAY_KEY_ID: u8 = 12;
+pub const ENVELOPE_KEY_ID: u8 = 14;
+pub const OVERDRIVE_KEY_ID: u8 = 15;
+pub const FILTER_SLOPE_KEY_ID: u8 = 15;
+pub const FILTER_ENABLE_KEY_ID: u8 = FM_KEY_ID;
+pub const MIDI_USB_KEY_ID: u8 = FM_KEY_ID;
+pub const MIDI_UART_KEY_ID: u8 = FILTER_SLOPE_KEY_ID;
+pub const PATCH_SAVE_KEY_ID: u8 = FILTER_SLOPE_KEY_ID;
+const MACHINE_MODE_SURROUND_KEY_ID: u8 = FM_KEY_ID;
+const KEYPAD_OCTAVE_DOWN_KEY_ID: u8 = DELAY_KEY_ID;
+const KEYPAD_OCTAVE_UP_KEY_ID: u8 = ENVELOPE_KEY_ID;
+
 // Keep this order as the source of truth for both menu display and event routing.
 pub const GUI_MENU_OPTIONS: &[GuiMenuOption] = &[
     GuiMenuOption::Voices,
@@ -92,26 +207,8 @@ pub const MIDI_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::M
 pub const MACHINE_MODE_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::MachineMode);
 pub const PATCHES_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Patches);
 pub const SENSOR_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Sensors);
-pub const MIDI_CHANGED_EVENT_IDENTIFIER: u8 = 232;
-pub const MIDI_USB_KEY_ID: u8 = FM_KEY_ID;
-pub const MIDI_UART_KEY_ID: u8 = FILTER_SLOPE_KEY_ID;
-pub const VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER: u8 = 235;
-pub const VOICE_WAVEFORM_CONTROL: u8 = 104;
-pub const VOICE_GLIDE_CONTROL: u8 = 105;
-pub const VOICE_NOISE_CONTROL: u8 = 106;
-pub const VOICE_GAIN_CONTROL: u8 = 107;
-pub const VOICE_STATUS_CONTROL: u8 = 108;
-pub const VOICE_SELECT_CONTROL: u8 = 87;
-pub const VOICE_TUNING_CONTROL: u8 = 89;
-pub const PATCH_SAVE_INDEX_HIGH_CONTROL: u8 = 98;
-pub const PATCH_SAVE_CONTROL: u8 = 99;
 pub const LED_SHOW_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::LedShow);
-pub const LED_SHOW_CHANGED_EVENT_IDENTIFIER: u8 = 234;
-pub const MIX_CHANGED_EVENT_IDENTIFIER: u8 = 233;
 pub const MIX_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Mix);
-pub const MIX_GAIN_CONTROL: u8 = 100;
-pub const MIX_PAN_CONTROL: u8 = 101;
-pub const MIX_REFRESH_CONTROL: u8 = 102;
 pub const INITIAL_LED_COLOR_INDEX: u8 = 17;
 pub const ENVELOPE_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Envelope);
 pub const FLANGER_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Flanger);
@@ -120,33 +217,9 @@ pub const FILTER_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption:
 pub const ROUTING_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Routing);
 pub const LFO1_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Lfo1);
 pub const LFO2_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Lfo2);
-pub const LFO1_WAVEFORM_CONTROL: u8 = 70;
-pub const LFO1_TIME_CONTROL: u8 = 71;
-pub const LFO2_WAVEFORM_CONTROL: u8 = 72;
-pub const LFO2_TIME_CONTROL: u8 = 73;
-pub const LFO_STATUS_CONTROL: u8 = 74;
-pub const LFO3_WAVEFORM_CONTROL: u8 = 75;
-pub const LFO3_TIME_CONTROL: u8 = 76;
-pub const LFO4_WAVEFORM_CONTROL: u8 = 77;
-pub const LFO4_TIME_CONTROL: u8 = 78;
-pub const MACHINE_MODE_CONTROL: u8 = 60;
-pub const MACHINE_MODE_STATUS_CONTROL: u8 = 61;
-pub const MACHINE_FM_TOGGLE_CONTROL: u8 = 62;
-const MACHINE_MODE_SURROUND_KEY_ID: u8 = FM_KEY_ID;
 const MACHINE_MODE_SURROUND_ENCODER_ID: u8 = 1;
-const SURROUND_ENABLED_EVENT_ID: u8 = 0;
-const SURROUND_DEPTH_EVENT_ID: u8 = 1;
 const MIN_SURROUND_DEPTH: u8 = 1;
 const MAX_SURROUND_DEPTH: u8 = 7;
-pub const TILT_FILTER_CONTROL: u8 = 111;
-pub const TILT_PITCH_CONTROL: u8 = 112;
-pub const SENSOR_TOUCH_STATE_EVENT: u8 = 0;
-pub const SENSOR_TILT_STATE_EVENT: u8 = 1;
-pub const SENSOR_ROUTE_EVENT: u8 = 2;
-pub const SENSOR_CHORD_MODE_EVENT: u8 = 3;
-pub const SENSOR_TILT_X_EVENT: u8 = 4;
-pub const SENSOR_TILT_Y_EVENT: u8 = 5;
-pub const SENSOR_TILT_UNAVAILABLE_EVENT: u8 = 6;
 static TOUCH_SENSOR_ENABLED: AtomicBool = AtomicBool::new(true);
 static TILT_SENSOR_ENABLED: AtomicBool = AtomicBool::new(false);
 
@@ -159,11 +232,6 @@ fn step_surround_depth(depth: u8, clockwise: bool) -> u8 {
     }
 }
 
-pub const ROUTING_FILTER_CONTROL: u8 = 80;
-pub const ROUTING_FREQ_CONTROL: u8 = 81;
-pub const ROUTING_AMOUNT_CONTROL: u8 = 82;
-pub const ROUTING_BALANCE_CONTROL: u8 = 83;
-pub const ROUTING_STATUS_CONTROL: u8 = 84;
 fn handle_flanger_submenu(event: &Event) -> Option<(u8, u8)> {
     let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
     match event.id {
@@ -471,85 +539,17 @@ fn save_patch_to_flash(
     Some(patch)
 }
 
-// defined events
-pub const WAVEFORM_CHANGED_EVENT_IDENTIFIER: u8 = 250;
-//
-pub const VOLUME_CHANGED_EVENT_IDENTIFIER: u8 = 249;
-pub const CUTOFF_CHANGED_EVENT_IDENTIFIER: u8 = 244;
-//
-pub const ENVELOPE_CHANGED_EVENT_IDENTIFIER: u8 = 247;
-pub const ENVELOPE_CONTROL: u8 = 88;
-pub const ENVELOPE_MODE_EVENT_ID: u8 = 4;
-pub const ENVELOPE_REVERSE_EVENT_ID: u8 = 5;
-pub const ENVELOPE_KEY_ID: u8 = 14;
-const KEYPAD_OCTAVE_DOWN_KEY_ID: u8 = DELAY_KEY_ID;
 pub const INITIAL_ENVELOPE_VALUES: [u8; 4] = [20, 20, 80, 20];
 pub fn envelope_time_ms(value: u8) -> u16 {
     crate::voice_selection::envelope_time_ms(value)
 }
-//
-pub const OVERDRIVE_CHANGED_EVENT_IDENTIFIER: u8 = 246;
-pub const OVERDRIVE_MODE_EVENT_ID: u8 = 3;
-pub const OVERDRIVE_KEY_ID: u8 = 15;
-pub const OVERDRIVE_ENABLE_CONTROL: u8 = 110;
-pub const OVERDRIVE_KIND_CONTROL: u8 = 111;
-pub const OVERDRIVE_THRESHOLD_CONTROL: u8 = 112;
-pub const OVERDRIVE_STATUS_CONTROL: u8 = 113;
-//
-pub const DELAY_CHANGED_EVENT_IDENTIFIER: u8 = 245;
-pub const DELAY_MODE_EVENT_ID: u8 = 5;
-pub const DELAY_ENABLE_CONTROL: u8 = 114;
-pub const DELAY_TIME_CONTROL: u8 = 115;
-pub const DELAY_MIX_CONTROL: u8 = 116;
-pub const DELAY_FEEDBACK_CONTROL: u8 = 117;
-pub const DELAY_STATUS_CONTROL: u8 = 118;
-pub const FLANGER_CHANGED_EVENT_IDENTIFIER: u8 = 231;
-pub const FLANGER_MODE_EVENT_ID: u8 = 8;
-pub const FLANGER_ENABLE_CONTROL: u8 = 90;
-pub const FLANGER_BASE_DELAY_CONTROL: u8 = 91;
-pub const FLANGER_DEPTH_CONTROL: u8 = 92;
-pub const FLANGER_RATE_CONTROL: u8 = 93;
-pub const FLANGER_MIX_CONTROL: u8 = 94;
-pub const FLANGER_STATUS_CONTROL: u8 = 95;
-pub const BITCRUNCH_ENABLE_CONTROL: u8 = 96;
-pub const BITCRUNCH_STATUS_CONTROL: u8 = 97;
-pub const BITCRUNCH_QUANTIZE_STEP_CONTROL: u8 = 85;
-pub const BITCRUNCH_SAMPLE_HOLD_INTERVAL_CONTROL: u8 = 86;
-pub const BITCRUNCH_CHANGED_EVENT_IDENTIFIER: u8 = 230;
-pub const BITCRUNCH_MODE_EVENT_ID: u8 = 9;
-const KEYPAD_OCTAVE_UP_KEY_ID: u8 = ENVELOPE_KEY_ID;
-//
-pub const FM_CHANGED_EVENT_IDENTIFIER: u8 = 236;
-pub const FM_WAVEFORM_CONTROL: u8 = 119;
-pub const FM_RATIO_CONTROL: u8 = 120;
-pub const FM_DEPTH_CONTROL: u8 = 121;
-pub const FM_STATUS_CONTROL: u8 = 122;
-pub const FM_CARRIER_WAVEFORM_CONTROL: u8 = 123;
-pub const FM_MODE_EVENT_ID: u8 = 6;
-pub const FM_WAVEFORM_SELECTION_EVENT_ID: u8 = 4;
-pub const FM_KEY_ID: u8 = 0;
-pub const PATCH_SAVE_KEY_ID: u8 = FILTER_SLOPE_KEY_ID;
-pub const FM_KEY_LED_ID: u8 = 2;
-//
-pub const FILTER_CHANGED_EVENT_IDENTIFIER: u8 = 237;
-pub const FILTER_MODE_EVENT_ID: u8 = 7;
-pub const FILTER_STATUS_CONTROL: u8 = 103;
-pub const FILTER_ENABLE_CONTROL: u8 = 109;
-pub const FILTER_CUTOFF_CONTROL: u8 = 124;
-pub const FILTER_RESONANCE_CONTROL: u8 = 125;
-pub const FILTER_KIND_CONTROL: u8 = 126;
-pub const FILTER_SLOPE_CONTROL: u8 = 127;
-pub const FILTER_SOURCE_CONTROL: u8 = 79;
-pub const FILTER_ENABLE_KEY_ID: u8 = FM_KEY_ID;
-pub const FILTER_SLOPE_KEY_ID: u8 = 15;
 
-// led assignment
 pub const TOUCH_MODE_CONTROL: u8 = 110;
 
 // led assignment
+pub const FM_KEY_LED_ID: u8 = 2;
 pub const PATCH_KEY_LED_ID: u8 = 2;
 pub const OVERDRIVE_KEY_LED_ID: u8 = 5;
-pub const DELAY_KEY_ID: u8 = 12;
 pub const DELAY_KEY_LED_ID: u8 = 14;
 pub const ENVELOPE_KEY_LED_ID: u8 = 24;
 pub const GPIO0_MENU_LED_ID: u8 = 26;
