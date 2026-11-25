@@ -1079,7 +1079,7 @@ pub async fn mapping_task() {
                 }
 
                 if REMAP_MIDI[event.id as usize] == 99
-                    && !menu_action_key_is_active(
+                    && !is_menu_action_key_active(
                         event.id,
                         gui_menu_open,
                         patch_selection_mode,
@@ -1510,7 +1510,7 @@ pub async fn mapping_task() {
                 if bitcrunch_menu_active && event.id == FM_KEY_ID {
                     led_remap = 99;
                 }
-                if action_key_highlighted(event.id, encoder_mode) {
+                if is_action_key_highlighted(event.id, encoder_mode) {
                     led_remap = 99;
                 }
                 if led_remap != 99 {
@@ -1576,7 +1576,7 @@ pub async fn mapping_task() {
                     continue;
                 }
                 if REMAP_MIDI[event.id as usize] == 99
-                    && !menu_action_key_is_active(
+                    && !is_menu_action_key_active(
                         event.id,
                         gui_menu_open,
                         patch_selection_mode,
@@ -1651,7 +1651,7 @@ pub async fn mapping_task() {
                 {
                     led_remap = FM_KEY_LED_ID;
                 }
-                if action_key_highlighted(event.id, encoder_mode) {
+                if is_action_key_highlighted(event.id, encoder_mode) {
                     led_remap = 99;
                 }
 
@@ -1967,7 +1967,7 @@ async fn enter_filter_menu(sender: &crate::LocalMidiPublisher) {
         .await;
 }
 
-fn handle_flanger_submenu(event: &Event) -> Option<(u8, u8)> {
+fn map_flanger_rotation(event: &Event) -> Option<(u8, u8)> {
     let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
     match event.id {
         0 => Some((FLANGER_BASE_DELAY_CONTROL, value)),
@@ -1978,7 +1978,7 @@ fn handle_flanger_submenu(event: &Event) -> Option<(u8, u8)> {
     }
 }
 
-fn handle_bitcrunch_submenu(event: &Event) -> Option<(u8, u8)> {
+fn map_bitcrunch_rotation(event: &Event) -> Option<(u8, u8)> {
     let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
     match event.id {
         0 => Some((BITCRUNCH_QUANTIZE_STEP_CONTROL, value)),
@@ -2001,7 +2001,7 @@ fn lfo_menu_control(pair: u8, encoder: u8) -> Option<u8> {
     }
 }
 
-fn menu_action_key_is_active(
+fn is_menu_action_key_active(
     key_id: u8,
     gui_menu_open: bool,
     patch_selection_mode: bool,
@@ -2068,7 +2068,7 @@ pub(crate) fn update_effect_switch(effect: EffectSwitch, enabled: bool) {
     EFFECT_SWITCH_CHANGED.signal(());
 }
 
-fn action_key_highlighted(key_id: u8, mode: EncoderMode) -> bool {
+fn is_action_key_highlighted(key_id: u8, mode: EncoderMode) -> bool {
     let index = match key_id {
         FM_KEY_ID => 0,
         OVERDRIVE_KEY_ID => 1,
@@ -2229,7 +2229,7 @@ fn save_patch_to_flash(
     Some(patch)
 }
 
-fn handle_overdrive_submenu(event: &Event) -> Option<(u8, u8)> {
+fn map_overdrive_rotation(event: &Event) -> Option<(u8, u8)> {
     let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
     match event.id {
         0 => Some((OVERDRIVE_KIND_CONTROL, value)),
@@ -2238,7 +2238,7 @@ fn handle_overdrive_submenu(event: &Event) -> Option<(u8, u8)> {
     }
 }
 
-fn handle_delay_submenu(event: &Event) -> Option<(u8, u8)> {
+fn map_delay_edit_rotation(event: &Event) -> Option<(u8, u8)> {
     let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
     match event.id {
         0 => Some((DELAY_ENABLE_CONTROL, 0)),
@@ -2249,7 +2249,7 @@ fn handle_delay_submenu(event: &Event) -> Option<(u8, u8)> {
     }
 }
 
-fn handle_filter_submenu(event: &Event) -> Option<(u8, u8)> {
+fn map_filter_rotation(event: &Event) -> Option<(u8, u8)> {
     let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
     match event.id {
         0 => Some((FILTER_CUTOFF_CONTROL, value)),
@@ -2260,7 +2260,7 @@ fn handle_filter_submenu(event: &Event) -> Option<(u8, u8)> {
     }
 }
 
-fn handle_main_menu_filter(event: &Event) -> Option<(u8, u8)> {
+fn map_main_menu_filter_rotation(event: &Event) -> Option<(u8, u8)> {
     let control = match event.id {
         1 => FILTER_CUTOFF_CONTROL,
         2 => FILTER_RESONANCE_CONTROL,
@@ -2492,7 +2492,7 @@ async fn handle_voice_rotation(
 }
 
 async fn handle_overdrive_rotation(event: &Event, sender: &crate::LocalMidiPublisher) {
-    if let Some((control, value)) = handle_overdrive_submenu(event) {
+    if let Some((control, value)) = map_overdrive_rotation(event) {
         sender
             .publish(midi_msg::MidiMsg::ChannelVoice {
                 channel: Channel::Ch1,
@@ -2505,7 +2505,7 @@ async fn handle_overdrive_rotation(event: &Event, sender: &crate::LocalMidiPubli
 }
 
 async fn handle_delay_menu_rotation(event: &Event, sender: &crate::LocalMidiPublisher) {
-    if let Some((control, value)) = handle_delay_menu_submenu(event) {
+    if let Some((control, value)) = map_delay_menu_rotation(event) {
         sender
             .publish(midi_msg::MidiMsg::ChannelVoice {
                 channel: Channel::Ch1,
@@ -2518,7 +2518,7 @@ async fn handle_delay_menu_rotation(event: &Event, sender: &crate::LocalMidiPubl
 }
 
 async fn handle_delay_edit_rotation(event: &Event, sender: &crate::LocalMidiPublisher) {
-    if let Some((control, value)) = handle_delay_submenu(event) {
+    if let Some((control, value)) = map_delay_edit_rotation(event) {
         sender
             .publish(midi_msg::MidiMsg::ChannelVoice {
                 channel: Channel::Ch1,
@@ -2531,7 +2531,7 @@ async fn handle_delay_edit_rotation(event: &Event, sender: &crate::LocalMidiPubl
 }
 
 async fn handle_flanger_rotation(event: &Event, sender: &crate::LocalMidiPublisher) {
-    if let Some((control, value)) = handle_flanger_submenu(event) {
+    if let Some((control, value)) = map_flanger_rotation(event) {
         sender
             .publish(midi_msg::MidiMsg::ChannelVoice {
                 channel: Channel::Ch1,
@@ -2544,7 +2544,7 @@ async fn handle_flanger_rotation(event: &Event, sender: &crate::LocalMidiPublish
 }
 
 async fn handle_bitcrunch_rotation(event: &Event, sender: &crate::LocalMidiPublisher) {
-    if let Some((control, value)) = handle_bitcrunch_submenu(event) {
+    if let Some((control, value)) = map_bitcrunch_rotation(event) {
         sender
             .publish(midi_msg::MidiMsg::ChannelVoice {
                 channel: Channel::Ch1,
@@ -2557,7 +2557,7 @@ async fn handle_bitcrunch_rotation(event: &Event, sender: &crate::LocalMidiPubli
 }
 
 async fn handle_filter_rotation(event: &Event, sender: &crate::LocalMidiPublisher) {
-    if let Some((control, value)) = handle_filter_submenu(event) {
+    if let Some((control, value)) = map_filter_rotation(event) {
         sender
             .publish(midi_msg::MidiMsg::ChannelVoice {
                 channel: Channel::Ch1,
@@ -2598,7 +2598,7 @@ async fn handle_envelope_rotation(
 }
 
 async fn handle_fm_rotation(event: &Event, sender: &crate::LocalMidiPublisher) {
-    if let Some((control, value)) = handle_fm_submenu(event) {
+    if let Some((control, value)) = map_fm_rotation(event) {
         sender
             .publish(midi_msg::MidiMsg::ChannelVoice {
                 channel: Channel::Ch1,
@@ -2641,7 +2641,7 @@ async fn handle_main_menu_rotation(
             change_headphone_volume(volume, event.value == encoder::ENCODER_CLOCKWISE).await;
         }
         1 | 2 => {
-            if let Some((control, value)) = handle_main_menu_filter(event) {
+            if let Some((control, value)) = map_main_menu_filter_rotation(event) {
                 sender
                     .publish(midi_msg::MidiMsg::ChannelVoice {
                         channel: Channel::Ch1,
@@ -3060,7 +3060,7 @@ async fn handle_led_show_key(
         .await;
 }
 
-fn handle_delay_menu_submenu(event: &Event) -> Option<(u8, u8)> {
+fn map_delay_menu_rotation(event: &Event) -> Option<(u8, u8)> {
     let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
     match event.id {
         0 => Some((DELAY_TIME_CONTROL, value)),
@@ -3070,7 +3070,7 @@ fn handle_delay_menu_submenu(event: &Event) -> Option<(u8, u8)> {
     }
 }
 
-fn handle_fm_submenu(event: &Event) -> Option<(u8, u8)> {
+fn map_fm_rotation(event: &Event) -> Option<(u8, u8)> {
     let value = u8::from(event.value == encoder::ENCODER_CLOCKWISE);
     match event.id {
         0 => Some((FM_CARRIER_WAVEFORM_CONTROL, value)),
