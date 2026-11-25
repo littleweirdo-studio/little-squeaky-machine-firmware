@@ -1,6 +1,34 @@
 use super::*;
 
 #[test]
+fn delayed_patch_switches_do_not_overwrite_newer_updates() {
+    let mut patch: Patch = serde_json::from_slice(include_bytes!(
+        "../../../../little-weirdo/examples/soundbank/synth/patches/original/bass.json"
+    ))
+    .unwrap();
+    patch.external_filter = false;
+    patch.filter_config.enabled = true;
+    patch.delay_config.enabled = true;
+    patch.fm_config.enabled = true;
+
+    let revision = reserve_patch_switch_revisions();
+    update_effect_switch(EffectSwitch::Delay, false);
+    update_fm_enabled(false);
+    apply_patch_switches(&patch, revision);
+    assert_eq!(EFFECT_SWITCH_STATES.get(EffectSwitch::Filter), Some(true));
+    assert_eq!(EFFECT_SWITCH_STATES.get(EffectSwitch::Delay), Some(false));
+    assert!(!FM_ENABLED.load(Ordering::Acquire));
+
+    let older = reserve_patch_switch_revisions();
+    let newer = reserve_patch_switch_revisions();
+    patch.filter_config.enabled = false;
+    apply_patch_switches(&patch, newer);
+    patch.filter_config.enabled = true;
+    apply_patch_switches(&patch, older);
+    assert_eq!(EFFECT_SWITCH_STATES.get(EffectSwitch::Filter), Some(false));
+}
+
+#[test]
 fn selected_menus_highlight_their_assigned_encoders() {
     use GuiMenuOption::*;
     for (option, expected) in [

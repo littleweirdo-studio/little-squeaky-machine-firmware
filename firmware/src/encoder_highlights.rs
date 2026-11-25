@@ -1,4 +1,6 @@
-use core::sync::atomic::{AtomicU8, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
+use little_weirdo::synth::patch::Patch;
 use smart_leds::RGB8;
 
 // Encoder LEDs are ordered right-to-left in the LED chain.
@@ -206,6 +208,72 @@ impl EffectSwitchStates {
         }
     }
 }
+
+    pub(crate) static EFFECT_SWITCH_STATES: EffectSwitchStates = EffectSwitchStates::new();
+    pub(crate) static EFFECT_SWITCH_CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+    pub(crate) static FM_ENABLED: AtomicBool = AtomicBool::new(false);
+    static SWITCH_REVISIONS: [AtomicU32; 6] = [const { AtomicU32::new(0) }; 6];
+
+    pub(crate) fn update_fm_enabled(enabled: bool) {
+        critical_section::with(|_| {
+            SWITCH_REVISIONS[5].fetch_add(1, Ordering::Relaxed);
+            FM_ENABLED.store(enabled, Ordering::Release);
+            EFFECT_SWITCH_CHANGED.signal(());
+        });
+    }
+
+    pub(crate) fn update_effect_switch(effect: EffectSwitch, enabled: bool) {
+        critical_section::with(|_| {
+            SWITCH_REVISIONS[effect as usize].fetch_add(1, Ordering::Relaxed);
+            EFFECT_SWITCH_STATES.set(effect, enabled);
+            EFFECT_SWITCH_CHANGED.signal(());
+        });
+    }
+
+    pub(crate) fn reserve_patch_switch_revisions() -> [u32; 6] {
+        critical_section::with(|_| {
+            core::array::from_fn(|index| {
+                SWITCH_REVISIONS[index]
+                    .fetch_add(1, Ordering::Relaxed)
+                    .wrapping_add(1)
+            })
+        })
+    }
+
+    pub(crate) fn apply_patch_switches(patch: &Patch, revisions: [u32; 6]) {
+        let (internal_filter, external_filter) = patch.filter_configs();
+        let effects = [
+            (
+                EffectSwitch::Filter,
+                if patch.external_filter {
+                    external_filter.enabled
+                } else {
+                    internal_filter.enabled
+                },
+            ),
+            (EffectSwitch::Distortion, patch.overdrive_config.enabled),
+            (EffectSwitch::Delay, patch.delay_config.enabled),
+            (EffectSwitch::Flanger, patch.flanger_config.enabled),
+            (EffectSwitch::Bitcrunch, patch.bitcrunch_config.enabled),
+        ];
+        critical_section::with(|_| {
+            let mut changed = false;
+            for (effect, enabled) in effects {
+                let index = effect as usize;
+                if SWITCH_REVISIONS[index].load(Ordering::Relaxed) == revisions[index] {
+                    EFFECT_SWITCH_STATES.set(effect, enabled);
+                    changed = true;
+                }
+            }
+            if SWITCH_REVISIONS[5].load(Ordering::Relaxed) == revisions[5] {
+                FM_ENABLED.store(patch.fm_config.enabled, Ordering::Release);
+                changed = true;
+            }
+            if changed {
+                EFFECT_SWITCH_CHANGED.signal(());
+            }
+        });
+    }
 
 pub(crate) fn action_keys_active(mode: EncoderMode, group_selection: bool) -> [bool; 2] {
     match mode {

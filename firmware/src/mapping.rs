@@ -1,6 +1,5 @@
 use core::sync::atomic::{AtomicBool, Ordering};
 use embassy_futures::select::{Either, select};
-use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use esp_hal::{
     peripherals::Peripherals,
     system::{Cpu, CpuControl},
@@ -20,8 +19,9 @@ use crate::{
     dac_volume::{INITIAL_DAC_VOLUME, step_dac_volume},
     encoder,
     encoder_highlights::{
-        ActionSwitchStates, EffectSwitch, EffectSwitchStates, EncoderMode, action_key_colors,
-        action_keys_active, effect_for_mode, encoder_led_updates, led_color, octave_color,
+        ActionSwitchStates, EFFECT_SWITCH_CHANGED, EFFECT_SWITCH_STATES, EncoderMode, FM_ENABLED,
+        action_key_colors, action_keys_active, effect_for_mode, encoder_led_updates, led_color,
+        octave_color,
     },
     keyboard_input,
     led::{
@@ -43,7 +43,6 @@ pub const SENSOR_SETTINGS_CHANGED_EVENT_IDENTIFIER: u8 = 220;
 pub const TILT_SENSOR_EVENT_IDENTIFIER: u8 = 221;
 pub const KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER: u8 = 243;
 pub const ENCODER_USED_EVENT_IDENTIFIER: u8 = 242;
-pub const PATCH_SELECTION_EVENT_IDENTIFIER: u8 = 241;
 pub const PATCH_SAVE_STARTED_EVENT_IDENTIFIER: u8 = 228;
 pub const ROUTING_CHANGED_EVENT_IDENTIFIER: u8 = 227;
 pub const LFO_CHANGED_EVENT_IDENTIFIER: u8 = 226;
@@ -219,9 +218,6 @@ const MIN_SURROUND_DEPTH: u8 = 1;
 const MAX_SURROUND_DEPTH: u8 = 7;
 static TOUCH_SENSOR_ENABLED: AtomicBool = AtomicBool::new(true);
 static TILT_SENSOR_ENABLED: AtomicBool = AtomicBool::new(false);
-static EFFECT_SWITCH_STATES: EffectSwitchStates = EffectSwitchStates::new();
-static EFFECT_SWITCH_CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
-static FM_ENABLED: AtomicBool = AtomicBool::new(false);
 
 pub const INITIAL_ENVELOPE_VALUES: [u8; 4] = [20, 20, 80, 20];
 pub fn envelope_time_ms(value: u8) -> u16 {
@@ -2048,11 +2044,6 @@ async fn set_encoder_led_colors(color_index: u8, mode: EncoderMode) {
     }
 }
 
-pub(crate) fn update_fm_enabled(enabled: bool) {
-    FM_ENABLED.store(enabled, Ordering::Release);
-    EFFECT_SWITCH_CHANGED.signal(());
-}
-
 async fn notify_sensor_setting(id: u8, value: u16) {
     NAVIGATION_SIGNAL
         .send(Event {
@@ -2061,11 +2052,6 @@ async fn notify_sensor_setting(id: u8, value: u16) {
             value,
         })
         .await;
-}
-
-pub(crate) fn update_effect_switch(effect: EffectSwitch, enabled: bool) {
-    EFFECT_SWITCH_STATES.set(effect, enabled);
-    EFFECT_SWITCH_CHANGED.signal(());
 }
 
 fn is_action_key_highlighted(key_id: u8, mode: EncoderMode) -> bool {
@@ -2993,13 +2979,6 @@ async fn handle_patch_load_key(selected_patch: u8, sender: &crate::LocalMidiPubl
             msg: midi_msg::ChannelVoiceMsg::ProgramChange {
                 program: selected_patch,
             },
-        })
-        .await;
-    NAVIGATION_SIGNAL
-        .send(Event {
-            event_identifier: PATCH_SELECTION_EVENT_IDENTIFIER,
-            id: selected_patch,
-            value: 2,
         })
         .await;
 }

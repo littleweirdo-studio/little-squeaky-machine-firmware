@@ -1,3 +1,5 @@
+use alloc::boxed::Box;
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel};
 use esp_println::println;
 use little_weirdo::{
     effects::filter::FilterSlope,
@@ -5,14 +7,21 @@ use little_weirdo::{
         Synth,
         control::VoiceGroup,
         noise::NoiseKind,
+        patch::Patch,
         router::RoutingConfiguration,
         waveform_oscillator::{WaveformLFOConfig, WaveformOscillatorConfig},
     },
 };
-use little_weirdo_gui::{Event, NAVIGATION_SIGNAL};
+use little_weirdo_gui::{Event, NAVIGATION_SIGNAL as DISPLAY_NAVIGATION_SIGNAL};
 
 use crate::{
-    encoder_highlights::EffectSwitch,
+    codec_filter_updates::{
+        codec_filter_configuration, reserve_filter_revision, signal_filter_if_current,
+    },
+    encoder_highlights::{
+        EffectSwitch, apply_patch_switches, reserve_patch_switch_revisions, update_effect_switch,
+        update_fm_enabled,
+    },
     mapping::{
         BITCRUNCH_CHANGED_EVENT_IDENTIFIER, DELAY_CHANGED_EVENT_IDENTIFIER,
         ENVELOPE_CHANGED_EVENT_IDENTIFIER, ENVELOPE_REVERSE_EVENT_ID,
@@ -21,9 +30,61 @@ use crate::{
         MACHINE_MODE_CHANGED_EVENT_IDENTIFIER, MIX_CHANGED_EVENT_IDENTIFIER,
         OVERDRIVE_CHANGED_EVENT_IDENTIFIER, PATCH_SAVE_EVENT_IDENTIFIER,
         ROUTING_CHANGED_EVENT_IDENTIFIER, VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
-        VOICE_TUNING_CHANGED_EVENT_IDENTIFIER, update_effect_switch, update_fm_enabled,
+        VOICE_TUNING_CHANGED_EVENT_IDENTIFIER,
     },
+    synth_update_queue::{PatchDisplayUpdate, SYNTH_UPDATES, SynthNotification},
 };
+
+pub(crate) const PATCH_DISPLAY_EVENT_IDENTIFIER: u8 = 219;
+pub(crate) static PATCH_DISPLAY_CHANNEL: Channel<CriticalSectionRawMutex, PatchDisplayUpdate, 1> =
+    Channel::new();
+
+fn send_display_event(
+    event: Event,
+) -> Result<(), embassy_sync::channel::TrySendError<SynthNotification>> {
+    SYNTH_UPDATES.try_send(SynthNotification::Display(event))
+}
+
+#[embassy_executor::task]
+pub(crate) async fn synth_notification_task() {
+    loop {
+        match SYNTH_UPDATES.receive().await {
+            SynthNotification::Display(event) => DISPLAY_NAVIGATION_SIGNAL.send(event).await,
+            SynthNotification::PatchLoaded(update) => {
+                let program = update.program;
+                let (_, external_filter) = update.patch.filter_configs();
+                signal_filter_if_current(
+                    update.codec_revision,
+                    codec_filter_configuration(external_filter, external_filter.cutoff_frequency),
+                );
+                apply_patch_switches(&update.patch, update.switch_revisions);
+                PATCH_DISPLAY_CHANNEL.send(*update).await;
+                DISPLAY_NAVIGATION_SIGNAL
+                    .send(Event {
+                        event_identifier: PATCH_DISPLAY_EVENT_IDENTIFIER,
+                        id: program,
+                        value: 0,
+                    })
+                    .await;
+            }
+        }
+    }
+}
+
+pub(super) fn notify_patch_loaded(
+    patch: Patch,
+    program: u8,
+    local: bool,
+) -> Result<(), embassy_sync::channel::TrySendError<SynthNotification>> {
+    let update = PatchDisplayUpdate {
+        patch,
+        program,
+        local,
+        codec_revision: reserve_filter_revision(),
+        switch_revisions: reserve_patch_switch_revisions(),
+    };
+    SYNTH_UPDATES.try_send(SynthNotification::PatchLoaded(Box::new(update)))
+}
 
 pub(super) fn notify_envelope_parameters(synth: &mut Synth, group: VoiceGroup) {
     let patch = synth.control().get_current_patch();
@@ -31,26 +92,24 @@ pub(super) fn notify_envelope_parameters(synth: &mut Synth, group: VoiceGroup) {
         &patch, group,
     ));
     for (id, value) in values.into_iter().enumerate() {
-        if NAVIGATION_SIGNAL
-            .try_send(Event {
-                event_identifier: ENVELOPE_CHANGED_EVENT_IDENTIFIER,
-                id: crate::voice_selection::parameter_event_id(group, id as u8),
-                value: u16::from(value),
-            })
-            .is_err()
+        if send_display_event(Event {
+            event_identifier: ENVELOPE_CHANGED_EVENT_IDENTIFIER,
+            id: crate::voice_selection::parameter_event_id(group, id as u8),
+            value: u16::from(value),
+        })
+        .is_err()
         {
             println!("envelope parameter display event dropped: queue full");
         }
     }
-    if NAVIGATION_SIGNAL
-        .try_send(Event {
-            event_identifier: ENVELOPE_CHANGED_EVENT_IDENTIFIER,
-            id: ENVELOPE_REVERSE_EVENT_ID,
-            value: u16::from(crate::voice_selection::routed_envelope_reversed(
-                &patch, group,
-            )),
-        })
-        .is_err()
+    if send_display_event(Event {
+        event_identifier: ENVELOPE_CHANGED_EVENT_IDENTIFIER,
+        id: ENVELOPE_REVERSE_EVENT_ID,
+        value: u16::from(crate::voice_selection::routed_envelope_reversed(
+            &patch, group,
+        )),
+    })
+    .is_err()
     {
         println!("envelope mode display event dropped: queue full");
     }
@@ -63,13 +122,12 @@ pub(super) fn notify_machine_mode(synth: &mut Synth) {
         (0, patch.synth_config.mode as u16),
         (1, u16::from(patch.fm_config.enabled)),
     ] {
-        if NAVIGATION_SIGNAL
-            .try_send(Event {
-                event_identifier: MACHINE_MODE_CHANGED_EVENT_IDENTIFIER,
-                id,
-                value,
-            })
-            .is_err()
+        if send_display_event(Event {
+            event_identifier: MACHINE_MODE_CHANGED_EVENT_IDENTIFIER,
+            id,
+            value,
+        })
+        .is_err()
         {
             println!("machine mode display event dropped: navigation queue full");
         }
@@ -82,13 +140,12 @@ pub(super) fn notify_lfo_setting(config: WaveformLFOConfig, id: u8) {
         1 | 3 | 5 | 7 => config.time,
         _ => return,
     };
-    if NAVIGATION_SIGNAL
-        .try_send(Event {
-            event_identifier: LFO_CHANGED_EVENT_IDENTIFIER,
-            id,
-            value,
-        })
-        .is_err()
+    if send_display_event(Event {
+        event_identifier: LFO_CHANGED_EVENT_IDENTIFIER,
+        id,
+        value,
+    })
+    .is_err()
     {
         println!("LFO display event dropped: navigation queue full");
     }
@@ -110,13 +167,12 @@ fn send_routing_setting(routing: RoutingConfiguration, id: u8) {
         3 => (routing.lfo_to_balance as i16 + 1) as u16,
         _ => return,
     };
-    if NAVIGATION_SIGNAL
-        .try_send(Event {
-            event_identifier: ROUTING_CHANGED_EVENT_IDENTIFIER,
-            id,
-            value,
-        })
-        .is_err()
+    if send_display_event(Event {
+        event_identifier: ROUTING_CHANGED_EVENT_IDENTIFIER,
+        id,
+        value,
+    })
+    .is_err()
     {
         println!("routing display event dropped: navigation queue full");
     }
@@ -166,13 +222,12 @@ pub(super) fn notify_filter_settings(synth: &mut Synth, enabled: bool, external_
         (6, internal_enabled as u16),
         (8, external_enabled as u16),
     ] {
-        if NAVIGATION_SIGNAL
-            .try_send(Event {
-                event_identifier: FILTER_CHANGED_EVENT_IDENTIFIER,
-                id,
-                value,
-            })
-            .is_err()
+        if send_display_event(Event {
+            event_identifier: FILTER_CHANGED_EVENT_IDENTIFIER,
+            id,
+            value,
+        })
+        .is_err()
         {
             println!("filter display event dropped: navigation queue full");
         }
@@ -202,13 +257,12 @@ pub(super) fn notify_filter_setting(
         _ => return,
     };
 
-    if NAVIGATION_SIGNAL
-        .try_send(Event {
-            event_identifier: FILTER_CHANGED_EVENT_IDENTIFIER,
-            id,
-            value,
-        })
-        .is_err()
+    if send_display_event(Event {
+        event_identifier: FILTER_CHANGED_EVENT_IDENTIFIER,
+        id,
+        value,
+    })
+    .is_err()
     {
         println!("filter display event dropped: navigation queue full");
     }
@@ -218,13 +272,12 @@ pub(super) fn notify_overdrive_settings(synth: &mut Synth) {
     let (enabled, kind, threshold) = synth.control().overdrive_settings();
     update_effect_switch(EffectSwitch::Distortion, enabled);
     for (id, value) in [(0, enabled as u16), (1, kind as u16), (2, threshold)] {
-        if NAVIGATION_SIGNAL
-            .try_send(Event {
-                event_identifier: OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
-                id,
-                value,
-            })
-            .is_err()
+        if send_display_event(Event {
+            event_identifier: OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
+            id,
+            value,
+        })
+        .is_err()
         {
             println!("overdrive display event dropped: navigation queue full");
         }
@@ -243,13 +296,12 @@ pub(super) fn notify_overdrive_setting(synth: &mut Synth, id: u8) {
         _ => return,
     };
 
-    if NAVIGATION_SIGNAL
-        .try_send(Event {
-            event_identifier: OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
-            id,
-            value,
-        })
-        .is_err()
+    if send_display_event(Event {
+        event_identifier: OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
+        id,
+        value,
+    })
+    .is_err()
     {
         println!("overdrive display event dropped: navigation queue full");
     }
@@ -264,13 +316,12 @@ pub(super) fn notify_delay_settings(synth: &mut Synth) {
         (2, mix as u16),
         (3, feedback as u16),
     ] {
-        if NAVIGATION_SIGNAL
-            .try_send(Event {
-                event_identifier: DELAY_CHANGED_EVENT_IDENTIFIER,
-                id,
-                value,
-            })
-            .is_err()
+        if send_display_event(Event {
+            event_identifier: DELAY_CHANGED_EVENT_IDENTIFIER,
+            id,
+            value,
+        })
+        .is_err()
         {
             println!("delay display event dropped: navigation queue full");
         }
@@ -290,13 +341,12 @@ pub(super) fn notify_delay_setting(synth: &mut Synth, id: u8) {
         _ => return,
     };
 
-    if NAVIGATION_SIGNAL
-        .try_send(Event {
-            event_identifier: DELAY_CHANGED_EVENT_IDENTIFIER,
-            id,
-            value,
-        })
-        .is_err()
+    if send_display_event(Event {
+        event_identifier: DELAY_CHANGED_EVENT_IDENTIFIER,
+        id,
+        value,
+    })
+    .is_err()
     {
         println!("delay display event dropped: navigation queue full");
     }
@@ -312,13 +362,12 @@ pub(super) fn notify_flanger_settings(synth: &mut Synth) {
         (3, rate),
         (4, mix as u16),
     ] {
-        if NAVIGATION_SIGNAL
-            .try_send(Event {
-                event_identifier: FLANGER_CHANGED_EVENT_IDENTIFIER,
-                id,
-                value,
-            })
-            .is_err()
+        if send_display_event(Event {
+            event_identifier: FLANGER_CHANGED_EVENT_IDENTIFIER,
+            id,
+            value,
+        })
+        .is_err()
         {
             println!("flanger display event dropped: navigation queue full");
         }
@@ -339,13 +388,12 @@ pub(super) fn notify_flanger_setting(synth: &mut Synth, id: u8) {
         _ => return,
     };
 
-    if NAVIGATION_SIGNAL
-        .try_send(Event {
-            event_identifier: FLANGER_CHANGED_EVENT_IDENTIFIER,
-            id,
-            value,
-        })
-        .is_err()
+    if send_display_event(Event {
+        event_identifier: FLANGER_CHANGED_EVENT_IDENTIFIER,
+        id,
+        value,
+    })
+    .is_err()
     {
         println!("flanger display event dropped: navigation queue full");
     }
@@ -359,13 +407,12 @@ pub(super) fn notify_bitcrunch_settings(synth: &mut Synth) {
         (1, quantize_step),
         (2, sample_hold_interval as u16),
     ] {
-        if NAVIGATION_SIGNAL
-            .try_send(Event {
-                event_identifier: BITCRUNCH_CHANGED_EVENT_IDENTIFIER,
-                id,
-                value,
-            })
-            .is_err()
+        if send_display_event(Event {
+            event_identifier: BITCRUNCH_CHANGED_EVENT_IDENTIFIER,
+            id,
+            value,
+        })
+        .is_err()
         {
             println!("bitcrunch display event dropped: navigation queue full");
         }
@@ -373,13 +420,12 @@ pub(super) fn notify_bitcrunch_settings(synth: &mut Synth) {
 }
 
 pub(super) fn notify_patch_save_result(patch_index: u16, succeeded: bool) {
-    if NAVIGATION_SIGNAL
-        .try_send(Event {
-            event_identifier: PATCH_SAVE_EVENT_IDENTIFIER,
-            id: patch_index as u8,
-            value: succeeded as u16,
-        })
-        .is_err()
+    if send_display_event(Event {
+        event_identifier: PATCH_SAVE_EVENT_IDENTIFIER,
+        id: patch_index as u8,
+        value: succeeded as u16,
+    })
+    .is_err()
     {
         println!("patch save display event dropped: navigation queue full");
     }
@@ -393,13 +439,12 @@ pub(super) fn notify_fm_settings(synth: &mut Synth) {
         (2, ratio as u16),
         (3, depth),
     ] {
-        if NAVIGATION_SIGNAL
-            .try_send(Event {
-                event_identifier: FM_CHANGED_EVENT_IDENTIFIER,
-                id,
-                value,
-            })
-            .is_err()
+        if send_display_event(Event {
+            event_identifier: FM_CHANGED_EVENT_IDENTIFIER,
+            id,
+            value,
+        })
+        .is_err()
         {
             println!("FM display event dropped: navigation queue full");
         }
@@ -416,13 +461,12 @@ pub(super) fn notify_fm_setting(synth: &mut Synth, id: u8) {
         _ => return,
     };
 
-    if NAVIGATION_SIGNAL
-        .try_send(Event {
-            event_identifier: FM_CHANGED_EVENT_IDENTIFIER,
-            id,
-            value,
-        })
-        .is_err()
+    if send_display_event(Event {
+        event_identifier: FM_CHANGED_EVENT_IDENTIFIER,
+        id,
+        value,
+    })
+    .is_err()
     {
         println!("FM display event dropped: navigation queue full");
     }
@@ -434,13 +478,12 @@ pub(super) fn notify_voice_parameters(
     fm_selection: crate::voice_selection::FmWaveformSelection,
 ) {
     let patch = synth.control().get_current_patch();
-    if NAVIGATION_SIGNAL
-        .try_send(Event {
-            event_identifier: FM_CHANGED_EVENT_IDENTIFIER,
-            id: FM_WAVEFORM_SELECTION_EVENT_ID,
-            value: fm_selection as u16,
-        })
-        .is_err()
+    if send_display_event(Event {
+        event_identifier: FM_CHANGED_EVENT_IDENTIFIER,
+        id: FM_WAVEFORM_SELECTION_EVENT_ID,
+        value: fm_selection as u16,
+    })
+    .is_err()
     {
         println!("FM waveform selection display event dropped: navigation queue full");
     }
@@ -469,13 +512,12 @@ pub(super) fn notify_voice_parameters(
 
     for (id, value) in values {
         let id = crate::voice_selection::parameter_event_id(group, id);
-        if NAVIGATION_SIGNAL
-            .try_send(Event {
-                event_identifier: VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
-                id,
-                value: value as u16,
-            })
-            .is_err()
+        if send_display_event(Event {
+            event_identifier: VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
+            id,
+            value: value as u16,
+        })
+        .is_err()
         {
             println!("voice parameter display event dropped: queue full");
         }
@@ -485,13 +527,12 @@ pub(super) fn notify_voice_parameters(
 
 pub(super) fn notify_voice_tuning(voice: WaveformOscillatorConfig, group: VoiceGroup) {
     for (id, value) in [(0, voice.detune), (1, voice.freq_detune)] {
-        if NAVIGATION_SIGNAL
-            .try_send(Event {
-                event_identifier: VOICE_TUNING_CHANGED_EVENT_IDENTIFIER,
-                id: crate::voice_selection::parameter_event_id(group, id),
-                value: crate::voice_selection::encode_tuning(value),
-            })
-            .is_err()
+        if send_display_event(Event {
+            event_identifier: VOICE_TUNING_CHANGED_EVENT_IDENTIFIER,
+            id: crate::voice_selection::parameter_event_id(group, id),
+            value: crate::voice_selection::encode_tuning(value),
+        })
+        .is_err()
         {
             println!("voice tuning display event dropped: queue full");
         }
@@ -500,17 +541,13 @@ pub(super) fn notify_voice_tuning(voice: WaveformOscillatorConfig, group: VoiceG
 
 pub(super) fn notify_mix_settings(synth: &mut Synth, pan: i8) {
     let patch = synth.control().get_current_patch();
-    for (id, value) in [
-        (1, patch.digital_gain),
-        (3, pan as i16 as u16),
-    ] {
-        if NAVIGATION_SIGNAL
-            .try_send(Event {
-                event_identifier: MIX_CHANGED_EVENT_IDENTIFIER,
-                id,
-                value,
-            })
-            .is_err()
+    for (id, value) in [(1, patch.digital_gain), (3, pan as i16 as u16)] {
+        if send_display_event(Event {
+            event_identifier: MIX_CHANGED_EVENT_IDENTIFIER,
+            id,
+            value,
+        })
+        .is_err()
         {
             println!("mix display event dropped: navigation queue full");
         }

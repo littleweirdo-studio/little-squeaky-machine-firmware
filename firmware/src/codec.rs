@@ -3,14 +3,15 @@ extern crate alloc;
 use driver_sgtl5000::{DacInput, DapInput, FilterError, FilterType, LowPassSlope, SGTL5000};
 use embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice;
 use embassy_futures::select::{Either, select};
-use embassy_sync::{
-    blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel, signal::Signal,
-};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel};
 use embassy_time::{Duration, Timer};
 use esp_alloc as _;
 use esp_println::println;
 
 use crate::{I2c1Bus, dac_volume::INITIAL_DAC_VOLUME};
+pub use crate::codec_filter_updates::{
+    CODEC_FILTER_SIGNAL, CodecFilterConfiguration, CodecFilterSlope, CodecFilterType,
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum CodecEvent {
@@ -21,34 +22,7 @@ pub enum CodecEvent {
     SetSurroundDepth(u8),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CodecFilterConfiguration {
-    pub enabled: bool,
-    pub cutoff: u16,
-    pub resonance: u16,
-    pub filter_type: CodecFilterType,
-    pub slope: CodecFilterSlope,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CodecFilterType {
-    LowPass,
-    HighPass,
-    BandPass,
-    Notch,
-    LowShelf,
-    HighShelf,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CodecFilterSlope {
-    Db12,
-    Db24,
-}
-
 pub static CODEC_SIGNAL: Channel<CriticalSectionRawMutex, CodecEvent, 50> = Channel::new();
-pub static CODEC_FILTER_SIGNAL: Signal<CriticalSectionRawMutex, CodecFilterConfiguration> =
-    Signal::new();
 
 const FILTER_RAMP_STEPS: u16 = 1;
 

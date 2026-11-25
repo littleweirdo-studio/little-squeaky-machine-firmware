@@ -8,6 +8,7 @@ use crate::led::led_task;
 
 mod about_display;
 mod codec;
+mod codec_filter_updates;
 mod dac_volume;
 mod display_diff;
 mod encoder_highlights;
@@ -18,6 +19,7 @@ mod synth;
 use synth::synth_loop;
 
 mod notifications;
+mod synth_update_queue;
 mod progress_bar;
 
 mod midi_uart;
@@ -167,6 +169,7 @@ async fn main(spawner: Spawner) {
     esp_rtos::start(timg0.timer0, software_interrupt.software_interrupt0);
 
     // spawn the tasks
+    spawner.spawn(notifications::synth_notification_task().unwrap());
     spawner.spawn(led_task().unwrap());
     Timer::after(Duration::from_millis(10)).await;
 
@@ -178,7 +181,7 @@ async fn main(spawner: Spawner) {
         .unwrap();
 
     Timer::after(Duration::from_millis(10)).await;
-    spawner.spawn(midi_usb_task(peripherals.USB0, peripherals.GPIO20, peripherals.GPIO19).unwrap());
+   //  spawner.spawn(midi_usb_task(peripherals.USB0, peripherals.GPIO20, peripherals.GPIO19).unwrap());
     Timer::after(Duration::from_millis(10)).await;
     spawner.spawn(midi_uart_task().unwrap());
 

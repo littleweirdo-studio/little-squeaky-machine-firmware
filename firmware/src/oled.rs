@@ -76,7 +76,7 @@ use crate::mapping::{
     MIDI_CHANGED_EVENT_IDENTIFIER, MIDI_MENU_OPTION_INDEX, MIX_CHANGED_EVENT_IDENTIFIER,
     MIX_MENU_OPTION_INDEX, OVERDRIVE_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_MODE_EVENT_ID,
     PATCH_SAVE_EVENT_IDENTIFIER, PATCH_SAVE_STARTED_EVENT_IDENTIFIER,
-    PATCH_SELECTION_EVENT_IDENTIFIER, PATCHES_MENU_OPTION_INDEX, ROUTING_CHANGED_EVENT_IDENTIFIER,
+    PATCHES_MENU_OPTION_INDEX, ROUTING_CHANGED_EVENT_IDENTIFIER,
     ROUTING_MENU_OPTION_INDEX, SENSOR_CHORD_MODE_EVENT, SENSOR_MENU_OPTION_INDEX,
     SENSOR_ROUTE_EVENT, SENSOR_SETTINGS_CHANGED_EVENT_IDENTIFIER, SENSOR_TILT_STATE_EVENT,
     SENSOR_TILT_UNAVAILABLE_EVENT, SENSOR_TILT_X_EVENT, SENSOR_TILT_Y_EVENT,
@@ -85,6 +85,7 @@ use crate::mapping::{
     VOICE_TUNING_CHANGED_EVENT_IDENTIFIER, VOLUME_CHANGED_EVENT_IDENTIFIER,
     WAVEFORM_CHANGED_EVENT_IDENTIFIER, envelope_time_ms,
 };
+use crate::notifications::{PATCH_DISPLAY_CHANNEL, PATCH_DISPLAY_EVENT_IDENTIFIER};
 use crate::progress_bar::percentage_bar;
 use crate::sensor_control::TiltRoute;
 use crate::synth::SoundBank;
@@ -928,7 +929,6 @@ where
 #[derive(Clone, Copy)]
 enum PatchNoticeAction {
     Loaded,
-    LoadFailed,
     Saving,
     Saved,
     SaveFailed,
@@ -988,7 +988,6 @@ where
     bounds.draw_styled(&PrimitiveStyle::with_stroke(BinaryColor::On, 1), display)?;
     let message = match notice.action {
         PatchNoticeAction::Loaded => "LOADED",
-        PatchNoticeAction::LoadFailed => "FAILED",
         PatchNoticeAction::Saving => "SAVE",
         PatchNoticeAction::Saved => "SAVED",
         PatchNoticeAction::SaveFailed => "FAILED",
@@ -2431,47 +2430,28 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
                         }
                     }
                 }
-                // Patch value 2 loads the selected patch and reports the result.
-                PATCH_SELECTION_EVENT_IDENTIFIER => {
-                    if event.id as u16 >= sound_bank.amount_of_patches {
-                        esp_println::println!(
-                            "patch selection index {} is outside the soundbank",
-                            event.id
-                        );
+                PATCH_DISPLAY_EVENT_IDENTIFIER => {
+                    let Ok(update) = PATCH_DISPLAY_CHANNEL.try_receive() else {
+                        esp_println::println!("patch display update missing");
                         continue;
+                    };
+                    let name = update.local.then(|| update.patch.name.clone());
+                    state.load_patch(update.patch);
+                    state.voice_waveform_samples =
+                        state.voice_parameters.waveform.and_then(|index| {
+                            read_waveform_samples(&mut filesystem, index, &mut waveform_bytes)
+                        });
+                    if let Some(name) = name {
+                        welcome_visible = false;
+                        menu_state.patch_browsing = false;
+                        patch_notice = Some(PatchNotice {
+                            name,
+                            patch_index: update.program,
+                            action: PatchNoticeAction::Loaded,
+                        });
+                        patch_notice_deadline = Some(Instant::now() + PATCH_NOTICE_DURATION);
+                        state.setting = Some(DisplaySetting::Controls);
                     }
-                    if event.value != 2 {
-                        esp_println::println!("invalid patch selection state {}", event.value);
-                        continue;
-                    }
-
-                    welcome_visible = false;
-                    menu_state.patch_browsing = false;
-                    let patch = read_patch(&mut filesystem, event.id);
-                    let patch_loaded = patch.is_some();
-                    let name = patch
-                        .as_ref()
-                        .map(|patch| patch.name.clone())
-                        .or_else(|| read_patch_name(&mut filesystem, event.id))
-                        .unwrap_or_else(|| format!("Patch {}", event.id as u16 + 1));
-                    if let Some(patch) = patch {
-                        state.load_patch(patch);
-                        state.voice_waveform_samples =
-                            state.voice_parameters.waveform.and_then(|index| {
-                                read_waveform_samples(&mut filesystem, index, &mut waveform_bytes)
-                            });
-                    }
-                    patch_notice = Some(PatchNotice {
-                        name,
-                        patch_index: event.id,
-                        action: if patch_loaded {
-                            PatchNoticeAction::Loaded
-                        } else {
-                            PatchNoticeAction::LoadFailed
-                        },
-                    });
-                    patch_notice_deadline = Some(Instant::now() + PATCH_NOTICE_DURATION);
-                    state.setting = Some(DisplaySetting::Controls);
                 }
                 PATCH_SAVE_STARTED_EVENT_IDENTIFIER => {
                     menu_state.patch_browsing = false;

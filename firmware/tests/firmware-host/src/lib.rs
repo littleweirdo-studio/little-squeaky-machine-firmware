@@ -7,6 +7,12 @@ use core::sync::atomic::AtomicBool;
 static USB_MIDI_ENABLED: AtomicBool = AtomicBool::new(false);
 static UART_MIDI_ENABLED: AtomicBool = AtomicBool::new(false);
 
+#[path = "../../../src/codec_filter_updates.rs"]
+mod codec_filter_updates;
+
+#[path = "../../../src/synth_update_queue.rs"]
+mod synth_update_queue;
+
 #[path = "../../../src/about_display.rs"]
 mod about_display;
 

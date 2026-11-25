@@ -2,6 +2,7 @@ extern crate alloc;
 
 use alloc::{string::String, sync::Arc, vec};
 
+use embassy_sync::channel::TrySendError;
 use esp_alloc as _;
 use esp_backtrace as _;
 use esp_hal::{
@@ -13,7 +14,6 @@ use esp_hal::{
 };
 use esp_println::println;
 use esp_storage::FlashStorage;
-use little_weirdo::effects::filter::{FilterSlope, KindOfFilter};
 use little_weirdo::synth::noise::NoiseKind;
 use little_weirdo::{
     math,
@@ -41,16 +41,16 @@ use crate::notifications::{
     notify_envelope_parameters, notify_filter_setting, notify_filter_settings,
     notify_flanger_setting, notify_flanger_settings, notify_fm_setting, notify_fm_settings,
     notify_lfo_setting, notify_lfo_settings, notify_machine_mode, notify_mix_settings,
-    notify_overdrive_setting, notify_overdrive_settings, notify_patch_save_result,
-    notify_routing_setting, notify_routing_settings, notify_voice_parameters, notify_voice_tuning,
-    notify_sync_effect_switches,
+    notify_overdrive_setting, notify_overdrive_settings, notify_patch_loaded,
+    notify_patch_save_result, notify_routing_setting, notify_routing_settings,
+    notify_voice_parameters, notify_voice_tuning, notify_sync_effect_switches,
 };
 
 use crate::{
     MIDI_MESSAGE_CHANNEL, MIX_INPUT, PATCH_SAVE_DMA_PAUSE_CHANNEL, PATCH_SAVE_DMA_PAUSED_CHANNEL,
     PATCH_SAVE_DMA_RESUME_CHANNEL, PATCH_SAVE_DMA_RESUMED_CHANNEL, PATCH_SAVE_REQUEST_CHANNEL,
     PATCH_SAVE_RESULT_CHANNEL,
-    codec::{CODEC_FILTER_SIGNAL, CodecFilterConfiguration, CodecFilterSlope, CodecFilterType},
+    codec_filter_updates::{codec_filter_configuration, signal_filter},
     mapping::{
         BITCRUNCH_ENABLE_CONTROL, BITCRUNCH_QUANTIZE_STEP_CONTROL,
         BITCRUNCH_SAMPLE_HOLD_INTERVAL_CONTROL, BITCRUNCH_STATUS_CONTROL, DELAY_ENABLE_CONTROL,
@@ -185,7 +185,8 @@ pub fn synth_loop() {
     let mut filesystem: WeirdoFileSystem<FlashStorage> =
         WeirdoFileSystem::new(storage, 0x00220000, 0x200000);
 
-    let mut settings_buffer = vec![0u8; 256];
+    // Soundbank images store the settings in a 512-byte padded record.
+    let mut settings_buffer = vec![0u8; 512];
     let settings_len = filesystem
         .read_key_value(0, &mut settings_buffer)
         .expect("failed to read soundbank settings") as usize;
@@ -255,7 +256,7 @@ pub fn synth_loop() {
     let mut external_filter = initial_patch.external_filter;
     let mut tilt_pitch_offset = 0i8;
     notify_sync_effect_switches(&mut synth, filter_enabled);
-    crate::mapping::update_fm_enabled(synth.control().fm_settings().0);
+    crate::encoder_highlights::update_fm_enabled(synth.control().fm_settings().0);
     notify_codec_filter_state(&mut synth);
     let mut last_lfo_codec_cutoff: Option<u16> = None;
     let mut mix_pan = initial_patch.mixer_config.balance;
@@ -327,6 +328,7 @@ pub fn synth_loop() {
 
     let mut last_dma_recovery: Option<Instant> = None;
     let mut tx_push_error_reported = false;
+    let mut pending_patch_notification = None;
 
     loop {
         while let Ok(result) = PATCH_SAVE_RESULT_CHANNEL.try_receive() {
@@ -387,13 +389,23 @@ pub fn synth_loop() {
             }
         }
 
-        while midi_message_receiver.available() > 0 {
+        while crate::synth_update_queue::retry_pending(&mut pending_patch_notification)
+            && midi_message_receiver.available() > 0
+        {
             if let Some(event) = midi_message_receiver.try_next_message_pure() {
                 let msg = event.message;
                 if let midi_msg::MidiMsg::ChannelVoice { channel, msg } = msg {
                     match channel {
                         Channel::Ch2 | Channel::Ch1 => match msg {
                             midi_msg::ChannelVoiceMsg::ProgramChange { program } => {
+                                if u16::from(program) >= sound_bank.amount_of_patches {
+                                    println!(
+                                        "program change rejected: patch {} is out of range",
+                                        program
+                                    );
+                                    continue;
+                                }
+
                                 synth.load_patch(program);
                                 tilt_pitch_offset = 0;
                                 let patch = synth.control().get_current_patch();
@@ -402,9 +414,6 @@ pub fn synth_loop() {
                                 filter_enabled = synth.control().filter_settings().0;
                                 external_filter = patch.external_filter;
                                 last_lfo_codec_cutoff = None;
-                                notify_codec_filter_state(&mut synth);
-                                notify_filter_settings(&mut synth, filter_enabled, external_filter);
-                                notify_sync_effect_switches(&mut synth, filter_enabled);
                                 selected_voice = VoiceSelection::default();
                                 fm_waveform_selection = FmWaveformSelection::default();
                                 selected_envelope = VoiceSelection::default();
@@ -416,18 +425,12 @@ pub fn synth_loop() {
                                 mix_pan = patch.mixer_config.balance;
                                 lfo_balance_active =
                                     balance_lfo_active(patch.routering_config.lfo_to_balance);
-                                notify_mix_settings(&mut synth, mix_pan);
-                                notify_machine_mode(&mut synth);
-                                notify_fm_settings(&mut synth);
-                                notify_voice_parameters(
-                                    &mut synth,
-                                    selected_voice.group(&patch),
-                                    fm_waveform_selection,
-                                );
-                                notify_envelope_parameters(
-                                    &mut synth,
-                                    selected_envelope.group(&patch),
-                                );
+                                if let Err(TrySendError::Full(notification)) =
+                                    notify_patch_loaded(patch, program, event.local)
+                                {
+                                    println!("patch notification queue full: deferring MIDI");
+                                    pending_patch_notification = Some(notification);
+                                }
                             }
                             midi_msg::ChannelVoiceMsg::NoteOn { note, velocity } => {
                                 synth.note_on(note, velocity);
@@ -1463,25 +1466,7 @@ fn apply_tilt_pitch_offset(synth: &mut Synth, base_detune: &[i8; 8], offset: i8)
 
 fn notify_codec_filter(synth: &mut Synth, cutoff: u16) {
     let config = synth.control().filter_config(true);
-    let filter_type = match config.kind_of_filter {
-        KindOfFilter::Low => CodecFilterType::LowPass,
-        KindOfFilter::High => CodecFilterType::HighPass,
-        KindOfFilter::Band => CodecFilterType::BandPass,
-        KindOfFilter::Notch => CodecFilterType::Notch,
-        KindOfFilter::LowShelf => CodecFilterType::LowShelf,
-        KindOfFilter::HighShelf => CodecFilterType::HighShelf,
-    };
-    let slope = match config.slope {
-        FilterSlope::Db12 => CodecFilterSlope::Db12,
-        FilterSlope::Db24 => CodecFilterSlope::Db24,
-    };
-    CODEC_FILTER_SIGNAL.signal(CodecFilterConfiguration {
-        enabled: config.enabled,
-        cutoff,
-        resonance: config.resonance,
-        filter_type,
-        slope,
-    });
+    signal_filter(codec_filter_configuration(config, cutoff));
 }
 
 fn apply_mix_pan(left: i16, right: i16, pan: i8, lfo_active: bool) -> [i16; 2] {
