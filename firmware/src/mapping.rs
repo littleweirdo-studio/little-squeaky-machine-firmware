@@ -84,7 +84,7 @@ const fn gui_menu_option_index(option: GuiMenuOption) -> usize {
         }
         index += 1;
     }
-    GUI_MENU_OPTIONS.len()
+    panic!("required GUI menu option is missing")
 }
 
 pub const ABOUT_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::About);
@@ -401,7 +401,7 @@ fn save_patch_to_flash(
         return None;
     }
 
-    let key = 100 + patch_index as u32;
+    let key = 100 + u32::from(patch_index);
     let patch_size = match filesystem.size_of_key_value(key) {
         Ok(size) if size > 0 => size as usize,
         Ok(_) => {
@@ -647,6 +647,7 @@ pub async fn mapping_task() {
     let sender = crate::LocalMidiPublisher(MIDI_MESSAGE_CHANNEL.publisher().unwrap());
     let peripherals = unsafe { Peripherals::steal() };
     let mut cpu_control = CpuControl::new(peripherals.CPU_CTRL);
+    // SAFETY: the only filesystem write parks the app core before accessing flash.
     let storage = unsafe { FlashStorage::new(peripherals.FLASH).multicore_ignore() };
     let mut filesystem: WeirdoFileSystem<FlashStorage> =
         WeirdoFileSystem::new(storage, 0x00220000, 0x100000);
@@ -668,7 +669,7 @@ pub async fn mapping_task() {
     let patch_count = load_patch_count(&mut filesystem)
         .map(usize::from)
         .unwrap_or(0)
-        .min(u8::MAX as usize + 1);
+        .min(usize::from(u8::MAX) + 1);
     let mut patch_selection_mode = false;
     let mut suppress_key_release = None;
     let mut menu_option_selected = false;
@@ -2993,12 +2994,7 @@ pub async fn mapping_task() {
                         crate::midi_output::send_local_note(&message);
                         sender.publish(message).await;
                     }
-                } else {
-                    // println!("event {:?}", event.id);
-                    if event.id == 23 {
-                        // TILT_SIGNAL.send(EventType::TiltNoteUp).await;
-                    }
-                };
+                }
                 if !seq_active && led_remap != 99 {
                     let keep_edit_led = (event.id == ENVELOPE_KEY_ID && envelope_edit_mode)
                         || (event.id == OVERDRIVE_KEY_ID && overdrive_edit_mode)
@@ -3009,24 +3005,13 @@ pub async fn mapping_task() {
                             .send(LedMessage {
                                 color: colors::BLACK,
                                 id: led_remap,
-                                //brightness: BRIGTHNESS,
                             })
                             .await;
                     }
                 }
             }
             // Ignore event kinds that are not handled by this mapping task.
-            _e => {
-                /*
-                NAVIGATION_SIGNAL
-                    .send(KeyEvent {
-                        event: e,
-                        id: 0,
-                        value: 0,
-                    })
-                    .await;
-                  */
-            }
+            _ => {}
         }
     }
 }
