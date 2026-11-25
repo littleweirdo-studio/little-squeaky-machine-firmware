@@ -176,19 +176,24 @@ pub fn synth_loop() {
         Cpu::current() as usize
     );
 
-    // ✅ Steal peripherals ONCE
+    // I2S0, DMA_CH0, and GPIO38-42 are reserved for this loop. FLASH is shared;
+    // esp-storage serializes its operations, and patch writes park the synth core.
+    // SAFETY: main starts this loop once, and peripheral access follows the above.
     let peripherals = unsafe { Peripherals::steal() };
 
     let storage = FlashStorage::new(peripherals.FLASH);
     let mut filesystem: WeirdoFileSystem<FlashStorage> =
         WeirdoFileSystem::new(storage, 0x00220000, 0x200000);
 
-    //get settings
-
-    let mut buf = vec![0u8; 256];
-
-    let _ = filesystem.read_key_value(000, buf.as_mut_slice());
-    let sound_bank: SoundBank = postcard::from_bytes(&buf).unwrap();
+    let mut settings_buffer = vec![0u8; 256];
+    let settings_len = filesystem
+        .read_key_value(0, &mut settings_buffer)
+        .expect("failed to read soundbank settings") as usize;
+    let settings = settings_buffer
+        .get(..settings_len)
+        .expect("soundbank settings exceed read buffer");
+    let sound_bank: SoundBank =
+        postcard::from_bytes(settings).expect("failed to decode soundbank settings");
 
     println!("Soundbank Loaded = {}", sound_bank.name);
 
@@ -236,9 +241,6 @@ pub fn synth_loop() {
         let _length_of_patch = filesystem
             .read_key_value(200 + pt, &mut sampler_patch_read_buffer)
             .unwrap();
-        // let patch: sampler::patch::Patch =
-        //     postcard::from_bytes(&sampler_patch_read_buffer[..length_of_patch as usize]).unwrap();
-        // sampler_patches_on_heap.add(BoxedSamplerPatch::new(patch));
     }
 
     let _sampler_patches = Arc::new(sampler_patches_on_heap);
@@ -307,10 +309,7 @@ pub fn synth_loop() {
     let mut buffer_receiver = [0u8; BUFFER_SIZE];
     let mut midi_message_receiver = MIDI_MESSAGE_CHANNEL.subscriber().unwrap();
 
-    // ✅ Allocate synth output buffer once (Stereo 16-bit)
-    let mut synth_buffer = [0i16; AMOUNT_OF_SAMPLES_BUFFERING * 2];
-
-    // ✅ Start DMA ONCE outside the loop
+    // Start DMA ONCE outside the loop
     let mut transfer = match i2s_tx.write_dma_circular(tx_buffer) {
         Ok(t) => t,
         Err(e) => {
@@ -641,9 +640,8 @@ pub fn synth_loop() {
                                         );
                                     }
                                     midi_msg::ControlChange::CC { control, value }
-                                        if lfo_control_index(control).is_some() =>
+                                        if let Some(id) = lfo_control_index(control) =>
                                     {
-                                        let id = lfo_control_index(control).unwrap();
                                         let lfo_index = id / 2;
                                         let mut config = synth.control().get_current_patch().lfos
                                             [lfo_index as usize];
