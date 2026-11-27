@@ -17,7 +17,7 @@ esp-alloc        = "0.10.0"
 critical-section = "1.2.0"
 static_cell      = "2.1.1"
 
-esp-println = { version = "0.17.0", features = ["esp32s3", "log-04"] }
+esp-println = { version = "0.17.0", default-features = false, features = ["esp32s3", "log-04", "no-op"] }
 
 #log = { version = "0.4.28" }
 little_weirdo = { path = "../../little-weirdo" }
@@ -49,9 +49,6 @@ embedded-picofont = "0.2.1"
 keypad = "0.2.2"
 embedded-hal-bus = "0.3.0"
 serde = { version = "1.0.228", default-features = false, features = ["alloc"] }
-
-
-
 [profile.dev]
 opt-level = "s"
 

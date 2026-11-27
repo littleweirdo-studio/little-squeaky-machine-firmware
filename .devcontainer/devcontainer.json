@@ -1,0 +1,25 @@
+{
+  "name": "Little Squeaky Machine (ESP32-S3)",
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/little-squeaky-machine-firmware,type=bind",
+  "workspaceFolder": "/workspaces/little-squeaky-machine-firmware",
+  "mounts": [
+    "source=${localWorkspaceFolder}/../little-weirdo,target=/workspaces/little-weirdo,type=bind",
+    "source=${localWorkspaceFolder}/../little-weirdo-filesystem,target=/workspaces/little-weirdo-filesystem,type=bind",
+    "source=${localWorkspaceFolder}/../little-weirdo-gui,target=/workspaces/little-weirdo-gui,type=bind",
+    "source=${localWorkspaceFolder}/../driver-sgtl5000,target=/workspaces/driver-sgtl5000,type=bind",
+    "source=${localWorkspaceFolder}/../driver-cy8cmbr3108,target=/workspaces/driver-cy8cmbr3108,type=bind",
+    "source=${localWorkspaceFolder}/../driver-stk8321,target=/workspaces/driver-stk8321,type=bind"
+  ],
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "rust-lang.rust-analyzer",
+        "tamasfe.even-better-toml"
+      ]
+    }
+  },
+  "remoteUser": "vscode"
+}

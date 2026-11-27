@@ -46,14 +46,17 @@ pub async fn codec_task(i2c_bus: &'static I2c1Bus) {
         let ready = sgtl500.ready().await;
         match ready {
             Ok(_) => {
+                let _revision = sgtl500.get_chip_revision().await;
                 println!(
                     "-:= > SGTL5000 :: Chip Revision {:?}",
-                    sgtl500.get_chip_revision().await
+                    _revision
                 );
-                println!("-:= > SGTL5000 :: Codec init {:?}", sgtl500.init().await);
+                let _init_result = sgtl500.init().await;
+                println!("-:= > SGTL5000 :: Codec init {:?}", _init_result);
+                let _power_up_result = sgtl500.power_up().await;
                 println!(
                     "-:= > SGTL5000 :: Codec power_up {:?}",
-                    sgtl500.power_up().await
+                    _power_up_result
                 );
                 let _ = sgtl500.headphone_volume(volume).await;
                 if let Err(error) = sgtl500.dac_volume(INITIAL_DAC_VOLUME).await {
@@ -99,9 +102,10 @@ pub async fn codec_task(i2c_bus: &'static I2c1Bus) {
                 }
 
                 // sgtl500.enable_bass_enhance().await;
+                let _revision = sgtl500.get_chip_revision().await;
                 println!(
                     "-:= > SGTL5000 ::Setup Complete {:?}",
-                    sgtl500.get_chip_revision().await
+                    _revision
                 );
                 break;
             }

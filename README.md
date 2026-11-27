@@ -13,7 +13,25 @@
 
 To build the firmware, just run `./build_run_app.sh`. Make sure you load the [`soundbank/`](soundbank/)  first: `.\build_and_upload_soundbank.sh`
 
+The firmware temporarily uses a local `esp-println` 0.17.0 patch containing the
+[upstream ESP32-S3 USB register fix](https://github.com/esp-rs/esp-hal/pull/6273).
+USB MIDI uses the ESP32-S3's native USB connection, so the USB serial monitor
+may disconnect when MIDI starts; this does not by itself indicate a crash.
+
 All the (design) documentation (mkdocs) can be found in [`design/`](design/) and publish on readthedocs.
+
+### Development container
+
+Open the repository root in VS Code and choose **Dev Containers: Reopen in Container**. The image installs the latest ESP32-S3 Xtensa toolchain using `espup`, plus `espflash`. Rebuild the container to pick up newer toolchain releases.
+
+The six path dependencies in `firmware/Cargo.toml` must exist as sibling directories of this repository on the host; the container mounts them alongside it. In a container terminal, build with:
+
+```sh
+cd firmware
+cargo build --release --locked
+```
+
+Flashing from the container also requires access to the board's serial device. USB passthrough depends on the Docker host and is not configured by default; on macOS, flash from the host if the device is unavailable in the container.
 
 ### Hardware-in-the-loop (ESP32-S3) synth performance tests
 

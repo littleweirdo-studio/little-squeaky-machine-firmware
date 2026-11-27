@@ -21,14 +21,16 @@ pub async fn touch_input_task(i2c_bus: &'static I2c1Bus) {
     touch.wake_up().await.unwrap();
 
     //device id = 2563
+    let _device_id = touch.get_device_id().await.unwrap();
     println!(
         "CY8CMBR3108 Device Identifier : {:?} (=2563)",
-        touch.get_device_id().await.unwrap()
+        _device_id
     );
     // revision = 0001
+    let _revision = touch.get_device_revision().await.unwrap();
     println!(
         "CY8CMBR3108 Device Revision   : {:04} (=0001)",
-        touch.get_device_revision().await.unwrap()
+        _revision
     );
 
     let is_config_ready = touch.write_configuration().await;
