@@ -17,7 +17,7 @@ esp-alloc        = "0.10.0"
 critical-section = "1.2.0"
 static_cell      = "2.1.1"
 
-esp-println = { version = "0.17.0", default-features = false, features = ["esp32s3", "log-04", "no-op"] }
+esp-println = { version = "0.17.0", features = ["esp32s3", "log-04"] }
 
 #log = { version = "0.4.28" }
 little_weirdo = { path = "../../little-weirdo" }
