@@ -6,7 +6,7 @@ use embassy_sync::channel::Channel;
 use esp_backtrace as _;
 use esp_hal::peripherals::Peripherals;
 use esp_hal::{rmt::Rmt, time::Rate};
-use esp_hal_smartled::{SmartLedsAdapter, smart_led_buffer};
+use esp_hal_smartled::{RmtSmartLeds, Timing, buffer_size, color_order::Grb};
 use smart_leds::{RGB8, SmartLedsWrite, brightness, colors, gamma};
 
 // channel for sharing led update message between tasks and processes running on different cores.
@@ -53,8 +53,19 @@ pub async fn led_task() {
         led_pin = peripherals.GPIO21;
     }
 
-    let mut rmt_buffer = smart_led_buffer!(AMOUNT_OF_LEDS);
-    let mut led = SmartLedsAdapter::new(rmt.channel0, led_pin, &mut rmt_buffer);
+    let mut led = RmtSmartLeds::<{ buffer_size::<RGB8>(AMOUNT_OF_LEDS) }, _, RGB8, Grb>::new(
+        Timing {
+            time_0_high: 400,
+            time_0_low: 850,
+            time_1_high: 850,
+            time_1_low: 400,
+            reset_us: 300,
+        },
+        rmt.channel0,
+        led_pin,
+        Rate::from_mhz(80),
+    )
+    .expect("failed to configure LED output");
     let mut data: [RGB8; AMOUNT_OF_LEDS] = [colors::BLACK; AMOUNT_OF_LEDS];
     set_led(&mut data, LED_ID_GENERAL_0, colors::GREEN);
     set_led(&mut data, LED_ID_GENERAL_1, colors::YELLOW);

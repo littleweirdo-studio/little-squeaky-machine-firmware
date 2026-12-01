@@ -30,8 +30,7 @@ use embedded_icon::{
 };
 use esp_alloc as _;
 use esp_backtrace as _;
-use esp_hal::peripherals::Peripherals;
-use esp_storage::FlashStorage;
+use crate::shared_flash::SharedFlash;
 use little_weirdo::{
     effects::{
         filter::{FilterSlope, KindOfFilter, shelf_gain_db},
@@ -233,7 +232,7 @@ fn create_gui_menu() -> Menu<GuiMenuIcon> {
 }
 
 fn create_patch_menu(
-    filesystem: &mut WeirdoFileSystem<FlashStorage>,
+    filesystem: &mut WeirdoFileSystem<SharedFlash>,
     patch_count: usize,
 ) -> Menu<GuiMenuIcon> {
     let mut menu = Menu::new(NO_MENU_EVENT.clone(), NO_ACTIVITY_EVENT.clone(), None);
@@ -260,7 +259,7 @@ fn create_patch_menu(
     menu
 }
 
-fn read_patch(filesystem: &mut WeirdoFileSystem<FlashStorage>, index: u8) -> Option<Patch> {
+fn read_patch(filesystem: &mut WeirdoFileSystem<SharedFlash>, index: u8) -> Option<Patch> {
     let key = 100 + index as u32;
     let size = match filesystem.size_of_key_value(key) {
         Ok(size) if size > 0 => size as usize,
@@ -290,12 +289,12 @@ fn read_patch(filesystem: &mut WeirdoFileSystem<FlashStorage>, index: u8) -> Opt
     }
 }
 
-fn read_patch_name(filesystem: &mut WeirdoFileSystem<FlashStorage>, index: u8) -> Option<String> {
+fn read_patch_name(filesystem: &mut WeirdoFileSystem<SharedFlash>, index: u8) -> Option<String> {
     read_patch(filesystem, index).map(|patch| patch.name)
 }
 
 fn read_waveform_samples(
-    filesystem: &mut WeirdoFileSystem<FlashStorage>,
+    filesystem: &mut WeirdoFileSystem<SharedFlash>,
     index: u8,
     waveform_bytes: &mut [u8; WAVEFORM_BYTE_COUNT],
 ) -> Option<[i16; WAVEFORM_SAMPLE_COUNT]> {
@@ -1944,7 +1943,7 @@ where
 }
 
 #[embassy_executor::task]
-pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
+pub async fn oled_task(i2c_bus: &'static I2c1Bus, storage: SharedFlash) {
     let i2c_dev = I2cDevice::new(i2c_bus);
 
     let interface = I2CDisplayInterface::new(i2c_dev);
@@ -1959,13 +1958,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus) {
 
     Timer::after(Duration::from_millis(1000)).await;
 
-    let storage;
-    unsafe {
-        let peripherals: Peripherals = Peripherals::steal();
-        storage = FlashStorage::new(peripherals.FLASH);
-    }
-
-    let mut filesystem: WeirdoFileSystem<FlashStorage> =
+    let mut filesystem: WeirdoFileSystem<SharedFlash> =
         WeirdoFileSystem::new(storage, 0x00220000, 0x100000);
 
     let mut buf = vec![0u8; 256];

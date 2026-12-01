@@ -17,9 +17,8 @@ use esp_backtrace as _;
 
 // ESP-HAL specific imports
 use core::sync::atomic::Ordering;
-use esp_hal::otg_fs::Usb;
-use esp_hal::otg_fs::asynch::Driver;
-use esp_hal::peripherals::{GPIO19, GPIO20, USB0};
+use esp_hal::peripherals::{GPIO19, GPIO20, USB_FS};
+use esp_hal::usb::otg::{Usb, embassy_usb_device::Driver};
 use esp_println::println;
 use midi_msg::ReceiverContext;
 
@@ -38,14 +37,14 @@ use usbd_midi::packet::reader::UsbMidiPacketReader;
 /// - Handles USB connection and MIDI packet reading
 /// - Parses incoming MIDI messages and forwards them to the main channel
 #[embassy_executor::task]
-pub async fn midi_usb_task(usb0: USB0<'static>, dp: GPIO20<'static>, dm: GPIO19<'static>) {
-    let usb = Usb::new(usb0, dp, dm);
+pub async fn midi_usb_task(usb0: USB_FS<'static>, dp: GPIO20<'static>, dm: GPIO19<'static>) {
+    let usb = Usb::new_fs(usb0, dp, dm);
 
     // Buffer for USB OUT endpoint
     let mut ep_out_buffer = [0u8; 1024];
 
     // Configure USB driver
-    let config = esp_hal::otg_fs::asynch::Config::default();
+    let config = esp_hal::usb::otg::embassy_usb_device::Config::default();
     let driver = Driver::new(usb, &mut ep_out_buffer, config);
 
     // Setup USB device configuration

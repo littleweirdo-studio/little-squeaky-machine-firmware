@@ -2,18 +2,20 @@ extern crate alloc;
 
 use alloc::{string::String, sync::Arc, vec};
 
+use core::sync::atomic::Ordering;
+use embassy_futures::select::{Either, select};
 use embassy_sync::channel::TrySendError;
+use embassy_time::Timer;
 use esp_alloc as _;
 use esp_backtrace as _;
 use esp_hal::{
-    dma_circular_buffers,
-    i2s::master::{Channels, Config, DataFormat, I2s},
+    dma_rx_stream_buffer, dma_tx_stream_buffer,
+    i2s::master::{Channels, DataFormat, I2s, TdmConfig},
     peripherals::Peripherals,
     system::Cpu,
     time::{Instant, Rate},
 };
 use esp_println::println;
-use esp_storage::FlashStorage;
 use little_weirdo::synth::noise::NoiseKind;
 use little_weirdo::{
     math,
@@ -48,9 +50,10 @@ use crate::notifications::{
 
 use crate::{
     MIDI_MESSAGE_CHANNEL, MIX_INPUT, PATCH_SAVE_DMA_PAUSE_CHANNEL, PATCH_SAVE_DMA_PAUSED_CHANNEL,
-    PATCH_SAVE_DMA_RESUME_CHANNEL, PATCH_SAVE_DMA_RESUMED_CHANNEL, PATCH_SAVE_REQUEST_CHANNEL,
-    PATCH_SAVE_RESULT_CHANNEL,
+    PATCH_SAVE_DMA_RESUMED_CHANNEL, PATCH_SAVE_PARK_READY, PATCH_SAVE_REQUEST_CHANNEL,
+    PATCH_SAVE_RESULT_CHANNEL, PATCH_SAVE_RESUME,
     codec_filter_updates::{codec_filter_configuration, signal_filter},
+    shared_flash::SharedFlash,
     mapping::{
         BITCRUNCH_ENABLE_CONTROL, BITCRUNCH_QUANTIZE_STEP_CONTROL,
         BITCRUNCH_SAMPLE_HOLD_INTERVAL_CONTROL, BITCRUNCH_STATUS_CONTROL, DELAY_ENABLE_CONTROL,
@@ -163,24 +166,25 @@ pub struct PatchSaveResult {
 
 const BITCRUNCH_QUANTIZE_STEPS: [u16; 8] = [8, 16, 32, 64, 128, 256, 512, 1024];
 
-pub fn synth_loop() {
+#[embassy_executor::task]
+pub async fn synth_loop(storage: SharedFlash) {
     const SAMPLE_RATE: u32 = 44100;
     const AMOUNT_OF_SAMPLES_BUFFERING: usize = 1100;
     const BUFFER_SIZE: usize = 4 * AMOUNT_OF_SAMPLES_BUFFERING;
+    const DMA_CHUNK_SIZE: usize = BUFFER_SIZE / 4;
     const DMA_RECOVERY_COOLDOWN_US: u64 = 100_000;
+    const DMA_STALL_TIMEOUT_US: u64 = 100_000;
 
     esp_println::println!(
         "-:= > Starting Little Weirdo on core {}",
         Cpu::current() as usize
     );
 
-    // I2S0, DMA_CH0, and GPIO38-42 are reserved for this loop. FLASH is shared;
-    // esp-storage serializes its operations, and patch writes park the synth core.
+    // I2S0, DMA_CH0, and GPIO38-42 are reserved for this loop.
     // SAFETY: main starts this loop once, and peripheral access follows the above.
     let peripherals = unsafe { Peripherals::steal() };
 
-    let storage = FlashStorage::new(peripherals.FLASH);
-    let mut filesystem: WeirdoFileSystem<FlashStorage> =
+    let mut filesystem: WeirdoFileSystem<SharedFlash> =
         WeirdoFileSystem::new(storage, 0x00220000, 0x200000);
 
     // Soundbank images store the settings in a 512-byte padded record.
@@ -243,6 +247,10 @@ pub fn synth_loop() {
     }
 
     let _sampler_patches = Arc::new(sampler_patches_on_heap);
+    println!(
+        "Soundbank: {} waveforms and {} samples loaded",
+        sound_bank.amount_of_waveforms, sound_bank.amount_of_samples
+    );
 
     let mut synth: synth::Synth = Synth::new(SAMPLE_RATE as u16, 0, patches, Arc::clone(&wt));
     synth.set_filter_cache_capacity(512).unwrap();
@@ -271,63 +279,66 @@ pub fn synth_loop() {
     );
     notify_mix_settings(&mut synth, state.mix_pan);
 
-    let (rx_buffer, rx_descriptors, tx_buffer, tx_descriptors) =
-        dma_circular_buffers!(BUFFER_SIZE, BUFFER_SIZE);
+    let rx_buffer = dma_rx_stream_buffer!(BUFFER_SIZE, DMA_CHUNK_SIZE);
+    let tx_buffer = dma_tx_stream_buffer!(BUFFER_SIZE, DMA_CHUNK_SIZE);
 
     let dma_channel = peripherals.DMA_CH0;
 
     let mut i2s = I2s::new(
         peripherals.I2S0,
         dma_channel,
-        Config::new_tdm_philips()
+        TdmConfig::new_tdm_philips()
             .with_signal_loopback(true)
             .with_sample_rate(Rate::from_hz(44100))
             .with_data_format(DataFormat::Data16Channel16)
             .with_channels(Channels::STEREO),
     )
-    .unwrap();
+    .unwrap()
+    .into_async();
 
     i2s = i2s.with_mclk(peripherals.GPIO42);
 
-    let mut i2s_tx = i2s
+    let i2s_tx = i2s
         .i2s_tx
         .with_bclk(peripherals.GPIO40)
         .with_ws(peripherals.GPIO41)
         .with_dout(peripherals.GPIO38)
-        .build(tx_descriptors);
+        .build();
 
-    let mut i2s_rx = i2s
+    let i2s_rx = i2s
         .i2s_rx
         .with_din(peripherals.GPIO39)
-        .build(rx_descriptors);
+        .build();
 
     esp_println::println!(
         "-:= > Starting LttL Weirdɵ DMA transfer with a {} ms buffer",
         (AMOUNT_OF_SAMPLES_BUFFERING * 1000 / SAMPLE_RATE as usize * 1000) / 1000
     );
 
-    let mut buffer = [0u8; BUFFER_SIZE];
-    let mut buffer_receiver = [0u8; BUFFER_SIZE];
+    let mut buffer = vec![0u8; BUFFER_SIZE];
+    let mut buffer_receiver = vec![0u8; BUFFER_SIZE + 4];
+    let mut rx_pending = 0;
     let mut midi_message_receiver = MIDI_MESSAGE_CHANNEL.subscriber().unwrap();
 
     // Start DMA ONCE outside the loop
-    let mut transfer = match i2s_tx.write_dma_circular(tx_buffer) {
+    let mut transfer = match i2s_tx.write(tx_buffer) {
         Ok(t) => t,
-        Err(e) => {
+        Err((e, _, _)) => {
             println!("Failed to start TX DMA: {:?}", e);
             return;
         }
     };
-    let mut receiver = match i2s_rx.read_dma_circular(rx_buffer) {
+    let mut receiver = match i2s_rx.read(rx_buffer) {
         Ok(r) => r,
-        Err(e) => {
+        Err((e, _, _)) => {
             println!("Failed to start RX DMA: {:?}", e);
             return;
         }
     };
 
+    let mut pause_requested = false;
     let mut last_dma_recovery: Option<Instant> = None;
-    let mut tx_push_error_reported = false;
+    let mut last_dma_progress = Instant::now();
     let mut pending_patch_notification = None;
 
     loop {
@@ -345,23 +356,26 @@ pub fn synth_loop() {
             }
         }
 
-        if PATCH_SAVE_DMA_PAUSE_CHANNEL.try_receive().is_ok() {
-            // Stop the circular streams before the other core is parked for flash access.
-            if let Err(error) = transfer.stop() {
-                println!("I2S TX DMA stop failed before patch save: {:?}", error);
-            }
-            drop(receiver);
+        if pause_requested || PATCH_SAVE_DMA_PAUSE_CHANNEL.try_receive().is_ok() {
+            pause_requested = false;
+            // Stop both streams before the other core is parked for flash access.
+            let (i2s_tx, tx_buffer) = transfer.stop();
+            let (i2s_rx, rx_buffer) = receiver.stop();
+            rx_pending = 0;
             println!("I2S DMA stopped for patch save");
             if PATCH_SAVE_DMA_PAUSED_CHANNEL.try_send(()).is_err() {
                 println!("I2S DMA pause acknowledgement channel full");
             }
-            while PATCH_SAVE_DMA_RESUME_CHANNEL.try_receive().is_err() {
+            // The core must hold no cross-core locks while it is parked for flash access.
+            PATCH_SAVE_PARK_READY.store(true, Ordering::Release);
+            while !PATCH_SAVE_RESUME.load(Ordering::Acquire) {
                 core::hint::spin_loop();
             }
+            PATCH_SAVE_PARK_READY.store(false, Ordering::Release);
 
-            transfer = match i2s_tx.write_dma_circular(tx_buffer) {
+            transfer = match i2s_tx.write(tx_buffer) {
                 Ok(transfer) => transfer,
-                Err(error) => {
+                Err((error, _, _)) => {
                     println!("I2S TX DMA restart failed after patch save: {:?}", error);
                     if PATCH_SAVE_DMA_RESUMED_CHANNEL.try_send(false).is_err() {
                         println!("I2S DMA restart status channel full");
@@ -369,13 +383,11 @@ pub fn synth_loop() {
                     return;
                 }
             };
-            receiver = match i2s_rx.read_dma_circular(rx_buffer) {
+            receiver = match i2s_rx.read(rx_buffer) {
                 Ok(receiver) => receiver,
-                Err(error) => {
+                Err((error, _, _)) => {
                     println!("I2S RX DMA restart failed after patch save: {:?}", error);
-                    if let Err(stop_error) = transfer.stop() {
-                        println!("I2S TX DMA stop after RX restart failure: {:?}", stop_error);
-                    }
+                    transfer.stop();
                     if PATCH_SAVE_DMA_RESUMED_CHANNEL.try_send(false).is_err() {
                         println!("I2S DMA restart status channel full");
                     }
@@ -384,14 +396,15 @@ pub fn synth_loop() {
             };
             println!("I2S DMA restarted after patch save");
             last_dma_recovery = None;
+            last_dma_progress = Instant::now();
             if PATCH_SAVE_DMA_RESUMED_CHANNEL.try_send(true).is_err() {
                 println!("I2S DMA restart status channel full");
             }
         }
 
-        while crate::synth_update_queue::retry_pending(&mut pending_patch_notification)
-            && midi_message_receiver.available() > 0
-        {
+        let can_process_midi =
+            crate::synth_update_queue::retry_pending(&mut pending_patch_notification);
+        if can_process_midi && midi_message_receiver.available() > 0 {
             if let Some(event) = midi_message_receiver.try_next_message_pure() {
                 let msg = event.message;
                 if let midi_msg::MidiMsg::ChannelVoice { channel, msg } = msg {
@@ -545,86 +558,27 @@ pub fn synth_loop() {
                 }
             }
         }
-        // 1. Always drain RX first to prevent buffer overflow & sample loss
-        let mut rx_dma_error = None;
-        let rx_bytes_popped = match receiver.available() {
-            Ok(rx_avail) if rx_avail > 0 => {
-                let safe_len = rx_avail.min(buffer_receiver.len());
-                match receiver.pop(&mut buffer_receiver[..safe_len]) {
-                    Ok(bytes_popped) => bytes_popped,
-                    Err(error) => {
-                        rx_dma_error = Some(error);
-                        0
-                    }
-                }
+        // Drain RX independently so missing input cannot block synthesized output.
+        let rx_avail = receiver.available_bytes();
+        if rx_avail > buffer_receiver.len() - rx_pending {
+            println!("I2S RX staging buffer full; dropping buffered input");
+            rx_pending = 0;
+        }
+        if rx_avail > 0 {
+            let popped = receiver.pop(&mut buffer_receiver[rx_pending..rx_pending + rx_avail]);
+            if MIX_INPUT {
+                rx_pending += popped;
             }
-            Ok(_) => 0,
-            Err(error) => {
-                rx_dma_error = Some(error);
-                0
-            }
-        };
-        let rx_frames_total = rx_bytes_popped / 4;
-
-        // 2. Check TX availability
-        let mut tx_dma_error = None;
-        let tx_avail = match transfer.available() {
-            Ok(n) => n,
-            Err(error) => {
-                tx_dma_error = Some(error);
-                0
-            }
-        };
-        let tx_frames = tx_avail / 4;
-
-        if rx_dma_error.is_some() || tx_dma_error.is_some() {
-            let now = Instant::now();
-            let recovery_allowed = last_dma_recovery.is_none_or(|last_recovery| {
-                (now - last_recovery).as_micros() >= DMA_RECOVERY_COOLDOWN_US
-            });
-
-            if recovery_allowed {
-                println!(
-                    "I2S DMA error (RX: {:?}, TX: {:?}); restarting",
-                    rx_dma_error, tx_dma_error
-                );
-                if let Err(error) = transfer.stop() {
-                    println!("I2S TX DMA stop during recovery failed: {:?}", error);
-                }
-                drop(receiver);
-
-                transfer = match i2s_tx.write_dma_circular(tx_buffer) {
-                    Ok(transfer) => transfer,
-                    Err(error) => {
-                        println!("I2S TX DMA recovery restart failed: {:?}", error);
-                        return;
-                    }
-                };
-                receiver = match i2s_rx.read_dma_circular(rx_buffer) {
-                    Ok(receiver) => receiver,
-                    Err(error) => {
-                        println!("I2S RX DMA recovery restart failed: {:?}", error);
-                        if let Err(stop_error) = transfer.stop() {
-                            println!(
-                                "I2S TX DMA stop after RX recovery failure: {:?}",
-                                stop_error
-                            );
-                        }
-                        return;
-                    }
-                };
-
-                last_dma_recovery = Some(now);
+            if popped != rx_avail {
+                println!("I2S RX DMA short read: {} of {}", popped, rx_avail);
             }
         }
+        let tx_avail = transfer.available_bytes();
+        let frames_to_push = tx_avail.min(buffer.len()) / 4;
 
-        // 3. Copy & Push only what fits in TX
-        if rx_dma_error.is_none() && tx_dma_error.is_none() && tx_frames > 0 && rx_frames_total > 0
-        {
-            let frames_to_push = tx_frames.min(rx_frames_total);
+        if frames_to_push > 0 {
             let push_len = frames_to_push * 4;
-            // Direct slice copy avoids manual index math & endianness bugs
-            //  buffer[..push_len].copy_from_slice(&buffer_receiver[..push_len]);
+            let input_frames = (rx_pending / 4).min(frames_to_push);
             for i in 0..frames_to_push {
                 let base = i * 4;
                 let [s_l, s_r] = synth.clock_and_output();
@@ -633,12 +587,11 @@ pub fn synth_loop() {
                 let mut out_l = s_l;
                 let mut out_r = s_r;
 
-                // Decode RX sample
-                let rx_l = i16::from_le_bytes([buffer_receiver[base], buffer_receiver[base + 1]]);
-                let rx_r =
-                    i16::from_le_bytes([buffer_receiver[base + 2], buffer_receiver[base + 3]]);
-
-                if MIX_INPUT {
+                if MIX_INPUT && i < input_frames {
+                    let rx_l =
+                        i16::from_le_bytes([buffer_receiver[base], buffer_receiver[base + 1]]);
+                    let rx_r =
+                        i16::from_le_bytes([buffer_receiver[base + 2], buffer_receiver[base + 3]]);
                     out_l = (rx_l as i32 + s_l as i32).clamp(-32768, 32767) as i16;
                     out_r = (rx_r as i32 + s_r as i32).clamp(-32768, 32767) as i16;
                 }
@@ -661,16 +614,107 @@ pub fn synth_loop() {
                 last_lfo_codec_cutoff = None;
             }
 
-            if let Err(error) = transfer.push(&buffer[..push_len]) {
-                if !tx_push_error_reported {
-                    println!("I2S TX DMA push failed: {:?}", error);
-                    tx_push_error_reported = true;
+            let pushed = transfer.push(&buffer[..push_len]);
+            if pushed > 0 {
+                last_dma_progress = Instant::now();
+            }
+            if pushed != push_len {
+                println!("I2S TX DMA short write: {} of {}", pushed, push_len);
+            }
+            let input_bytes = input_frames * 4;
+            buffer_receiver.copy_within(input_bytes..rx_pending, 0);
+            rx_pending -= input_bytes;
+        } else {
+            if can_process_midi && midi_message_receiver.available() > 0 {
+                continue;
+            }
+            let elapsed = (Instant::now() - last_dma_progress).as_micros();
+            let dma_result = match select(
+                PATCH_SAVE_DMA_PAUSE_CHANNEL.receive(),
+                select(
+                    Timer::after_micros(DMA_STALL_TIMEOUT_US.saturating_sub(elapsed)),
+                    async {
+                        match select(
+                            receiver.wait_for_available_async(),
+                            transfer.wait_for_available_async(),
+                        )
+                        .await
+                        {
+                            Either::First(result) => result.map_err(Either::First),
+                            Either::Second(result) => result.map_err(Either::Second),
+                        }
+                    },
+                ),
+            )
+            .await
+            {
+                Either::First(()) => {
+                    pause_requested = true;
+                    continue;
                 }
-            } else {
-                tx_push_error_reported = false;
+                Either::Second(Either::Second(Ok(()))) => false,
+                Either::Second(Either::Second(Err(Either::First(error)))) => {
+                    println!("I2S RX DMA error: {:?}; restarting RX", error);
+                    let (i2s_rx, rx_buffer) = receiver.stop();
+                    rx_pending = 0;
+                    receiver = match i2s_rx.read(rx_buffer) {
+                        Ok(receiver) => receiver,
+                        Err((error, _, _)) => {
+                            println!("I2S RX DMA recovery restart failed: {:?}", error);
+                            transfer.stop();
+                            return;
+                        }
+                    };
+                    continue;
+                }
+                Either::Second(Either::Second(Err(Either::Second(error)))) => {
+                    println!("I2S TX DMA error: {:?}", error);
+                    true
+                }
+                Either::Second(Either::First(())) => {
+                    println!("I2S DMA stalled; restarting");
+                    true
+                }
+            };
+
+            if dma_result {
+                if let Some(last_recovery) = last_dma_recovery {
+                    let elapsed = (Instant::now() - last_recovery).as_micros();
+                    if elapsed < DMA_RECOVERY_COOLDOWN_US {
+                        if let Either::First(()) = select(
+                            PATCH_SAVE_DMA_PAUSE_CHANNEL.receive(),
+                            Timer::after_micros(DMA_RECOVERY_COOLDOWN_US - elapsed),
+                        )
+                        .await
+                        {
+                            pause_requested = true;
+                            continue;
+                        }
+                    }
+                }
+                println!("I2S DMA restarting");
+                let (i2s_tx, tx_buffer) = transfer.stop();
+                let (i2s_rx, rx_buffer) = receiver.stop();
+                rx_pending = 0;
+                transfer = match i2s_tx.write(tx_buffer) {
+                    Ok(transfer) => transfer,
+                    Err((error, _, _)) => {
+                        println!("I2S TX DMA recovery restart failed: {:?}", error);
+                        return;
+                    }
+                };
+                receiver = match i2s_rx.read(rx_buffer) {
+                    Ok(receiver) => receiver,
+                    Err((error, _, _)) => {
+                        println!("I2S RX DMA recovery restart failed: {:?}", error);
+                        transfer.stop();
+                        return;
+                    }
+                };
+                last_dma_recovery = Some(Instant::now());
+                last_dma_progress = Instant::now();
             }
         }
-        // If tx_frames == 0, we simply loop back. RX was already drained, so no data is lost.
     }
 }
 

@@ -5,7 +5,6 @@ use esp_hal::{
     system::{Cpu, CpuControl},
 };
 use esp_println::println;
-use esp_storage::FlashStorage;
 use little_weirdo_filesystem::WeirdoFileSystem;
 use little_weirdo_gui::{Event, MAPPING_SIGNAL, NAVIGATION_SIGNAL};
 use midi_msg::Channel;
@@ -13,8 +12,8 @@ use smart_leds::colors;
 
 use crate::{
     MIDI_MESSAGE_CHANNEL, PATCH_SAVE_DMA_PAUSE_CHANNEL, PATCH_SAVE_DMA_PAUSED_CHANNEL,
-    PATCH_SAVE_DMA_RESUME_CHANNEL, PATCH_SAVE_DMA_RESUMED_CHANNEL, PATCH_SAVE_REQUEST_CHANNEL,
-    PATCH_SAVE_RESULT_CHANNEL,
+    PATCH_SAVE_DMA_RESUMED_CHANNEL, PATCH_SAVE_PARK_READY, PATCH_SAVE_REQUEST_CHANNEL,
+    PATCH_SAVE_RESULT_CHANNEL, PATCH_SAVE_RESUME,
     codec::{CODEC_SIGNAL, CodecEvent},
     dac_volume::{INITIAL_DAC_VOLUME, step_dac_volume},
     encoder,
@@ -29,6 +28,7 @@ use crate::{
         LedMessage,
     },
     sensor_control::{TiltRoute, normalize_tilt, step_chord_mode},
+    shared_flash::SharedFlash,
     synth::{PatchSaveResult, SoundBank},
     touch_input::{TOUCH_BUTTON_EVENT_DOWN, TOUCH_BUTTON_EVENT_UP},
     touch_matrix,
@@ -257,13 +257,11 @@ pub const GUI_MENU_OPTIONS: &[GuiMenuOption] = &[
 
 
 #[embassy_executor::task]
-pub async fn mapping_task() {
+pub async fn mapping_task(storage: SharedFlash) {
     let sender = crate::LocalMidiPublisher(MIDI_MESSAGE_CHANNEL.publisher().unwrap());
     let peripherals = unsafe { Peripherals::steal() };
     let mut cpu_control = CpuControl::new(peripherals.CPU_CTRL);
-    // SAFETY: the only filesystem write parks the app core before accessing flash.
-    let storage = unsafe { FlashStorage::new(peripherals.FLASH).multicore_ignore() };
-    let mut filesystem: WeirdoFileSystem<FlashStorage> =
+    let mut filesystem: WeirdoFileSystem<SharedFlash> =
         WeirdoFileSystem::new(storage, 0x00220000, 0x100000);
     let mut patch_save_buffer = [0u8; 512];
     //C4
@@ -359,8 +357,12 @@ pub async fn mapping_task() {
             Either::Second(Either::First(request)) => {
                 let patch_index = request.patch_index;
                 // Pause DMA before parking the synth core so its streams can be restarted cleanly.
+                PATCH_SAVE_RESUME.store(false, Ordering::Release);
                 PATCH_SAVE_DMA_PAUSE_CHANNEL.send(()).await;
                 PATCH_SAVE_DMA_PAUSED_CHANNEL.receive().await;
+                while !PATCH_SAVE_PARK_READY.load(Ordering::Acquire) {
+                    core::hint::spin_loop();
+                }
                 let patch = save_patch_to_flash(
                     &mut filesystem,
                     &mut cpu_control,
@@ -369,7 +371,7 @@ pub async fn mapping_task() {
                     request.patch,
                     &mut patch_save_buffer,
                 );
-                PATCH_SAVE_DMA_RESUME_CHANNEL.send(()).await;
+                PATCH_SAVE_RESUME.store(true, Ordering::Release);
                 if !PATCH_SAVE_DMA_RESUMED_CHANNEL.receive().await {
                     println!("I2S DMA did not restart after patch save");
                 }
@@ -2100,7 +2102,7 @@ async fn set_octave_led_colors(color_index: u8, octave: i8) {
     }
 }
 
-fn load_patch_count(filesystem: &mut WeirdoFileSystem<FlashStorage>) -> Option<u16> {
+fn load_patch_count(filesystem: &mut WeirdoFileSystem<SharedFlash>) -> Option<u16> {
     let mut settings_buffer = [0u8; 512];
     let bytes_read = match filesystem.read_key_value(0, &mut settings_buffer) {
         Ok(bytes_read) => bytes_read as usize,
@@ -2126,7 +2128,7 @@ fn load_patch_count(filesystem: &mut WeirdoFileSystem<FlashStorage>) -> Option<u
 }
 
 fn save_patch_to_flash(
-    filesystem: &mut WeirdoFileSystem<FlashStorage>,
+    filesystem: &mut WeirdoFileSystem<SharedFlash>,
     cpu_control: &mut CpuControl<'_>,
     patch_index: u16,
     patch_count: u16,

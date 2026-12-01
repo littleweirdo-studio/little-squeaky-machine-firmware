@@ -42,6 +42,7 @@ use crate::encoder::encoder_task;
 mod keyboard_input;
 mod sensor_control;
 mod sensor_display;
+mod shared_flash;
 mod touch_matrix;
 use crate::keyboard_input::keyboard_input_task;
 
@@ -69,6 +70,7 @@ use esp_backtrace as _;
 use esp_hal::{
     Async,
     clock::CpuClock,
+    interrupt::Priority,
     ram,
     system::{Cpu, CpuControl, Stack},
 };
@@ -79,6 +81,7 @@ extern crate alloc;
 
 //
 use esp_hal::timer::timg::TimerGroup;
+use shared_flash::{FlashBus, SharedFlash};
 //
 
 // channel for sharing midi message between tasks and processes running on different cores.
@@ -110,11 +113,13 @@ static PATCH_SAVE_RESULT_CHANNEL: Channel<CriticalSectionRawMutex, synth::PatchS
     Channel::new();
 static PATCH_SAVE_DMA_PAUSE_CHANNEL: Channel<CriticalSectionRawMutex, (), 1> = Channel::new();
 static PATCH_SAVE_DMA_PAUSED_CHANNEL: Channel<CriticalSectionRawMutex, (), 1> = Channel::new();
-static PATCH_SAVE_DMA_RESUME_CHANNEL: Channel<CriticalSectionRawMutex, (), 1> = Channel::new();
 static PATCH_SAVE_DMA_RESUMED_CHANNEL: Channel<CriticalSectionRawMutex, bool, 1> = Channel::new();
+static PATCH_SAVE_PARK_READY: AtomicBool = AtomicBool::new(false);
+static PATCH_SAVE_RESUME: AtomicBool = AtomicBool::new(false);
+static FLASH_READY: Channel<CriticalSectionRawMutex, Option<SharedFlash>, 1> = Channel::new();
 
-// create stack for second core (running the Synth tasks, 220KB stack reserved)
-static mut APP_CORE_STACK: Stack<250_000> = Stack::new();
+// Leave space for core 0's flash read-modify-write stack buffers.
+static mut APP_CORE_STACK: Stack<200_000> = Stack::new();
 
 pub static USB_MIDI_ENABLED: AtomicBool = AtomicBool::new(true);
 pub static UART_MIDI_ENABLED: AtomicBool = AtomicBool::new(true);
@@ -163,10 +168,7 @@ async fn main(spawner: Spawner) {
     esp_alloc::psram_allocator!(peripherals.PSRAM, esp_hal::psram);
 
     let timg0 = TimerGroup::new(peripherals.TIMG0);
-    let software_interrupt =
-        esp_hal::interrupt::software::SoftwareInterruptControl::new(peripherals.SW_INTERRUPT);
-
-    esp_rtos::start(timg0.timer0, software_interrupt.software_interrupt0);
+    esp_rtos::start(timg0.timer0, peripherals.FROM_CPU_INTR0);
 
     // spawn the tasks
     spawner.spawn(notifications::synth_notification_task().unwrap());
@@ -176,17 +178,38 @@ async fn main(spawner: Spawner) {
     let mut cpu_control = CpuControl::new(peripherals.CPU_CTRL);
     let _guard = cpu_control
         .start_app_core(unsafe { &mut *addr_of_mut!(APP_CORE_STACK) }, move || {
-            synth_loop();
+            // SAFETY: the only flash writes park this core before accessing flash.
+            let storage = unsafe { esp_storage::FlashStorage::new(peripherals.FLASH).multicore_ignore() };
+            if storage.capacity() < 0x0042_0000 {
+                esp_println::println!("flash capacity too small: {} bytes", storage.capacity());
+                assert!(FLASH_READY.try_send(None).is_ok(), "flash status channel full");
+                return;
+            }
+            static FLASH_BUS: StaticCell<FlashBus> = StaticCell::new();
+            let flash = SharedFlash(FLASH_BUS.init(FlashBus::new(storage)));
+            assert!(FLASH_READY.try_send(Some(flash)).is_ok(), "flash status channel full");
+            static EXECUTOR: StaticCell<esp_rtos::embassy::InterruptExecutor<1>> = StaticCell::new();
+            let executor = EXECUTOR.init(esp_rtos::embassy::InterruptExecutor::new(
+                peripherals.FROM_CPU_INTR1,
+            ));
+            // Match DMA interrupt priority so flash-pause code cannot be interrupted while parked.
+            executor.start(Priority::max()).spawn(synth_loop(flash).unwrap());
+            loop {
+                esp_hal::interrupt::wait_for_interrupt();
+            }
         })
         .unwrap();
 
+    let Some(flash) = FLASH_READY.receive().await else {
+        return;
+    };
     Timer::after(Duration::from_millis(10)).await;
-   //  spawner.spawn(midi_usb_task(peripherals.USB0, peripherals.GPIO20, peripherals.GPIO19).unwrap());
+   //  spawner.spawn(midi_usb_task(peripherals.USB_FS, peripherals.GPIO20, peripherals.GPIO19).unwrap());
     Timer::after(Duration::from_millis(10)).await;
     spawner.spawn(midi_uart_task().unwrap());
 
     Timer::after(Duration::from_millis(10)).await;
-    spawner.spawn(oled_task(i2c_bus).unwrap());
+    spawner.spawn(oled_task(i2c_bus, flash).unwrap());
     Timer::after(Duration::from_millis(10)).await;
 
     spawner.spawn(codec_task(i2c_bus).unwrap());
@@ -194,7 +217,7 @@ async fn main(spawner: Spawner) {
     Timer::after(Duration::from_millis(10)).await;
     spawner.spawn(keyboard_input_task().unwrap());
     spawner.spawn(encoder_task().unwrap());
-    spawner.spawn(mapping_task().unwrap());
+    spawner.spawn(mapping_task(flash).unwrap());
 
     if TOUCH_ENABLED {
         spawner.spawn(touch_input_task(i2c_bus).unwrap());

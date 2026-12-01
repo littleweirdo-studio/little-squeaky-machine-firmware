@@ -33,6 +33,12 @@ cargo build --release --locked
 
 Flashing from the container also requires access to the board's serial device. USB passthrough depends on the Docker host and is not configured by default; on macOS, flash from the host if the device is unavailable in the container.
 
+The synth uses asynchronous I2S DMA streams on the second core. After changing the
+audio loop or ESP dependencies, test sustained playback, MIDI responsiveness, and
+patch save/resume on the device; host tests do not exercise DMA or flash parking.
+Also check patch reload and rapid encoder movement. The main-core stack minimum is
+enforced at link time, but both cores' stack headroom still needs hardware validation.
+
 ### Hardware-in-the-loop (ESP32-S3) synth performance tests
 
 The separate [`firmware_performance/`](firmware_performance/) application benchmarks Little

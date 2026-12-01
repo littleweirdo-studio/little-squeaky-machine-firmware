@@ -5,9 +5,9 @@ edition = "2024"
 
 [dependencies]
 
-esp-hal = { version = "1.1.2", features = ["esp32s3", "unstable"] }
-esp-rtos = { version = "0.3.0", features = ["embassy", "esp-alloc", "esp32s3", "log-04"] }
-esp-bootloader-esp-idf = { version = "0.5.0", features = ["esp32s3"] }
+esp-hal = { version = "~1.2.3", features = ["esp32s3", "unstable"] }
+esp-rtos = { version = "0.4.0", features = ["embassy", "esp-alloc", "esp32s3", "log-04"] }
+esp-bootloader-esp-idf = { version = "0.6.0", features = ["esp32s3"] }
 esp-backtrace = { version = "0.20.0", features = ["panic-handler", "println", "esp32s3"] }
 embassy-executor = { version = "0.10.0", features = [] }
 embassy-time     = "0.5.1"
@@ -27,14 +27,16 @@ little_weirdo_gui = { path = "../../little-weirdo-gui" }
 
 usbd-midi = { version = "0.5.1" }
 embedded-graphics = { version = "0.8.2" }
+embedded-storage = "0.3.1"
 ssd1306 = { version = "0.10.0", features=["async"] }
 embassy-futures = "0.1.2"
 embassy-usb = "0.6.0"
-esp-storage ={ version="0.9.0", features = ["esp32s3"]}
+esp-storage ={ version="0.10.0", features = ["esp32s3", "embedded-storage"]}
+esp-sync = { version = "0.3.0", features = ["esp32s3"] }
 driver_sgtl5000 = { path = "../../driver-sgtl5000"}
 driver_cy8cmbr3108 = { path = "../../driver-cy8cmbr3108"}
 driver_stk8321 = { path = "../../driver-stk8321"}
-esp-hal-smartled = {git = "https://github.com/esp-rs/esp-hal-community.git", rev = "7503cd1d77088b7f1642da01ff01b0cf59d415e8", features = ["esp32s3"] }
+esp-hal-smartled = { version = "0.18.0", features = ["esp32s3"] }
 smart-leds = "0.4.0"
 midi-msg = { version = "0.9.0", default-features = false, features=["sysex"] }
 postcard = "1.1.3"
