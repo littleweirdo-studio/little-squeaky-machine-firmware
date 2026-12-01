@@ -43,6 +43,7 @@ mod keyboard_input;
 mod sensor_control;
 mod sensor_display;
 mod shared_flash;
+mod patch_load;
 mod touch_matrix;
 use crate::keyboard_input::keyboard_input_task;
 

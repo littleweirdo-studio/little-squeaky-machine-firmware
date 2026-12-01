@@ -419,7 +419,7 @@ pub async fn synth_loop(storage: SharedFlash) {
                                     continue;
                                 }
 
-                                synth.load_patch(program);
+                                crate::patch_load::load_patch(&mut synth, program);
                                 state.tilt_pitch_offset = 0;
                                 let patch = synth.control().get_current_patch();
                                 state.tilt_pitch_base_detune =

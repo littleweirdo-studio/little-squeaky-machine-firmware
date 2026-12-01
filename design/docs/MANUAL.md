@@ -41,6 +41,8 @@ When a menu item is selected, the display shows all the parameters you can tweak
 
 Select **PATCHES** from the main menu. The main menu stays visible while encoder 4 scrolls through patches; a brief overlay shows the selected patch name. Press keypad key 1 to load the selected patch or key 2 to save the current synth settings to that patch slot in flash. A brief overlay confirms the result, then you can continue navigating the main menu. The slot keeps its existing name. At the moment we have 99 slots available.
 
+Loading a patch stops any held notes.
+
 ```ruby
                │ X               │ X                     │ X               │ SCROLL PATCHES
                │                 │     ╭────────────╮    │                 │

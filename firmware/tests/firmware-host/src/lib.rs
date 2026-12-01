@@ -22,6 +22,9 @@ mod midi_output;
 #[path = "../../../src/midi_input.rs"]
 mod midi_input;
 
+#[path = "../../../src/patch_load.rs"]
+mod patch_load;
+
 #[path = "../../../src/filter_control.rs"]
 mod filter_control;
 
