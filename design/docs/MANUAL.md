@@ -132,6 +132,9 @@ machine mode resets the selection to Envelope 1. In OctoPoly or when FM is
 enabled, the shared envelope controls remain in use. Incoming MIDI envelope
 controls continue to affect all envelopes.
 
+Notes use independent envelope gates. Older patches with shared envelope routes
+are expanded to per-oscillator routes with the same settings when loaded.
+
 ```ruby
                │ ATTACK          │ DECAY                 │ SUSTAIN         │ RELEASE
                │                 │     ╭────────────╮    │                 │
