@@ -3,6 +3,7 @@ runner = "espflash flash --monitor --chip esp32s3"
 
 [alias]
 test-led = ["test", "--test", "led_hil", "--config", "target.xtensa-esp32s3-none-elf.runner = 'probe-rs run --chip esp32s3 --binary-format idf --idf-partition-table partitions.csv --restore-unwritten'"]
+test-synth-perf = ["test", "--release", "--test", "synth_perf_hil", "--config", "target.xtensa-esp32s3-none-elf.runner = 'probe-rs run --chip esp32s3 --binary-format idf --idf-partition-table partitions.csv --restore-unwritten'"]
 
 [env]
 ESP_LOG="info"

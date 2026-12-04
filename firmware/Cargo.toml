@@ -47,9 +47,14 @@ serde = { version = "1.0.228", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
 embedded-test = { version = "0.7.0", features = ["xtensa-semihosting"] }
+semihosting = { version = "0.1.25", features = ["stdio", "openocd-semihosting"] }
 
 [[test]]
 name = "led_hil"
+harness = false
+
+[[test]]
+name = "synth_perf_hil"
 harness = false
 
 [profile.dev]

@@ -92,6 +92,29 @@ rated for all LEDs at full brightness before running. Watch the board: a passing
 result means the driver writes succeeded, not that the LEDs actually lit or
 displayed the correct colors and brightness.
 
+The same probe-rs setup also runs the Little Weirdo hardware performance test.
+The board needs a compatible soundbank already loaded at `0x00220000`; see the
+[performance application instructions](#hardware-in-the-loop-esp32-s3-synth-performance-tests).
+From `firmware/`, run:
+
+```sh
+cargo test-synth-perf
+```
+
+This uses a release build and streams results as each patch phase and component
+finishes. It benchmarks every synth patch at note onset and after warmup, plus
+the 18 component workloads used by the performance application. Results show
+per-frame time, block time range, average audio budget, deadline misses and
+nonzero frames. The test fails if any whole-synth block exceeds the 44.1 kHz
+deadline; component deadline misses are reported only. Measurements include
+loop overhead and interrupts, and exclude I2S, DMA, codec and other firmware
+tasks: they do not prove that the complete firmware meets its audio deadlines.
+
+The test flashes a test application, replacing the normal firmware. The runner
+uses `--restore-unwritten` and does not erase or upload the soundbank; restore
+the normal firmware afterward. Hardware access and live output require the
+probe-rs connection described below.
+
 Rebuild the dev container to install probe-rs 0.32.0 with remote support. On
 macOS, the built-in USB
 Serial/JTAG interface is not automatically exposed to the Linux container.
