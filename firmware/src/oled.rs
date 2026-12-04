@@ -568,23 +568,23 @@ where
     .draw(display)?;
     EncoderDisplay::new(
         1,
-        Some("Attack"),
+        None,
         Some(&format_time(attack_ms)),
         Point::new(7, 49),
     )
     .draw(display)?;
-    EncoderDisplay::new(2, Some("Decay"), Some(&format_time(decay_ms)), Point::new(70, 49))
+    EncoderDisplay::new(2, None, Some(&format_time(decay_ms)), Point::new(70, 49))
         .draw(display)?;
     EncoderDisplay::new(
         3,
-        Some("Sustain"),
+        None,
         Some(&percentage_bar(values[2])),
         Point::new(7, 59),
     )
     .draw(display)?;
     EncoderDisplay::new(
         4,
-        Some("Release"),
+        None,
         Some(&format_time(release_ms)),
         Point::new(70, 59),
     )
