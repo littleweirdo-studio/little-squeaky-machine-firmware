@@ -15,5 +15,6 @@ RUN apt-get update \
 USER vscode
 RUN cargo +stable install --locked espup \
     && cargo +stable install --locked espflash \
+    && cargo +stable install --locked --version 0.32.0 --features remote probe-rs-tools \
     && espup install --targets esp32s3 \
     && printf '\n. "$HOME/export-esp.sh"\n' >> "$HOME/.bashrc"

@@ -82,6 +82,91 @@ The report covers the modules included in the host test crate, not the entire
 firmware or its hardware-specific behavior. Other test files in `firmware/tests/unit/`
 are not currently included in this host crate.
 
+### LED hardware test from a macOS dev container
+
+The `led_hil` test targets revision 4 (33 LEDs). It lights all LEDs together
+in red, green, blue, and white at reduced brightness, then ramps white from 10%
+to 100% in 10% steps. Each step lasts two seconds before the chain switches off.
+Full white can draw substantial current: ensure the board and power supply are
+rated for all LEDs at full brightness before running. Watch the board: a passing
+result means the driver writes succeeded, not that the LEDs actually lit or
+displayed the correct colors and brightness.
+
+Rebuild the dev container to install probe-rs 0.32.0 with remote support. On
+macOS, the built-in USB
+Serial/JTAG interface is not automatically exposed to the Linux container.
+The following remote-probe setup does not require a privileged container, but
+has not yet been verified with this board. It requires macOS Remote Login (SSH),
+an SSH client in the container, and a USB data cable connected to the
+ESP32-S3's USB Serial/JTAG interface. Close other programs using the probe.
+
+1. Install the same probe-rs version on the Mac and confirm it detects the board:
+
+   ```sh
+   cargo install --locked --version 0.32.0 --features remote probe-rs-tools
+   probe-rs list
+   ```
+
+2. On the Mac, create `~/.probe-rs.toml` with restrictive permissions (`chmod
+   600 ~/.probe-rs.toml`). If that file already exists, merge the settings
+   instead of overwriting it. Replace the placeholder with a random secret
+   generated locally, for example with `openssl rand -hex 32`:
+
+   ```toml
+   [server]
+   address = "127.0.0.1"
+   port = 3000
+
+   [[server.users]]
+   name = "dev-container"
+   token = "REPLACE_WITH_RANDOM_SECRET"
+   access = "all"
+   ```
+
+   Keep the token private and never commit this file. Start `probe-rs serve`
+   on the Mac and leave it running only while testing.
+
+3. In a container terminal, connect an SSH tunnel to your Mac, replacing
+   `MAC_USER` with your macOS login. Verify the SSH host key as usual:
+
+   ```sh
+   ssh -N -L 127.0.0.1:3000:127.0.0.1:3000 MAC_USER@host.docker.internal
+   ```
+
+   Leave this terminal open. In a second container terminal, enter the same
+   token without putting it in shell history, and verify remote discovery:
+
+   ```bash
+   read -rs -p "probe-rs token: " PROBE_RS_REMOTE_TOKEN; echo
+   export PROBE_RS_REMOTE_TOKEN
+   export PROBE_RS_REMOTE_HOST=ws://127.0.0.1:3000
+   probe-rs list
+   ```
+
+4. From that second terminal, run:
+
+   ```sh
+   cd firmware
+   cargo test-led
+   ```
+
+   The alias selects probe-rs for this test only. Do not run
+   `cargo test --test led_hil` without a probe-rs runner override: the normal
+   firmware runner is espflash and cannot execute embedded-test.
+
+   This flashes a test application, replacing the firmware, and the ESP-IDF
+   image loader may also write the bootloader and partition table. Back up
+   important flash data first. The command uses this project's partition table
+   and does not request a chip erase; verify the layout on your board before
+   running it. Restore the firmware afterward with the usual `espflash` workflow
+   and reload the soundbank if needed.
+
+Stop the SSH tunnel and server when finished, and run `unset
+PROBE_RS_REMOTE_TOKEN PROBE_RS_REMOTE_HOST` in the test terminal. If the Mac
+cannot see the probe, check the cable and USB/JTAG connection first. USB/IP is
+an alternative but requires a compatible macOS USB/IP server and typically a
+privileged helper; it has not been validated for this device.
+
 ## Credits
 
 - [Small Braille ASCII Font](https://patorjk.com/software/taag/#p=display&f=Small+Braille&t=LITTLE+WEIRDO&x=rainbow1&v=1&h=1&w=80&we=false)

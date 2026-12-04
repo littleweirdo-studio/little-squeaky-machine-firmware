@@ -45,6 +45,13 @@ embedded-graphics-unicodefonts = "0.2.0"
 embedded-icon = { version = "0.0.1", features=["12px"] }
 serde = { version = "1.0.228", default-features = false, features = ["alloc"] }
 
+[dev-dependencies]
+embedded-test = { version = "0.7.0", features = ["xtensa-semihosting"] }
+
+[[test]]
+name = "led_hil"
+harness = false
+
 [profile.dev]
 opt-level = "s"
 
