@@ -341,6 +341,46 @@ mod tests {
         }
     }
 
+    fn benchmark_synth_filters(
+        rtc: &Rtc<'_>,
+        patches: &Arc<BoxedPatches>,
+        waveforms: &Arc<BoxedWaveforms>,
+    ) {
+        let patch = &patches.data[0].data;
+        // The external filter runs in the codec, so the synth only pays for its configuration.
+        for (name, internal, external) in [
+            ("synth filters: none", false, false),
+            ("synth filters: internal", true, false),
+            ("synth filters: external", false, true),
+            ("synth filters: internal + external", true, true),
+        ] {
+            let mut synth = Synth::new(
+                SAMPLE_RATE as u16,
+                0,
+                Arc::clone(patches),
+                Arc::clone(waveforms),
+            );
+            synth
+                .set_filter_cache_capacity(512)
+                .unwrap_or_else(|error| fail!("Failed to allocate synth filter cache: {error:?}"));
+            for (external_filter, wanted) in [(false, internal), (true, external)] {
+                let mut control = synth.control();
+                control.set_external_filter(external_filter);
+                if control.filter_config(external_filter).enabled != wanted {
+                    control.toggle_filter();
+                }
+            }
+            for note in 0..patch.synth_config.mode.max_active_notes() {
+                synth.note_on(60 + note as u8, 100);
+            }
+            let result = benchmark(rtc, WARMUP_FRAMES, |_| {
+                let [left, right] = synth.clock_and_output();
+                black_box(left) | black_box(right)
+            });
+            report_result(name, &result);
+        }
+    }
+
     #[test]
     #[timeout(7200)]
     fn all_synth_patches_meet_block_deadlines() {
@@ -465,6 +505,11 @@ mod tests {
 
         report!("Component workloads:");
         benchmark_components(&rtc, &patches.data[0].data, &waveforms);
+        report!(
+            "Synth filter workloads (patch 0 '{}'):",
+            patches.data[0].data.name
+        );
+        benchmark_synth_filters(&rtc, &patches, &waveforms);
         let (worst_us, worst_index, worst_phase) =
             worst.expect("validated soundbank contains patches");
         let deadline_units = BLOCK_FRAMES as i64 * 1_000_000;

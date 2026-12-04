@@ -103,12 +103,18 @@ cargo test-synth-perf
 
 This uses a release build and streams results as each patch phase and component
 finishes. It benchmarks every synth patch at note onset and after warmup, plus
-the 18 component workloads used by the performance application. Results show
+the 18 component workloads used by the performance application, and runs the whole synth with the internal and external filter on and off. Results show
 per-frame time, block time range, average audio budget, deadline misses and
 nonzero frames. The test fails if any whole-synth block exceeds the 44.1 kHz
 deadline; component deadline misses are reported only. Measurements include
 loop overhead and interrupts, and exclude I2S, DMA, codec and other firmware
 tasks: they do not prove that the complete firmware meets its audio deadlines.
+
+To visualize a run, save the output with `cargo test-synth-perf 2>&1 | tee perf.txt`
+and open [tools/performance.html](tools/performance.html) in a browser. Load
+`perf.txt` or paste it into the page. It is self-contained (no network needed)
+and charts per-patch budget use, slowest block against the deadline, and
+component cost.
 
 The test flashes a test application, replacing the normal firmware. The runner
 uses `--restore-unwritten` and does not erase or upload the soundbank; restore

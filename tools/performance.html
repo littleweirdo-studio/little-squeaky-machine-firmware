@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Little Weirdo performance</title>
+<style>
+  :root { --primary: #1a73e8; --secondary: #f9ab00; --error: #d93025; --ok: #188038; --surface: #fff; --bg: #f1f3f4; --text: #202124; --muted: #5f6368; }
+  body { font: 14px/1.5 Roboto, "Helvetica Neue", Arial, sans-serif; margin: 0; padding: 0 0 3rem; background: var(--bg); color: var(--text); }
+  header { background: var(--primary); color: #fff; padding: 1rem 1.5rem; box-shadow: 0 2px 4px rgba(0,0,0,.3); }
+  h1 { font-size: 1.25rem; font-weight: 500; margin: 0; }
+  main { max-width: 960px; margin: 1.5rem auto; padding: 0 1rem; }
+  .surface { background: var(--surface); border-radius: 8px; padding: 1rem 1.25rem; margin-bottom: 1.25rem; box-shadow: 0 1px 2px rgba(60,64,67,.3), 0 1px 3px 1px rgba(60,64,67,.15); }
+  h2 { font-size: 1rem; font-weight: 500; margin: 0 0 .75rem; }
+  textarea { width: 100%; height: 6rem; font: 12px monospace; box-sizing: border-box; border: 1px solid #dadce0; border-radius: 4px; padding: .5rem; margin-top: .5rem; }
+  .cards { display: flex; gap: .75rem; flex-wrap: wrap; margin-bottom: 1.25rem; }
+  .card { flex: 1; min-width: 140px; background: var(--surface); border-radius: 8px; padding: .75rem 1rem; color: var(--muted); box-shadow: 0 1px 2px rgba(60,64,67,.3), 0 1px 3px 1px rgba(60,64,67,.15); }
+  .card b { display: block; font-size: 1.4rem; font-weight: 500; color: var(--text); }
+  .bad, .card b.bad { color: var(--error); } .ok, .card b.ok { color: var(--ok); }
+  .row { display: flex; align-items: center; gap: .75rem; margin: 3px 0; }
+  .label { width: 210px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+  .track { position: relative; flex: 1; height: 28px; background: #f1f3f4; border-radius: 2px; }
+  .track.tall { height: 48px; }
+  .bar { position: absolute; left: 0; height: 11px; min-width: 2px; border-radius: 0 2px 2px 0; }
+  .bar span { position: absolute; left: 100%; margin-left: 4px; top: 0; font-size: 10px; line-height: 11px; color: var(--text); white-space: nowrap; }
+  .onset { background: var(--secondary); } .onset-max { background: #b06000; }
+  .warm { background: #669df6; } .warm-max { background: var(--primary); }
+  .single { height: 28px; background: var(--primary); } .single span { font-size: 11px; line-height: 28px; }
+  .deadline { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--error); }
+  .limit-row .track { height: 28px; background: none; }
+  .limit-row .deadline { top: 20px; bottom: -4px; }
+  .chip { position: absolute; top: 0; transform: translateX(-50%); background: var(--error); color: #fff; font-size: 12px; font-weight: 500; line-height: 20px; padding: 0 10px; border-radius: 10px; white-space: nowrap; box-shadow: 0 1px 2px rgba(60,64,67,.3); }
+  .value { width: 150px; font-size: 12px; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 4px 8px; text-align: right; border-bottom: 1px solid #e8eaed; }
+  th { font-weight: 500; color: var(--muted); }
+  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+  td.group { font-weight: 500; vertical-align: top; }
+  .heat { color: var(--text); }
+  .legend { margin-bottom: .5rem; color: var(--muted); } .legend span { margin-right: 1rem; } .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; }
+</style>
+</head>
+<body>
+<header><h1>Little Weirdo performance</h1></header>
+<main>
+<div class="surface"><p style="margin-top:0">Save the test output with <code>cargo test-synth-perf | tee perf.txt</code>, then load the file or paste it here.</p>
+<input type="file" id="file"> <textarea id="text" placeholder="Paste test output"></textarea>
+</div>
+<div id="out"></div>
+</main>
+<script>
+const DEADLINE_US = 24943.31;
+const MEASURE = /^\s*(.+?): (\d+) ns\/frame \| block (\d+)-(\d+) us \| avg budget (\d+)\.(\d+)% \| misses (\d+)\/(\d+) \| nonzero (\d+)\/(\d+)/;
+
+// Parses the plain-text output printed by firmware/tests/synth_perf_hil.rs.
+function parse(text) {
+  const patches = [], components = [], filters = [];
+  let current = null, summary = {};
+  for (const line of text.split(/\r?\n/)) {
+    const patch = line.match(/^Patch (\d+)\/\d+ '(.*?)':/);
+    if (patch) { current = { index: +patch[1], name: patch[2] }; patches.push(current); continue; }
+    const m = line.match(MEASURE);
+    if (m) {
+      const r = { name: m[1], nsPerFrame: +m[2], minUs: +m[3], maxUs: +m[4], budget: +m[5] + +m[6] / 100, misses: +m[7], blocks: +m[8], nonzero: +m[9], frames: +m[10] };
+      if (m[1].startsWith('synth filters: ')) filters.push({ ...r, name: m[1].slice(15) });
+      else if (m[1].startsWith('component ')) components.push({ ...r, name: m[1].slice(10) });
+      else if (current && m[1] === 'note onset') current.onset = r;
+      else if (current && m[1] === 'after warmup') current.warm = r;
+      continue;
+    }
+    const worst = line.match(/^Worst: patch (\d+) '(.*?)' \/ (.+?), (\d+) us; headroom (-?[\d.]+)%/);
+    if (worst) summary.worst = { index: +worst[1], name: worst[2], phase: worst[3], us: +worst[4], headroom: +worst[5] };
+    const whole = line.match(/^Whole synth: (\d+)\/(\d+) deadline misses; (\d+)\/(\d+) silent/);
+    if (whole) Object.assign(summary, { misses: +whole[1], blocks: +whole[2], silent: +whole[3] });
+    if (line.startsWith('PASS:')) summary.pass = true;
+    if (line.startsWith('FAIL:')) summary.pass = false;
+  }
+  return { patches: patches.filter(p => p.onset && p.warm), components, filters, summary };
+}
+
+const ms2 = us => (us / 1000).toFixed(2);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const pct = (v, max) => Math.min(100, v / max * 100).toFixed(2);
+
+const limitRow = (left, text) => `<div class="row limit-row"><div class="label"></div><div class="track"><div class="chip" style="left:${left}%">${text}</div><div class="deadline" style="left:${left}%"></div></div></div>`;
+
+function render(data) {
+  const { patches, components, filters, summary } = data;
+  if (!patches.length && !components.length) return '<p class="bad">No measurements found in this text.</p>';
+  let html = '<div class="cards">';
+  if (summary.pass !== undefined) html += `<div class="card"><b class="${summary.pass ? 'ok' : 'bad'}">${summary.pass ? 'PASS' : 'FAIL'}</b>deadline result</div>`;
+  if (summary.worst) html += `<div class="card"><b>${summary.worst.headroom}%</b>headroom</div><div class="card"><b>${esc(summary.worst.name)}</b>worst: P${summary.worst.index}, ${esc(summary.worst.phase)}, ${ms2(summary.worst.us)} ms</div>`;
+  if (summary.misses !== undefined) html += `<div class="card"><b class="${summary.misses ? 'bad' : 'ok'}">${summary.misses}/${summary.blocks}</b>deadline misses</div><div class="card"><b>${summary.silent}</b>silent phases</div>`;
+  html += '</div>';
+
+  // All charts share one axis: milliseconds per 1100-frame block, with the deadline as the maximum.
+  const BLOCK_FRAMES = 1100;
+  const avgMs = r => r.nsPerFrame * BLOCK_FRAMES / 1e6;
+  const deadlineMs = DEADLINE_US / 1000;
+  const maxMs = Math.max(deadlineMs * 1.25, ...patches.flatMap(p => [avgMs(p.onset), avgMs(p.warm), p.onset.maxUs / 1000, p.warm.maxUs / 1000]), ...components.map(avgMs), ...filters.map(avgMs));
+  const limit = limitRow(pct(deadlineMs, maxMs), `max ${deadlineMs.toFixed(2)} ms`);
+  const ms = v => v.toFixed(2);
+  const bar = (cls, v, top) => `<div class="bar ${cls}" style="width:${pct(v, maxMs)}%;top:${top}px"><span>${(v / deadlineMs * 100).toFixed(1)}% (${ms(v)} ms)</span></div>`;
+  const marker = `<div class="deadline" style="left:${pct(deadlineMs, maxMs)}%"></div>`;
+
+  html += '<div class="surface"><h2>Patches: average and slowest block time</h2><div class="legend"><span><i style="background:var(--secondary)"></i>note onset avg</span><span><i style="background:#b06000"></i>note onset slowest</span><span><i style="background:#669df6"></i>after warmup avg</span><span><i style="background:var(--primary)"></i>after warmup slowest</span></div>' + limit;
+  for (const p of patches) {
+    html += `<div class="row"><div class="label" title="${esc(p.name)}">P${p.index} ${esc(p.name)}</div><div class="track tall">${bar('onset', avgMs(p.onset), 0)}${bar('onset-max', p.onset.maxUs / 1000, 12)}${bar('warm', avgMs(p.warm), 24)}${bar('warm-max', p.warm.maxUs / 1000, 36)}${marker}</div></div>`;
+  }
+
+  html += '</div><div class="surface"><h2>Components: average block time</h2>' + limit;
+  for (const c of components) {
+    html += `<div class="row"><div class="label">${esc(c.name)}</div><div class="track">${bar('single', avgMs(c), 0)}${marker}</div></div>`;
+  }
+
+  if (filters.length) {
+    html += '</div><div class="surface"><h2>Whole synth with internal / external filter (average block time)</h2>' + limit;
+    for (const f of filters) {
+      html += `<div class="row"><div class="label">${esc(f.name)}</div><div class="track">${bar('single', avgMs(f), 0)}${marker}</div></div>`;
+    }
+    html += '<p style="color:var(--muted);margin:.5rem 0 0">The external filter runs in the codec, so it should cost about the same as no filter.</p>';
+  }
+
+  // Patch-independent cost matrix: one row per component workload, grouped by building block.
+  const groupOf = n => /^oscillator/.test(n) ? 'Oscillator' : /^LFO/.test(n) ? 'LFO' : /^envelope/.test(n) ? 'Envelope'
+    : /noise/.test(n) ? 'Noise' : /^mixer/.test(n) ? 'Mixer' : /^filter/.test(n) ? 'Filter' : /shelf/.test(n) ? 'Shelf EQ' : 'Effects';
+  const groups = new Map();
+  for (const c of components) {
+    const g = groupOf(c.name);
+    groups.set(g, [...(groups.get(g) || []), c]);
+  }
+  html += '</div><div class="surface"><h2>Component cost matrix (independent of patch)</h2><table><tr><th>Block</th><th>Variant</th><th title="Nanoseconds of CPU time to compute one audio sample (frame)">ns / frame</th><th>ms / block</th><th>% of deadline</th><th>Max per block*</th></tr>';
+  for (const [g, rows] of groups) {
+    rows.forEach((c, i) => {
+      const share = avgMs(c) / deadlineMs * 100;
+      const alpha = Math.min(1, share / 40).toFixed(2);
+      html += `<tr>${i === 0 ? `<td class="group" rowspan="${rows.length}">${g}</td>` : ''}<td>${esc(c.name)}</td><td>${c.nsPerFrame}</td><td>${ms(avgMs(c))}</td><td class="heat" style="background:rgba(26,115,232,${alpha})">${share.toFixed(1)}%</td><td>${Math.floor(deadlineMs / avgMs(c))}</td></tr>`;
+    });
+  }
+  html += '</table><p style="color:var(--muted);margin:.5rem 0 0">* How many of this block alone would fit in one audio block deadline.<br><b>ns / frame</b>: nanoseconds of CPU time needed to compute one audio sample (one frame). At 44,100 Hz only 22,676 ns are available per frame. ms / block = ns / frame × 1100 frames, compared with the 24.94 ms deadline.</p>';
+  return html + '</div>';
+}
+
+if (typeof document !== 'undefined') {
+  const text = document.getElementById('text'), out = document.getElementById('out');
+  const update = () => { out.innerHTML = render(parse(text.value)); };
+  text.addEventListener('input', update);
+  document.getElementById('file').addEventListener('change', async e => { text.value = await e.target.files[0].text(); update(); });
+}
+</script>
+</body>
+</html>

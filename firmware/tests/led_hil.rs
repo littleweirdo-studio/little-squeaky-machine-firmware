@@ -45,7 +45,7 @@ mod tests {
             data.fill(color);
             leds.write(data.iter().copied())
                 .expect("failed to write LED color");
-            delay.delay_millis(2_000);
+            delay.delay_millis(4_000);
         }
 
         for step in 1u16..=10 {
@@ -54,7 +54,7 @@ mod tests {
             data.fill(RGB8::new(level, level, level));
             leds.write(data.iter().copied())
                 .expect("failed to write LED brightness");
-            delay.delay_millis(2_000);
+            delay.delay_millis(4_000);
         }
 
         data.fill(colors::BLACK);
