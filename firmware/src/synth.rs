@@ -757,12 +757,9 @@ fn handle_control_change(
                     );
                 }
                 Some(EnvelopeCommand::Select) => state.selected_envelope.toggle(&patch),
-                Some(EnvelopeCommand::ToggleReverse) => {
+                Some(EnvelopeCommand::CycleMode) => {
                     let group = state.selected_envelope.group(&patch);
-                    let reversed = crate::voice_selection::routed_envelope_reversed(&patch, group);
-                    synth
-                        .control()
-                        .set_group_envelopes_reversed(group, !reversed);
+                    crate::voice_selection::cycle_envelope_mode(synth, group);
                 }
                 Some(EnvelopeCommand::Refresh) => {}
                 None => {

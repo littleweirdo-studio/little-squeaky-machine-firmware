@@ -1,7 +1,7 @@
 use little_weirdo::synth::{
     Synth,
     control::VoiceGroup,
-    envelope::EnvelopConfiguration,
+    envelope::{EnvelopConfiguration, EnvelopeCurve},
     patch::{Patch, SynthMode},
 };
 
@@ -165,8 +165,67 @@ pub(crate) fn routed_envelope(patch: &Patch, group: VoiceGroup) -> EnvelopConfig
     patch.envelops[routed_envelope_index(patch, group)]
 }
 
-pub(crate) fn routed_envelope_reversed(patch: &Patch, group: VoiceGroup) -> bool {
-    patch.reversed_envelopes & (1 << routed_envelope_index(patch, group)) != 0
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u16)]
+pub(crate) enum EnvelopeMode {
+    #[default]
+    NormalLinear,
+    NormalLog,
+    ReverseLinear,
+    ReverseLog,
+}
+
+impl EnvelopeMode {
+    pub(crate) fn from_value(value: u16) -> Option<Self> {
+        match value {
+            0 => Some(Self::NormalLinear),
+            1 => Some(Self::NormalLog),
+            2 => Some(Self::ReverseLinear),
+            3 => Some(Self::ReverseLog),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn reversed(self) -> bool {
+        matches!(self, Self::ReverseLinear | Self::ReverseLog)
+    }
+
+    pub(crate) fn curve(self) -> EnvelopeCurve {
+        match self {
+            Self::NormalLinear | Self::ReverseLinear => EnvelopeCurve::Linear,
+            Self::NormalLog | Self::ReverseLog => EnvelopeCurve::Logarithmic,
+        }
+    }
+
+    fn next(self) -> Self {
+        match self {
+            Self::NormalLinear => Self::NormalLog,
+            Self::NormalLog => Self::ReverseLinear,
+            Self::ReverseLinear => Self::ReverseLog,
+            Self::ReverseLog => Self::NormalLinear,
+        }
+    }
+}
+
+pub(crate) fn routed_envelope_mode(patch: &Patch, group: VoiceGroup) -> EnvelopeMode {
+    let mask = 1 << routed_envelope_index(patch, group);
+    match (
+        patch.reversed_envelopes & mask != 0,
+        patch.logarithmic_envelopes & mask != 0,
+    ) {
+        (false, false) => EnvelopeMode::NormalLinear,
+        (false, true) => EnvelopeMode::NormalLog,
+        (true, false) => EnvelopeMode::ReverseLinear,
+        (true, true) => EnvelopeMode::ReverseLog,
+    }
+}
+
+pub(crate) fn cycle_envelope_mode(synth: &mut Synth, group: VoiceGroup) {
+    let patch = synth.control().get_current_patch();
+    let mode = routed_envelope_mode(&patch, group).next();
+    let mut control = synth.control();
+    control.set_group_envelope_curve(group, mode.curve());
+    control.set_group_envelopes_reversed(group, mode.reversed());
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,7 +233,7 @@ pub(crate) enum EnvelopeCommand {
     Adjust { parameter: u8, clockwise: bool },
     Select,
     Refresh,
-    ToggleReverse,
+    CycleMode,
 }
 
 impl EnvelopeCommand {
@@ -186,7 +245,7 @@ impl EnvelopeCommand {
             } => parameter + u8::from(clockwise) * 4,
             Self::Select => 8,
             Self::Refresh => 9,
-            Self::ToggleReverse => 10,
+            Self::CycleMode => 10,
         }
     }
 
@@ -198,7 +257,7 @@ impl EnvelopeCommand {
             }),
             8 => Some(Self::Select),
             9 => Some(Self::Refresh),
-            10 => Some(Self::ToggleReverse),
+            10 => Some(Self::CycleMode),
             _ => None,
         }
     }

@@ -64,7 +64,7 @@ use crate::mapping::{
     BITCRUNCH_MODE_EVENT_ID, CHORD_CHANGED_EVENT_IDENTIFIER, CUTOFF_CHANGED_EVENT_IDENTIFIER,
     DELAY_CHANGED_EVENT_IDENTIFIER, DELAY_MODE_EVENT_ID, ENCODER_USED_EVENT_IDENTIFIER,
     ENVELOPE_CHANGED_EVENT_IDENTIFIER, ENVELOPE_MENU_OPTION_INDEX, ENVELOPE_MODE_EVENT_ID,
-    ENVELOPE_REVERSE_EVENT_ID,
+    ENVELOPE_SHAPE_EVENT_ID,
     FILTER_CHANGED_EVENT_IDENTIFIER, FILTER_MENU_OPTION_INDEX, FILTER_MODE_EVENT_ID,
     FLANGER_CHANGED_EVENT_IDENTIFIER, FLANGER_MENU_OPTION_INDEX, FLANGER_MODE_EVENT_ID,
     FM_CHANGED_EVENT_IDENTIFIER, FM_MODE_EVENT_ID, FM_WAVEFORM_SELECTION_EVENT_ID,
@@ -91,6 +91,7 @@ use crate::progress_bar::percentage_bar;
 use crate::sensor_control::TiltRoute;
 use crate::synth::SoundBank;
 use crate::touch_matrix::ChordMode;
+use crate::voice_selection::EnvelopeMode;
 
 const WAVEFORM_SAMPLE_COUNT: usize = 600;
 const WAVEFORM_BYTE_COUNT: usize = WAVEFORM_SAMPLE_COUNT * 2;
@@ -471,7 +472,7 @@ fn draw_envelope<D>(
     display: &mut D,
     values: &[u8; 4],
     selected: Option<VoiceGroup>,
-    reversed: bool,
+    mode: EnvelopeMode,
 ) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
@@ -491,12 +492,12 @@ where
     let plot_right = 118;
     let plot_top = 17;
     let baseline = 39;
-    let sustain_y = if reversed {
+    let sustain_y = if mode.reversed() {
         plot_top + (values[2] as i32 * (baseline - plot_top) / 100)
     } else {
         baseline - (values[2] as i32 * (baseline - plot_top) / 100)
     };
-    let (start_y, peak_y) = if reversed {
+    let (start_y, peak_y) = if mode.reversed() {
         (plot_top, baseline)
     } else {
         (baseline, plot_top)
@@ -522,24 +523,23 @@ where
     let sustain_end = decay_end + sustain_width;
     let release_end = sustain_end + release_width;
     let line_style = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
-    Line::new(
-        Point::new(plot_left, start_y),
-        Point::new(attack_end, peak_y),
-    )
-    .draw_styled(&line_style, display)?;
-    Line::new(
-        Point::new(attack_end, peak_y),
-        Point::new(decay_end, sustain_y),
-    )
-    .draw_styled(&line_style, display)?;
+    let mut draw_phase = |x0: i32, y0: i32, x1: i32, y1: i32| -> Result<(), D::Error> {
+        let mut previous = Point::new(x0, y0);
+        for x in x0 + 1..=x1 {
+            let progress = ((x - x0) as u32 * 65_536) / (x1 - x0) as u32;
+            let shaped = mode.curve().shape_q16(progress) as i32;
+            let point = Point::new(x, y0 + (y1 - y0) * shaped / 65_536);
+            Line::new(previous, point).draw_styled(&line_style, display)?;
+            previous = point;
+        }
+        Ok(())
+    };
+    draw_phase(plot_left, start_y, attack_end, peak_y)?;
+    draw_phase(attack_end, peak_y, decay_end, sustain_y)?;
+    draw_phase(sustain_end, sustain_y, release_end, start_y)?;
     Line::new(
         Point::new(decay_end, sustain_y),
         Point::new(sustain_end, sustain_y),
-    )
-    .draw_styled(&line_style, display)?;
-    Line::new(
-        Point::new(sustain_end, sustain_y),
-        Point::new(release_end, start_y),
     )
     .draw_styled(&line_style, display)?;
 
@@ -561,7 +561,16 @@ where
         _ => "■ ENV ■",
     };
     Text::new(
-        &format!("{} {} ■", title,if reversed { "REV" } else { "NORM" }),
+        &format!(
+            "{} {} {} ■",
+            title,
+            if mode.reversed() { "REV" } else { "NORM" },
+            if mode.curve() == little_weirdo::synth::envelope::EnvelopeCurve::Linear {
+                "LIN"
+            } else {
+                "LOG"
+            }
+        ),
         Point::new(7, 12),
         text_style,
     )
@@ -1124,7 +1133,7 @@ struct DisplayState {
     envelope_values: [u8; 4],
     envelope_selected: Option<VoiceGroup>,
     envelope_edit_mode: bool,
-    envelope_reversed: bool,
+    envelope_shape: EnvelopeMode,
     filter_active: bool,
     overdrive_active: bool,
     overdrive_enabled: Option<bool>,
@@ -1183,7 +1192,7 @@ impl DisplayState {
             envelope_values: INITIAL_ENVELOPE_VALUES,
             envelope_selected: None,
             envelope_edit_mode: false,
-            envelope_reversed: false,
+            envelope_shape: EnvelopeMode::default(),
             filter_active: false,
             overdrive_active: false,
             overdrive_enabled: None,
@@ -1295,7 +1304,7 @@ impl DisplayState {
         self.envelope_values = crate::voice_selection::envelope_values(
             crate::voice_selection::routed_envelope(&patch, group),
         );
-        self.envelope_reversed = crate::voice_selection::routed_envelope_reversed(&patch, group);
+        self.envelope_shape = crate::voice_selection::routed_envelope_mode(&patch, group);
 
         self.overdrive_enabled = Some(patch.overdrive_config.enabled);
         self.overdrive_kind = Some(match patch.overdrive_config.kind {
@@ -1559,7 +1568,7 @@ fn draw_screen<D>(
                 display,
                 &state.envelope_values,
                 state.envelope_selected,
-                state.envelope_reversed,
+                state.envelope_shape,
             );
         }
         Some(DisplaySetting::Overdrive) => {
@@ -2531,8 +2540,12 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus, storage: SharedFlash) {
                         } else {
                             None
                         };
-                    } else if event.id == ENVELOPE_REVERSE_EVENT_ID {
-                        state.envelope_reversed = event.value != 0;
+                    } else if event.id == ENVELOPE_SHAPE_EVENT_ID {
+                        if let Some(mode) = EnvelopeMode::from_value(event.value) {
+                            state.envelope_shape = mode;
+                        } else {
+                            esp_println::println!("unknown envelope shape {}", event.value);
+                        }
                     } else if let Some((group, parameter)) =
                         crate::voice_selection::decode_parameter_event(event.id)
                     {

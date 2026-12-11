@@ -240,9 +240,9 @@ fn envelope_commands_and_routed_patch_values() {
     );
     assert_eq!(
         EnvelopeCommand::from_value(10),
-        Some(EnvelopeCommand::ToggleReverse)
+        Some(EnvelopeCommand::CycleMode)
     );
-    assert_eq!(EnvelopeCommand::ToggleReverse.value(), 10);
+    assert_eq!(EnvelopeCommand::CycleMode.value(), 10);
     assert_eq!(EnvelopeCommand::from_value(11), None);
     assert_eq!(step_envelope_value(0, 0, true), 2);
     assert_eq!(step_envelope_value(2, 0, false), 1);
@@ -258,16 +258,39 @@ fn envelope_commands_and_routed_patch_values() {
     patch.envelops[3].attack_time = envelope_time_ms(46);
     patch.envelops[3].sustain_level = 25;
     patch.reversed_envelopes = 1 << 3;
-    assert!(routed_envelope_reversed(&patch, VoiceGroup::Second));
-    assert!(!routed_envelope_reversed(&patch, VoiceGroup::First));
+    patch.logarithmic_envelopes = 1 << 3;
+    assert_eq!(
+        routed_envelope_mode(&patch, VoiceGroup::Second),
+        EnvelopeMode::ReverseLog
+    );
+    assert_eq!(
+        routed_envelope_mode(&patch, VoiceGroup::First),
+        EnvelopeMode::NormalLinear
+    );
     let values = envelope_values(routed_envelope(&patch, VoiceGroup::Second));
     assert_eq!(values[0], 46);
     assert_eq!(values[2], 25);
     patch.fm_config.enabled = true;
-    assert!(!routed_envelope_reversed(&patch, VoiceGroup::All));
+    assert_eq!(
+        routed_envelope_mode(&patch, VoiceGroup::All),
+        EnvelopeMode::NormalLinear
+    );
     patch.envelops[0].sustain_level = 62;
     assert_eq!(
         envelope_values(routed_envelope(&patch, VoiceGroup::All))[2],
         62
     );
+}
+
+#[test]
+fn envelope_mode_display_values_round_trip_and_reject_invalid_values() {
+    for mode in [
+        EnvelopeMode::NormalLinear,
+        EnvelopeMode::NormalLog,
+        EnvelopeMode::ReverseLinear,
+        EnvelopeMode::ReverseLog,
+    ] {
+        assert_eq!(EnvelopeMode::from_value(mode as u16), Some(mode));
+    }
+    assert_eq!(EnvelopeMode::from_value(4), None);
 }

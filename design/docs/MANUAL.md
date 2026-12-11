@@ -100,12 +100,14 @@ Press keypad key 2 to toggle between the main Voices page and the tuning page. T
 
 Select **ENVELOPE** in the main menu (M). With encoder 1, you can adjust the attack of the voices' envelope. Encoder 2 controls the decay, encoder 3 controls the sustain, and encoder 4 controls the release. Each parameter corresponds to a specific stage of the envelope shaping.
 
-Press keypad key 2 to toggle the selected envelope between normal and reverse.
+Press keypad key 2 to cycle the selected envelope through **NORM LIN**,
+**NORM LOG**, **REV LIN**, and **REV LOG**. Linear phases change at a constant
+rate; logarithmic phases change quickly at first and slow toward their target.
 Reverse inverts the active ADSR shape: attack falls from full level, decay rises
 to the inverted sustain level, and release rises before the voice becomes
 silent. A short 5 ms ramp smooths reverse-envelope transitions to reduce clicks.
 The display shows the mode and its shape. The mode is saved with the patch;
-older patches default to normal.
+older patches default to linear, with their saved normal or reverse setting.
 
 **Synthmode Octopoly**
 

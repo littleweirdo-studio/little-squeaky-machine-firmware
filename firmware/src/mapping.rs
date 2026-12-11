@@ -81,7 +81,7 @@ pub const SENSOR_TILT_X_EVENT: u8 = 4;
 pub const SENSOR_TILT_Y_EVENT: u8 = 5;
 pub const SENSOR_TILT_UNAVAILABLE_EVENT: u8 = 6;
 pub const ENVELOPE_MODE_EVENT_ID: u8 = 4;
-pub const ENVELOPE_REVERSE_EVENT_ID: u8 = 5;
+pub const ENVELOPE_SHAPE_EVENT_ID: u8 = 5;
 pub const OVERDRIVE_MODE_EVENT_ID: u8 = 3;
 pub const DELAY_MODE_EVENT_ID: u8 = 5;
 pub const FLANGER_MODE_EVENT_ID: u8 = 8;
@@ -1012,7 +1012,7 @@ pub async fn mapping_task(storage: SharedFlash) {
                     && event.id == OVERDRIVE_KEY_ID
                     && !gui_menu_open
                 {
-                    handle_envelope_reverse_key(&sender).await;
+                    handle_envelope_shape_key(&sender).await;
                     suppress_key_release = Some(event.id);
                     continue;
                 }
@@ -2740,14 +2740,14 @@ async fn handle_machine_fm_key(sender: &crate::LocalMidiPublisher) {
         .await;
 }
 
-async fn handle_envelope_reverse_key(sender: &crate::LocalMidiPublisher) {
+async fn handle_envelope_shape_key(sender: &crate::LocalMidiPublisher) {
     sender
         .publish(midi_msg::MidiMsg::ChannelVoice {
             channel: Channel::Ch1,
             msg: midi_msg::ChannelVoiceMsg::ControlChange {
                 control: midi_msg::ControlChange::CC {
                     control: ENVELOPE_CONTROL,
-                    value: EnvelopeCommand::ToggleReverse.value(),
+                    value: EnvelopeCommand::CycleMode.value(),
                 },
             },
         })

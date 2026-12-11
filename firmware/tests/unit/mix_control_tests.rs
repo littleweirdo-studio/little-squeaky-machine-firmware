@@ -9,10 +9,16 @@ use little_weirdo::synth::{
 };
 
 fn test_synth() -> Synth {
-    let patch: Patch = serde_json::from_slice(include_bytes!(
+    let mut patch: Patch = serde_json::from_slice(include_bytes!(
         "../../../../little-weirdo/examples/soundbank/synth/patches/original/bass.json"
     ))
     .unwrap();
+    for voice in &mut patch.voices {
+        voice.soundbank_index = 0;
+    }
+    for lfo in &mut patch.lfos {
+        lfo.soundbank_index = 0;
+    }
     let mut patches = BoxedPatches::new();
     patches.add(BoxedPatch::new(patch));
     let mut waveforms = BoxedWaveforms::new();
@@ -113,6 +119,65 @@ fn envelope_modes_follow_groups_and_survive_patch_reload() {
         Patch::from_postcard(bytes).unwrap().reversed_envelopes,
         u8::MAX
     );
+}
+
+#[test]
+fn envelope_key_cycles_modes_per_group_and_preserves_them_on_reload() {
+    use crate::voice_selection::{EnvelopeMode, cycle_envelope_mode, routed_envelope_mode};
+    use little_weirdo::synth::control::VoiceGroup;
+
+    let mut synth = test_synth();
+    for expected in [
+        EnvelopeMode::NormalLog,
+        EnvelopeMode::ReverseLinear,
+        EnvelopeMode::ReverseLog,
+        EnvelopeMode::NormalLinear,
+    ] {
+        cycle_envelope_mode(&mut synth, VoiceGroup::First);
+        let patch = synth.control().get_current_patch();
+        assert_eq!(routed_envelope_mode(&patch, VoiceGroup::First), expected);
+        assert_eq!(
+            routed_envelope_mode(&patch, VoiceGroup::Second),
+            EnvelopeMode::NormalLinear
+        );
+    }
+
+    cycle_envelope_mode(&mut synth, VoiceGroup::First);
+    cycle_envelope_mode(&mut synth, VoiceGroup::First);
+    cycle_envelope_mode(&mut synth, VoiceGroup::First);
+    let saved = synth.control().get_current_patch();
+    assert_eq!(saved.reversed_envelopes, 0b0101_0101);
+    assert_eq!(saved.logarithmic_envelopes, 0b0101_0101);
+    let mut buffer = [0; 512];
+    let restored = Patch::from_postcard(postcard::to_slice(&saved, &mut buffer).unwrap()).unwrap();
+    assert!(synth.control().replace_stored_patch(0, restored));
+    cycle_envelope_mode(&mut synth, VoiceGroup::All);
+    synth.load_patch(0).unwrap();
+    let loaded = synth.control().get_current_patch();
+    assert_eq!(
+        routed_envelope_mode(&loaded, VoiceGroup::First),
+        EnvelopeMode::ReverseLog
+    );
+    assert_eq!(
+        routed_envelope_mode(&loaded, VoiceGroup::Second),
+        EnvelopeMode::NormalLinear
+    );
+}
+
+#[test]
+fn patches_before_curve_field_keep_reverse_and_default_to_linear() {
+    use little_weirdo::synth::control::VoiceGroup;
+
+    let mut synth = test_synth();
+    synth
+        .control()
+        .set_group_envelopes_reversed(VoiceGroup::First, true);
+    let patch = synth.control().get_current_patch();
+    let mut buffer = [0; 512];
+    let bytes = postcard::to_slice(&patch, &mut buffer).unwrap();
+    let legacy = Patch::from_postcard(&bytes[..bytes.len() - 1]).unwrap();
+    assert_eq!(legacy.reversed_envelopes, 0b0101_0101);
+    assert_eq!(legacy.logarithmic_envelopes, 0);
 }
 
 #[test]

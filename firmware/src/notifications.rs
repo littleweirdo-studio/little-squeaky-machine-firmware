@@ -24,7 +24,7 @@ use crate::{
     },
     mapping::{
         BITCRUNCH_CHANGED_EVENT_IDENTIFIER, DELAY_CHANGED_EVENT_IDENTIFIER,
-        ENVELOPE_CHANGED_EVENT_IDENTIFIER, ENVELOPE_REVERSE_EVENT_ID,
+        ENVELOPE_CHANGED_EVENT_IDENTIFIER, ENVELOPE_SHAPE_EVENT_ID,
         FILTER_CHANGED_EVENT_IDENTIFIER, FLANGER_CHANGED_EVENT_IDENTIFIER,
         FM_CHANGED_EVENT_IDENTIFIER, FM_WAVEFORM_SELECTION_EVENT_ID, LFO_CHANGED_EVENT_IDENTIFIER,
         MACHINE_MODE_CHANGED_EVENT_IDENTIFIER, MIX_CHANGED_EVENT_IDENTIFIER,
@@ -104,10 +104,8 @@ pub(super) fn notify_envelope_parameters(synth: &mut Synth, group: VoiceGroup) {
     }
     if send_display_event(Event {
         event_identifier: ENVELOPE_CHANGED_EVENT_IDENTIFIER,
-        id: ENVELOPE_REVERSE_EVENT_ID,
-        value: u16::from(crate::voice_selection::routed_envelope_reversed(
-            &patch, group,
-        )),
+        id: ENVELOPE_SHAPE_EVENT_ID,
+        value: crate::voice_selection::routed_envelope_mode(&patch, group) as u16,
     })
     .is_err()
     {
