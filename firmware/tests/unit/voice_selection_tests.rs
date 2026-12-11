@@ -211,6 +211,15 @@ fn parameter_events_identify_their_group_and_parameter() {
 }
 
 #[test]
+fn envelope_midi_times_preserve_range_and_clamp_out_of_range_values() {
+    assert_eq!(envelope_time_ms(0), 5);
+    assert_eq!(envelope_time_ms(46), 135);
+    assert_eq!(envelope_time_ms(127), 45_000);
+    assert_eq!(envelope_time_ms(u8::MAX), 45_000);
+    assert!((0..127).all(|value| envelope_time_ms(value) <= envelope_time_ms(value + 1)));
+}
+
+#[test]
 fn envelope_commands_and_routed_patch_values() {
     for parameter in 0..4 {
         for clockwise in [false, true] {

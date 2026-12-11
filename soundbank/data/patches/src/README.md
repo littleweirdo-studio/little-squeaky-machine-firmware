@@ -31,7 +31,8 @@ select consecutive sample IDs. Sample patches do not support FM or oscillator vo
 parameters. The soundbank generator validates each patch against its samples.
 Patch files are sorted by filename for program numbers; `zz_sampler_` and `zz_sf_`
 keep sample instruments after the existing oscillator patches. The SoundFont sources,
-license and regeneration instructions are in `soundbank/soundfont/`.
+license and regeneration instructions are in `soundbank/soundfont/`. Newer SoundFont
+patches use the `zz_sf_z_` and `zz_sf_zz_` prefixes to preserve existing program numbers.
 
 ## Voice Configuration
 

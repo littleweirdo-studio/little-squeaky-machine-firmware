@@ -114,7 +114,7 @@ fn validate_soundfont_sample_order() {
         })
         .collect();
     files.sort();
-    for index in 16..24 {
+    for index in 16..37 {
         let expected = format!("96_sf_{index:03}.wav");
         assert_eq!(
             files.get(index).and_then(|name| name.to_str()),
@@ -178,7 +178,7 @@ mod tests {
         filesystem.format();
         let path = format!("{}/data/patches", env!("CARGO_MANIFEST_DIR"));
         let count = store_items(&mut filesystem, path.clone(), "lwp".to_string(), 100);
-        assert_eq!(count, 25);
+        assert_eq!(count, 38);
         let mut files: Vec<_> = read_dir(&path)
             .unwrap()
             .map(|entry| entry.unwrap().path())
@@ -211,7 +211,42 @@ mod tests {
                 assert_eq!(patch.name, "sampler_piano_c4");
             }
             if index >= 17 {
-                assert!(patch.name.starts_with("sf_"));
+                let expected_names = [
+                    "sf_acoustic_bass",
+                    "sf_electric_piano",
+                    "sf_flute",
+                    "sf_grand_piano",
+                    "sf_nylon_guitar",
+                    "sf_strings",
+                    "sf_trumpet",
+                    "sf_vibraphone",
+                    "sf_alto_sax",
+                    "sf_cello",
+                    "sf_church_organ",
+                    "sf_marimba",
+                    "sf_warm_pad",
+                    "sf_bagpipe",
+                    "sf_banjo",
+                    "sf_fiddle",
+                    "sf_kalimba",
+                    "sf_koto",
+                    "sf_shamisen",
+                    "sf_shanai",
+                    "sf_sitar",
+                ];
+                assert_eq!(patch.name, expected_names[usize::from(index - 17)]);
+            }
+            if index >= 30 {
+                let expected_sample_ids = [34, 30, 35, 33, 32, 31, 36, 29];
+                match patch.source {
+                    SoundSource::Samples(config) => {
+                        assert_eq!(
+                            config.sample_id,
+                            expected_sample_ids[usize::from(index - 30)]
+                        );
+                    }
+                    _ => panic!("{} is not a sample patch", patch.name),
+                }
             }
             if index >= 9 {
                 assert!(matches!(patch.source, SoundSource::Samples(_)));
@@ -245,12 +280,12 @@ mod tests {
                 "raw".into(),
                 900
             ),
-            24
+            37
         );
         assert!(filesystem.amount_of_used_blocks() > 0x10_0000 / u32::from(BLOCK_SIZE));
         assert!(filesystem.amount_of_free_blocks() > 0);
         let mut filesystem = WeirdoFileSystem::new(filesystem.storage, 0, 0x20_0000);
-        for index in 16..24 {
+        for index in 16..37 {
             let expected = fs::read(format!("{root}/data/samples/{index:03}_sample.raw")).unwrap();
             let mut actual = vec![0; expected.len()];
             let len = filesystem.read_key_value(900 + index, &mut actual).unwrap();

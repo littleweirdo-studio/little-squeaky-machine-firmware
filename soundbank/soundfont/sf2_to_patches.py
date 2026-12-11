@@ -31,6 +31,19 @@ PRESETS = [  # (GM program, patch name)
     (48, "sf_strings"),
     (56, "sf_trumpet"),
     (73, "sf_flute"),
+    (12, "sf_marimba"),
+    (19, "sf_church_organ"),
+    (42, "sf_cello"),
+    (65, "sf_alto_sax"),
+    (89, "sf_warm_pad"),
+    (104, "sf_sitar"),
+    (105, "sf_banjo"),
+    (106, "sf_shamisen"),
+    (107, "sf_koto"),
+    (108, "sf_kalimba"),
+    (109, "sf_bagpipe"),
+    (110, "sf_fiddle"),
+    (111, "sf_shanai"),
 ]
 
 GEN_ATTACK, GEN_HOLD, GEN_DECAY, GEN_SUSTAIN, GEN_RELEASE = 34, 35, 36, 37, 38
@@ -178,7 +191,14 @@ def main():
                 "base_key": root,
             }
         }
-        (patches_dir / f"zz_{name}.json").write_text(json.dumps(patch, indent=2) + "\n")
+        # Keep each batch after the existing SoundFont patches.
+        if next_id < 24:
+            filename = f"zz_{name}"
+        elif next_id < 29:
+            filename = f"zz_sf_z_{name.removeprefix('sf_')}"
+        else:
+            filename = f"zz_sf_zz_{name.removeprefix('sf_')}"
+        (patches_dir / f"{filename}.json").write_text(json.dumps(patch, indent=2) + "\n")
         print(f"{name}: sample {next_id} root {root} frames {len(out)} loop {ls}..{le} env {envelope}")
         next_id += 1
 

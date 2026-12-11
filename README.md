@@ -15,7 +15,7 @@ To build the firmware, just run `./build_run_app.sh`. Make sure you load the [`s
 
 Rebuild and upload the soundbank after updating Little Weirdo or its patches. Sample-based
 instruments are available in the patch selector; their oscillator voice-parameter menu is disabled.
-The eight `sf_` instruments use GPL-2.0 SoundFont samples; see
+The twenty-one `sf_` instruments use GPL-2.0 SoundFont samples; see
 [`soundbank/soundfont/README.md`](soundbank/soundfont/README.md) for source and licensing.
 
 The firmware temporarily uses a local `esp-println` 0.17.0 patch containing the

@@ -87,7 +87,7 @@ mod tests {
     fn bundled_sample_patches_match_postcard_and_play() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
         let mut samples = BoxedSamples::new();
-        for index in 0..24 {
+        for index in 0..37 {
             let path = root.join(format!("samples/{index:03}_sample.raw"));
             samples.add(BoxedSample::new(fs::read(path).unwrap()));
         }
@@ -131,7 +131,7 @@ mod tests {
             assert_eq!(encoded, expected, "{}", path.display());
             let note = match patch.source {
                 SoundSource::Samples(config) if config.is_drums => 36,
-                SoundSource::Samples(config) => config.base_key,
+                SoundSource::Samples(_) => 60,
                 SoundSource::Oscillators => panic!("{} is not a sample patch", path.display()),
             };
             let mut patches = BoxedPatches::new();
@@ -163,6 +163,6 @@ mod tests {
             ));
             tested += 1;
         }
-        assert_eq!(tested, 16);
+        assert_eq!(tested, 29);
     }
 }
