@@ -87,7 +87,7 @@ mod tests {
     fn bundled_sample_patches_match_postcard_and_play() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
         let mut samples = BoxedSamples::new();
-        for index in 0..16 {
+        for index in 0..24 {
             let path = root.join(format!("samples/{index:03}_sample.raw"));
             samples.add(BoxedSample::new(fs::read(path).unwrap()));
         }
@@ -113,7 +113,7 @@ mod tests {
                 .file_name()
                 .unwrap()
                 .to_string_lossy()
-                .starts_with("zz_sampler_")
+                .starts_with("zz_")
                 || path.extension().is_none_or(|ext| ext != "json")
             {
                 continue;
@@ -163,6 +163,6 @@ mod tests {
             ));
             tested += 1;
         }
-        assert_eq!(tested, 8);
+        assert_eq!(tested, 16);
     }
 }

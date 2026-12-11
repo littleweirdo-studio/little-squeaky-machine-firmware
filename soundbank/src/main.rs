@@ -25,6 +25,7 @@ pub struct SoundBank {
 fn main() {
     //generating optimized files for Little Weirdo
     println!("Generate optimized data for Little Weirdo using original sources.\n");
+    validate_soundfont_sample_order();
     let waveform_names = wav_to_raw::generate_waveforms("data/waveforms/src", "data/waveforms");
     wav_to_raw::generate_waveforms("data/samples/src", "data/samples");
     patch::generate_patches();
@@ -103,6 +104,26 @@ fn main() {
     file.write_all(data.dump()).expect("Unable to write data");
 }
 
+fn validate_soundfont_sample_order() {
+    let mut files: Vec<_> = read_dir("data/samples/src")
+        .expect("Failed to read sample sources")
+        .map(|entry| {
+            entry
+                .expect("Failed to read sample source entry")
+                .file_name()
+        })
+        .collect();
+    files.sort();
+    for index in 16..24 {
+        let expected = format!("96_sf_{index:03}.wav");
+        assert_eq!(
+            files.get(index).and_then(|name| name.to_str()),
+            Some(expected.as_str()),
+            "SoundFont sample {index} is missing or out of order"
+        );
+    }
+}
+
 fn store_items(
     filesystem: &mut WeirdoFileSystem<MemoryStorage>,
     path: String,
@@ -130,8 +151,9 @@ fn store_items(
                         key
                     );
 
-                    let buffer = fs::read(&path)
-                        .unwrap_or_else(|error| panic!("Failed to read {}: {error}", path.display()));
+                    let buffer = fs::read(&path).unwrap_or_else(|error| {
+                        panic!("Failed to read {}: {error}", path.display())
+                    });
                     println!(", file size = {:?}", buffer.len());
                     filesystem
                         .write_key_value(key as u32, &buffer)
@@ -156,7 +178,7 @@ mod tests {
         filesystem.format();
         let path = format!("{}/data/patches", env!("CARGO_MANIFEST_DIR"));
         let count = store_items(&mut filesystem, path.clone(), "lwp".to_string(), 100);
-        assert_eq!(count, 17);
+        assert_eq!(count, 25);
         let mut files: Vec<_> = read_dir(&path)
             .unwrap()
             .map(|entry| entry.unwrap().path())
@@ -165,14 +187,17 @@ mod tests {
         files.sort();
         for index in 0..count {
             let mut buffer = [0; 512];
-            let len = filesystem.read_key_value(100 + u32::from(index), &mut buffer).unwrap();
+            let len = filesystem
+                .read_key_value(100 + u32::from(index), &mut buffer)
+                .unwrap();
             let patch = Patch::from_postcard(&buffer[..len as usize]).unwrap();
             let source = fs::read(
                 std::path::Path::new(&path)
                     .join("src")
                     .join(files[usize::from(index)].file_stem().unwrap())
                     .with_extension("json"),
-            ).unwrap();
+            )
+            .unwrap();
             let original: Patch = serde_json::from_slice(&source).unwrap();
             let mut expected = [0; 512];
             assert_eq!(
@@ -182,11 +207,55 @@ mod tests {
             if index == 8 {
                 assert_eq!(patch.name, "thunder");
             }
+            if index == 16 {
+                assert_eq!(patch.name, "sampler_piano_c4");
+            }
+            if index >= 17 {
+                assert!(patch.name.starts_with("sf_"));
+            }
             if index >= 9 {
                 assert!(matches!(patch.source, SoundSource::Samples(_)));
             } else {
                 assert!(matches!(patch.source, SoundSource::Oscillators));
             }
+        }
+    }
+
+    #[test]
+    fn soundfont_samples_remain_readable_in_full_soundbank() {
+        let mut filesystem = WeirdoFileSystem::new(MemoryStorage::new(0x20_0000), 0, 0x20_0000);
+        filesystem.format();
+        let root = env!("CARGO_MANIFEST_DIR");
+        store_items(
+            &mut filesystem,
+            format!("{root}/data/patches"),
+            "lwp".into(),
+            100,
+        );
+        store_items(
+            &mut filesystem,
+            format!("{root}/data/waveforms"),
+            "raw".into(),
+            700,
+        );
+        assert_eq!(
+            store_items(
+                &mut filesystem,
+                format!("{root}/data/samples"),
+                "raw".into(),
+                900
+            ),
+            24
+        );
+        assert!(filesystem.amount_of_used_blocks() > 0x10_0000 / u32::from(BLOCK_SIZE));
+        assert!(filesystem.amount_of_free_blocks() > 0);
+        let mut filesystem = WeirdoFileSystem::new(filesystem.storage, 0, 0x20_0000);
+        for index in 16..24 {
+            let expected = fs::read(format!("{root}/data/samples/{index:03}_sample.raw")).unwrap();
+            let mut actual = vec![0; expected.len()];
+            let len = filesystem.read_key_value(900 + index, &mut actual).unwrap();
+            assert_eq!(len as usize, expected.len());
+            assert_eq!(actual, expected, "sample {index}");
         }
     }
 }

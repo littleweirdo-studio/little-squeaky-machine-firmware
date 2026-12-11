@@ -18,5 +18,13 @@
 | 13 | 93_Organ Tonewheel C3.wav | "wav13.raw" | 30438  | 60.876 KB |
 | 14 | 94_Acoustic Bass C4.wav | "wav14.raw" | 3693  | 7.386 KB |
 | 15 | 95_Kato E5.wav | "wav15.raw" | 1409  | 2.818 KB |
-| | | | **Total** | **631 KB** |
+| 16 | 96_sf_016.wav | "wav16.raw" | 22156  | 44.312 KB |
+| 17 | 96_sf_017.wav | "wav17.raw" | 1246  | 2.492 KB |
+| 18 | 96_sf_018.wav | "wav18.raw" | 7397  | 14.794 KB |
+| 19 | 96_sf_019.wav | "wav19.raw" | 2237  | 4.474 KB |
+| 20 | 96_sf_020.wav | "wav20.raw" | 5211  | 10.422 KB |
+| 21 | 96_sf_021.wav | "wav21.raw" | 116453  | 232.906 KB |
+| 22 | 96_sf_022.wav | "wav22.raw" | 52260  | 104.52 KB |
+| 23 | 96_sf_023.wav | "wav23.raw" | 19594  | 39.188 KB |
+| | | | **Total** | **1084 KB** |
  

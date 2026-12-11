@@ -263,7 +263,7 @@ pub async fn mapping_task(storage: SharedFlash) {
     let peripherals = unsafe { Peripherals::steal() };
     let mut cpu_control = CpuControl::new(peripherals.CPU_CTRL);
     let mut filesystem: WeirdoFileSystem<SharedFlash> =
-        WeirdoFileSystem::new(storage, 0x00220000, 0x100000);
+        WeirdoFileSystem::new(storage, 0x00220000, 0x200000);
     let mut patch_save_buffer = [0u8; 512];
     //C4
     let base = 36;

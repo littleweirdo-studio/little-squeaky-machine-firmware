@@ -1967,7 +1967,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus, storage: SharedFlash) {
     Timer::after(Duration::from_millis(1000)).await;
 
     let mut filesystem: WeirdoFileSystem<SharedFlash> =
-        WeirdoFileSystem::new(storage, 0x00220000, 0x100000);
+        WeirdoFileSystem::new(storage, 0x00220000, 0x200000);
 
     let mut buf = vec![0u8; 256];
 

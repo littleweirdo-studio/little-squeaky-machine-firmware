@@ -29,8 +29,9 @@ The `source` field selects oscillators (the default) or a `Samples` configuratio
 Sample IDs refer to the sorted files in `data/samples/src`; drum notes from MIDI 36
 select consecutive sample IDs. Sample patches do not support FM or oscillator voice
 parameters. The soundbank generator validates each patch against its samples.
-Patch files are sorted by filename for program numbers; `zz_sampler_` keeps the
-sample instruments after the existing oscillator patches.
+Patch files are sorted by filename for program numbers; `zz_sampler_` and `zz_sf_`
+keep sample instruments after the existing oscillator patches. The SoundFont sources,
+license and regeneration instructions are in `soundbank/soundfont/`.
 
 ## Voice Configuration
 
