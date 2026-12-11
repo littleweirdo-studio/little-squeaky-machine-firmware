@@ -19,6 +19,7 @@ use crate::{
     encoder,
     encoder_highlights::{
         ActionSwitchStates, EFFECT_SWITCH_CHANGED, EFFECT_SWITCH_STATES, EncoderMode, FM_ENABLED,
+        SAMPLE_SOURCE_ACTIVE,
         action_key_colors, action_keys_active, effect_for_mode, encoder_led_updates, led_color,
         octave_color,
     },
@@ -343,7 +344,11 @@ pub async fn mapping_task(storage: SharedFlash) {
         {
             Either::First(event) => event,
             Either::Second(Either::Second(())) => {
-                encoder_mode = encoder_mode.with_fm(FM_ENABLED.load(Ordering::Acquire));
+                if voice_parameters_active && !gui_menu_open {
+                    encoder_mode = voice_encoder_mode(voice_page);
+                } else {
+                    encoder_mode = encoder_mode.with_fm(FM_ENABLED.load(Ordering::Acquire));
+                }
                 set_encoder_led_colors(led_color_index, encoder_mode).await;
                 set_action_key_led_colors(
                     led_color_index,
@@ -636,6 +641,8 @@ pub async fn mapping_task(storage: SharedFlash) {
                 }
                 encoder_mode = if patch_selection_mode {
                     EncoderMode::PatchBrowser
+                } else if voice_parameters_active {
+                    voice_encoder_mode(voice_page)
                 } else {
                     EncoderMode::Menu {
                         option: selected_menu,
@@ -670,7 +677,7 @@ pub async fn mapping_task(storage: SharedFlash) {
                     envelope_edit_mode = true;
                     enter_envelope_menu(&sender).await;
                 }
-                if voice_parameters_active {
+                if voice_parameters_active && !SAMPLE_SOURCE_ACTIVE.load(Ordering::Acquire) {
                     enter_voice_menu(&sender).await;
                 }
                 if mix_menu_active {
@@ -792,7 +799,11 @@ pub async fn mapping_task(storage: SharedFlash) {
                         value: event.value,
                     })
                     .await;
-                if !encoder_mode.is_active(event.id) {
+                if (voice_parameters_active
+                    && !gui_menu_open
+                    && SAMPLE_SOURCE_ACTIVE.load(Ordering::Acquire))
+                    || !encoder_mode.is_active(event.id)
+                {
                     continue;
                 }
                 if patch_selection_mode {
@@ -947,6 +958,14 @@ pub async fn mapping_task(storage: SharedFlash) {
             }
             // Key press: handles octave shifts, mode/effect toggles, and note-on actions.
             keyboard_input::KEYPAD_EVENT_DOWN => {
+                if voice_parameters_active
+                    && !gui_menu_open
+                    && SAMPLE_SOURCE_ACTIVE.load(Ordering::Acquire)
+                    && matches!(event.id, FM_KEY_ID | VOICE_PAGE_KEY_ID)
+                {
+                    suppress_key_release = Some(event.id);
+                    continue;
+                }
                 if machine_mode_menu_active && event.id == OVERDRIVE_KEY_ID {
                     handle_machine_fm_key(&sender).await;
                     suppress_key_release = Some(event.id);
@@ -2972,6 +2991,14 @@ async fn handle_voice_page_key(
             value: u16::from(voice_page == VoicePage::Tuning),
         })
         .await;
+}
+
+fn voice_encoder_mode(page: VoicePage) -> EncoderMode {
+    EncoderMode::for_voice(
+        page == VoicePage::Tuning,
+        FM_ENABLED.load(Ordering::Acquire),
+        SAMPLE_SOURCE_ACTIVE.load(Ordering::Acquire),
+    )
 }
 
 async fn handle_patch_load_key(selected_patch: u8, sender: &crate::LocalMidiPublisher) {

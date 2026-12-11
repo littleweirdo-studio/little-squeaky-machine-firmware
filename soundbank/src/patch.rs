@@ -1,4 +1,5 @@
 use little_weirdo::synth::patch::Patch;
+use little_weirdo::synth::sample_voice::{BoxedSample, BoxedSamples};
 use std::fs::{self, File, read_dir};
 use std::io::Write;
 use std::path::Path;
@@ -9,6 +10,18 @@ pub fn generate_patches() {
     // Load a synth patch from a JSON file
     let patch_dir = "data/patches/src";
     let patch_dir_dst = "data/patches";
+    let mut sample_paths: Vec<_> = read_dir("data/samples")
+        .expect("Failed to read samples directory")
+        .map(|entry| entry.expect("Failed to read sample directory entry").path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "raw"))
+        .collect();
+    sample_paths.sort();
+    let mut samples = BoxedSamples::new();
+    for path in sample_paths {
+        samples.add(BoxedSample::new(fs::read(&path).unwrap_or_else(|error| {
+            panic!("Failed to read {}: {error}", path.display())
+        })));
+    }
 
     // Read all files from the patches directory
     let mut paths: Vec<_> = read_dir(patch_dir)
@@ -29,7 +42,11 @@ pub fn generate_patches() {
                 let json_content = fs::read_to_string(&path).expect("Failed to read JSON file");
 
                 // Parse JSON
-                let patch: Patch = serde_json::from_str(&json_content).unwrap();
+                let patch: Patch = serde_json::from_str(&json_content)
+                    .unwrap_or_else(|error| panic!("Invalid patch {}: {error}", path.display()));
+                patch
+                    .validate(&samples)
+                    .unwrap_or_else(|error| panic!("Invalid patch {}: {error:?}", path.display()));
                 // Serialize to postcard format
                 let mut buf = [0u8; 512];
                 let serialized =
@@ -50,5 +67,102 @@ pub fn generate_patches() {
                 //println!("Converted {} to {}", path.display(), output_path.display());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use little_weirdo::synth::{
+        Synth,
+        data::{
+            patches::{BoxedPatch, BoxedPatches},
+            waveforms::{BoxedWaveform, BoxedWaveforms},
+        },
+        patch::SoundSource,
+    };
+    use std::sync::Arc;
+
+    #[test]
+    fn bundled_sample_patches_match_postcard_and_play() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
+        let mut samples = BoxedSamples::new();
+        for index in 0..16 {
+            let path = root.join(format!("samples/{index:03}_sample.raw"));
+            samples.add(BoxedSample::new(fs::read(path).unwrap()));
+        }
+        let samples = Arc::new(samples);
+        let mut waveforms = BoxedWaveforms::new();
+        let mut paths: Vec<_> = read_dir(root.join("waveforms"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "raw"))
+            .collect();
+        paths.sort();
+        for path in paths {
+            waveforms.add(BoxedWaveform::new(&fs::read(path).unwrap()));
+        }
+        let waveforms = Arc::new(waveforms);
+        let oscillator: Patch =
+            serde_json::from_slice(&fs::read(root.join("patches/src/basic_test3.json")).unwrap())
+                .unwrap();
+        let mut tested = 0;
+        for entry in read_dir(root.join("patches/src")).unwrap() {
+            let path = entry.unwrap().path();
+            if !path
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("zz_sampler_")
+                || path.extension().is_none_or(|ext| ext != "json")
+            {
+                continue;
+            }
+            let patch: Patch = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            patch.validate(&samples).unwrap();
+            let mut buffer = [0; 512];
+            let expected = postcard::to_slice(&patch, &mut buffer).unwrap();
+            let encoded = fs::read(
+                root.join("patches")
+                    .join(path.file_stem().unwrap())
+                    .with_extension("lwp"),
+            )
+            .unwrap();
+            assert_eq!(encoded, expected, "{}", path.display());
+            let note = match patch.source {
+                SoundSource::Samples(config) if config.is_drums => 36,
+                SoundSource::Samples(config) => config.base_key,
+                SoundSource::Oscillators => panic!("{} is not a sample patch", path.display()),
+            };
+            let mut patches = BoxedPatches::new();
+            patches.add(BoxedPatch::new(oscillator.clone()));
+            patches.add(BoxedPatch::new(Patch::from_postcard(&encoded).unwrap()));
+            let mut synth = Synth::with_samples(
+                44_100,
+                0,
+                Arc::new(patches),
+                Arc::clone(&waveforms),
+                Arc::clone(&samples),
+            )
+            .unwrap();
+            synth.load_patch(1).unwrap();
+            assert!(matches!(
+                synth.control().get_current_patch().source,
+                SoundSource::Samples(_)
+            ));
+            synth.note_on(note, 127);
+            assert!(
+                (0..44_100).any(|_| synth.clock_and_output() != [0, 0]),
+                "{} is silent",
+                path.display()
+            );
+            synth.load_patch(0).unwrap();
+            assert!(matches!(
+                synth.control().get_current_patch().source,
+                SoundSource::Oscillators
+            ));
+            tested += 1;
+        }
+        assert_eq!(tested, 8);
     }
 }

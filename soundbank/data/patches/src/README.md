@@ -23,7 +23,14 @@ let patch: Patch = postcard::from_bytes(patch_bytes).unwrap();
 
 # Synthesizer Patch Configuration
 
-Patches define the complete configuration of the synthesizer, including voice settings, envelopes, LFOs, filters, mixer, effects, and routing. The patch structure is defined by the `lw_patch.json` schema.
+Patches define the complete configuration of the synthesizer, including voice settings, envelopes, LFOs, filters, mixer, effects, and routing. The patch structure is defined by the `schema/patch_schema.json` schema.
+
+The `source` field selects oscillators (the default) or a `Samples` configuration.
+Sample IDs refer to the sorted files in `data/samples/src`; drum notes from MIDI 36
+select consecutive sample IDs. Sample patches do not support FM or oscillator voice
+parameters. The soundbank generator validates each patch against its samples.
+Patch files are sorted by filename for program numbers; `zz_sampler_` keeps the
+sample instruments after the existing oscillator patches.
 
 ## Voice Configuration
 

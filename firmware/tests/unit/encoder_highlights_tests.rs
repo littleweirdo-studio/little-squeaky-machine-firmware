@@ -1,6 +1,22 @@
 use super::*;
 
 #[test]
+fn sample_voice_menu_disables_controls_and_restores_oscillator_controls() {
+    for tuning in [false, true] {
+        let mode = EncoderMode::for_voice(tuning, false, true);
+        assert_eq!(active_encoders(mode), [false; 4]);
+        assert_eq!(action_keys_active(mode, true), [false; 2]);
+    }
+    let mode = EncoderMode::for_voice(false, false, false);
+    assert_eq!(active_encoders(mode), [true; 4]);
+    assert_eq!(action_keys_active(mode, true), [true; 2]);
+    let mode = EncoderMode::for_voice(true, false, false);
+    assert_eq!(active_encoders(mode), [true, true, false, false]);
+    let mode = EncoderMode::for_voice(true, true, false);
+    assert_eq!(active_encoders(mode), [true; 4]);
+}
+
+#[test]
 fn delayed_patch_switches_do_not_overwrite_newer_updates() {
     let mut patch: Patch = serde_json::from_slice(include_bytes!(
         "../../../../little-weirdo/examples/soundbank/synth/patches/original/bass.json"

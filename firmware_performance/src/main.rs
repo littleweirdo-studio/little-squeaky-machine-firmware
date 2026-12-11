@@ -45,6 +45,7 @@ use little_weirdo::{
         mixer::Mixer,
         noise::{NoiseGenerator, NoiseKind},
         patch::Patch,
+        sample_voice::{BoxedSample, BoxedSamples},
         waveform_oscillator::WaveformOscillator,
     },
 };
@@ -552,6 +553,12 @@ async fn main(_spawner: Spawner) {
     }
     let wt = Arc::new(wt_on_heap);
 
+    let mut samples = BoxedSamples::new();
+    for index in 0..u32::from(sound_bank.amount_of_samples) {
+        samples.add(BoxedSample::new(read_soundbank_value(&mut filesystem, 900 + index)));
+    }
+    let samples = Arc::new(samples);
+
     let mut patches_on_heap = BoxedPatches::new();
     for pt in 0..u32::from(patch_count) {
         let patch_data = read_soundbank_value(&mut filesystem, 100 + pt);
@@ -606,19 +613,21 @@ async fn main(_spawner: Spawner) {
             patch.overdrive_config.enabled,
             patch.bitcrunch_config.enabled
         );
-        let mut synth = Synth::new(
+        let mut synth = Synth::with_samples(
             SAMPLE_RATE as u16,
             u8::try_from(index).expect("patch index exceeds synth limit"),
             Arc::clone(&patches),
             Arc::clone(&wt),
-        );
+            Arc::clone(&samples),
+        ).expect("failed to initialize synth patch");
         synth
             .set_filter_cache_capacity(512)
             .expect("failed to allocate synth filter cache");
         let mut patch_load_us = 0u64;
         for _ in 0..10 {
             let start = rtc.current_time_us();
-            synth.load_patch(u8::try_from(index).expect("patch index exceeds synth limit"));
+            synth.load_patch(u8::try_from(index).expect("patch index exceeds synth limit"))
+                .expect("failed to reload synth patch");
             patch_load_us += rtc.current_time_us() - start;
         }
         let note_count = if patch.fm_config.enabled {
@@ -626,8 +635,12 @@ async fn main(_spawner: Spawner) {
         } else {
             patch.synth_config.mode.max_active_notes()
         };
+        let base_note = match patch.source {
+            little_weirdo::synth::patch::SoundSource::Samples(config) if config.is_drums => 36,
+            _ => 60,
+        };
         for note in 0..note_count {
-            synth.note_on(60 + note as u8, 100);
+            synth.note_on(base_note + note as u8, 100);
         }
         println!(
             "  {note_count} held notes | patch reload avg {} us",

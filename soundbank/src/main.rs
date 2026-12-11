@@ -1,4 +1,3 @@
-use std::io::Read;
 use std::{fs::File, io::Write};
 
 use std::fs::{self, read_dir};
@@ -7,7 +6,6 @@ use little_weirdo_filesystem::memory_storage::MemoryStorage;
 use little_weirdo_filesystem::{BLOCK_SIZE, WeirdoFileSystem};
 
 mod patch;
-mod sampler_patch;
 mod wav_to_raw;
 
 use serde::Deserialize;
@@ -27,10 +25,9 @@ pub struct SoundBank {
 fn main() {
     //generating optimized files for Little Weirdo
     println!("Generate optimized data for Little Weirdo using original sources.\n");
-    patch::generate_patches();
-    sampler_patch::generate_sampler_patches();
     let waveform_names = wav_to_raw::generate_waveforms("data/waveforms/src", "data/waveforms");
     wav_to_raw::generate_waveforms("data/samples/src", "data/samples");
+    patch::generate_patches();
 
     println!("\nCreate filesystem en store generated optimized data. \n");
 
@@ -50,12 +47,6 @@ fn main() {
         "data/patches".to_string(),
         "lwp".to_string(),
         100,
-    );
-    let sampler_patches_count = store_items(
-        &mut filesystem,
-        "data/sampler_patches".to_string(),
-        "lwp".to_string(),
-        200,
     );
     let waveforms_count = store_items(
         &mut filesystem,
@@ -81,7 +72,7 @@ fn main() {
         amount_of_patches: patches_count,
         amount_of_waveforms: waveforms_count,
         amount_of_samples: samples_count,
-        amound_of_sampler_patches: sampler_patches_count,
+        amound_of_sampler_patches: 0,
     };
 
     let mut buf = [0u8; 512];
@@ -128,7 +119,6 @@ fn store_items(
     println!("");
     let mut amount_of_keys: u16 = 0;
     for entry in paths {
-        let mut buffer = vec![0u8; 500_000];
         let path = entry.path();
         if path.is_file() {
             // Check if the file has the desired extension
@@ -140,10 +130,12 @@ fn store_items(
                         key
                     );
 
-                    let mut file = fs::File::open(path).unwrap();
-                    let len = file.read(&mut buffer).unwrap();
-                    println!(", file size = {:?}", len);
-                    let _ = filesystem.write_key_value(key as u32, &buffer[0..len]);
+                    let buffer = fs::read(&path)
+                        .unwrap_or_else(|error| panic!("Failed to read {}: {error}", path.display()));
+                    println!(", file size = {:?}", buffer.len());
+                    filesystem
+                        .write_key_value(key as u32, &buffer)
+                        .expect("Failed to store soundbank item");
                     key = key + 1;
                     amount_of_keys += 1;
                 }
@@ -151,4 +143,50 @@ fn store_items(
         }
     }
     amount_of_keys
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use little_weirdo::synth::patch::{Patch, SoundSource};
+
+    #[test]
+    fn patch_bank_preserves_existing_programs_and_includes_sample_patches() {
+        let mut filesystem = WeirdoFileSystem::new(MemoryStorage::new(0x20_0000), 0, 0x20_0000);
+        filesystem.format();
+        let path = format!("{}/data/patches", env!("CARGO_MANIFEST_DIR"));
+        let count = store_items(&mut filesystem, path.clone(), "lwp".to_string(), 100);
+        assert_eq!(count, 17);
+        let mut files: Vec<_> = read_dir(&path)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "lwp"))
+            .collect();
+        files.sort();
+        for index in 0..count {
+            let mut buffer = [0; 512];
+            let len = filesystem.read_key_value(100 + u32::from(index), &mut buffer).unwrap();
+            let patch = Patch::from_postcard(&buffer[..len as usize]).unwrap();
+            let source = fs::read(
+                std::path::Path::new(&path)
+                    .join("src")
+                    .join(files[usize::from(index)].file_stem().unwrap())
+                    .with_extension("json"),
+            ).unwrap();
+            let original: Patch = serde_json::from_slice(&source).unwrap();
+            let mut expected = [0; 512];
+            assert_eq!(
+                &buffer[..len as usize],
+                postcard::to_slice(&original, &mut expected).unwrap()
+            );
+            if index == 8 {
+                assert_eq!(patch.name, "thunder");
+            }
+            if index >= 9 {
+                assert!(matches!(patch.source, SoundSource::Samples(_)));
+            } else {
+                assert!(matches!(patch.source, SoundSource::Oscillators));
+            }
+        }
+    }
 }

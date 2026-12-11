@@ -26,9 +26,6 @@ use little_weirdo::{
             waveforms::{BoxedWaveform, BoxedWaveforms},
         },
         patch::{Patch, SynthMode},
-    },
-    wavetable::{
-        data::patches::BoxedSamplerPatches,
         sample_voice::{BoxedSample, BoxedSamples},
     },
 };
@@ -222,7 +219,7 @@ pub async fn synth_loop(storage: SharedFlash) {
         samples_on_heap.add(BoxedSample::new(sample));
     }
 
-    let _sp = Arc::new(samples_on_heap);
+    let samples = Arc::new(samples_on_heap);
 
     let mut patches_on_heap = BoxedPatches::new();
     let mut patch_read_buffer = vec![0u8; 512];
@@ -238,24 +235,18 @@ pub async fn synth_loop(storage: SharedFlash) {
 
     //
 
-    let sampler_patches_on_heap = BoxedSamplerPatches::new();
-    let mut sampler_patch_read_buffer = vec![0u8; 50];
-    for pt in 0..sound_bank.amound_of_sampler_patches as u32 {
-        let _length_of_patch = filesystem
-            .read_key_value(200 + pt, &mut sampler_patch_read_buffer)
-            .unwrap();
-    }
-
-    let _sampler_patches = Arc::new(sampler_patches_on_heap);
     println!(
         "Soundbank: {} waveforms and {} samples loaded",
         sound_bank.amount_of_waveforms, sound_bank.amount_of_samples
     );
 
-    let mut synth: synth::Synth = Synth::new(SAMPLE_RATE as u16, 0, patches, Arc::clone(&wt));
+    let mut synth: synth::Synth =
+        Synth::with_samples(SAMPLE_RATE as u16, 0, patches, Arc::clone(&wt), samples)
+            .expect("failed to initialize synth with soundbank");
     synth.set_filter_cache_capacity(512).unwrap();
 
     let initial_patch = synth.control().get_current_patch();
+    crate::encoder_highlights::update_sample_source(initial_patch.source);
     let mut state = ControlChangeState {
         tilt_pitch_base_detune: core::array::from_fn(|index| initial_patch.voices[index].detune),
         filter_enabled: synth.control().filter_settings().0,
@@ -419,9 +410,13 @@ pub async fn synth_loop(storage: SharedFlash) {
                                     continue;
                                 }
 
-                                crate::patch_load::load_patch(&mut synth, program);
+                                if let Err(error) = crate::patch_load::load_patch(&mut synth, program) {
+                                    println!("program change rejected: patch {}: {:?}", program, error);
+                                    continue;
+                                }
                                 state.tilt_pitch_offset = 0;
                                 let patch = synth.control().get_current_patch();
+                                crate::encoder_highlights::update_sample_source(patch.source);
                                 state.tilt_pitch_base_detune =
                                     core::array::from_fn(|index| patch.voices[index].detune);
                                 state.filter_enabled = synth.control().filter_settings().0;

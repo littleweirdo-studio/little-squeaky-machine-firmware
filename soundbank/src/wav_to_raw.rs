@@ -1,7 +1,7 @@
 // Import necessary standard library components
 use std::{
     fs::{File, read_dir},
-    io::Write,
+    io::{BufWriter, Write},
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -71,7 +71,7 @@ pub fn generate_waveforms(source: &str, destination: &str) -> Vec<String> {
 
             // Create the output file for raw audio data
             let mut soundbank_source_file =
-                File::create(soundbank_source).expect("Failed to open file");
+                BufWriter::new(File::create(soundbank_source).expect("Failed to open file"));
 
             // Iterate through all samples in the WAV file
             for sample in open.samples::<i16>().into_iter() {
@@ -79,12 +79,14 @@ pub fn generate_waveforms(source: &str, destination: &str) -> Vec<String> {
                 let output = sample.unwrap();
 
                 // Convert the sample to little-endian byte representation and write to output file
-                let _ = soundbank_source_file.write(&output.to_ne_bytes());
+                soundbank_source_file
+                    .write_all(&output.to_le_bytes())
+                    .expect("Failed to write sample");
             }
+            soundbank_source_file.flush().expect("Failed to flush sample");
             counter = counter + 1;
         } else {
-            println!("not the right format {:?}", entry.path());
-            println!("spec = {:?}", open.spec());
+            panic!("Unsupported WAV format {:?}: {:?}", entry.path(), open.spec());
         }
     }
 

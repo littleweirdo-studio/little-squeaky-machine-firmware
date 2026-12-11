@@ -1,8 +1,9 @@
-use little_weirdo::synth::Synth;
+use little_weirdo::synth::{Synth, patch::PatchError};
 
-pub(crate) fn load_patch(synth: &mut Synth, program: u8) {
+pub(crate) fn load_patch(synth: &mut Synth, program: u8) -> Result<(), PatchError> {
+    synth.load_patch(program)?;
     synth.all_note_off();
-    synth.load_patch(program);
+    Ok(())
 }
 
 #[cfg(test)]

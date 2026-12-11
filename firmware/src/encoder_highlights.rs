@@ -1,6 +1,6 @@
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
-use little_weirdo::synth::patch::Patch;
+use little_weirdo::synth::patch::{Patch, SoundSource};
 use smart_leds::RGB8;
 
 // Encoder LEDs are ordered right-to-left in the LED chain.
@@ -90,9 +90,22 @@ pub(crate) enum EncoderMode {
     FmMachineMode,
     FmVoiceMain,
     FmVoiceTuning,
+    SampleVoices,
 }
 
 impl EncoderMode {
+    pub(crate) fn for_voice(tuning: bool, fm_enabled: bool, sample_source: bool) -> Self {
+        if sample_source {
+            Self::SampleVoices
+        } else {
+            Self::Menu {
+                option: GuiMenuOption::Voices,
+                tuning,
+            }
+            .with_fm(fm_enabled)
+        }
+    }
+
     pub(crate) fn with_fm(self, enabled: bool) -> Self {
         match (self, enabled) {
             (
@@ -144,6 +157,7 @@ fn active_encoders(mode: EncoderMode) -> [bool; 4] {
     match mode {
         EncoderMode::MainMenu => [true; 4],
         EncoderMode::PatchBrowser => [false, false, false, true],
+        EncoderMode::SampleVoices => [false; 4],
         EncoderMode::FmMachineMode => [false, true, false, false],
         EncoderMode::FmVoiceMain | EncoderMode::FmVoiceTuning => [true; 4],
         EncoderMode::Menu { option, tuning } => match option {
@@ -212,7 +226,13 @@ impl EffectSwitchStates {
     pub(crate) static EFFECT_SWITCH_STATES: EffectSwitchStates = EffectSwitchStates::new();
     pub(crate) static EFFECT_SWITCH_CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
     pub(crate) static FM_ENABLED: AtomicBool = AtomicBool::new(false);
+    pub(crate) static SAMPLE_SOURCE_ACTIVE: AtomicBool = AtomicBool::new(false);
     static SWITCH_REVISIONS: [AtomicU32; 6] = [const { AtomicU32::new(0) }; 6];
+
+    pub(crate) fn update_sample_source(source: SoundSource) {
+        SAMPLE_SOURCE_ACTIVE.store(matches!(source, SoundSource::Samples(_)), Ordering::Release);
+        EFFECT_SWITCH_CHANGED.signal(());
+    }
 
     pub(crate) fn update_fm_enabled(enabled: bool) {
         critical_section::with(|_| {
@@ -279,6 +299,7 @@ pub(crate) fn action_keys_active(mode: EncoderMode, group_selection: bool) -> [b
     match mode {
         EncoderMode::MainMenu => [false, false],
         EncoderMode::PatchBrowser => [true, true],
+        EncoderMode::SampleVoices => [false; 2],
         EncoderMode::FmMachineMode => [true, true],
         EncoderMode::FmVoiceMain | EncoderMode::FmVoiceTuning => [true, true],
         EncoderMode::Menu { option, .. } => match option {

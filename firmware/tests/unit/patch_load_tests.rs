@@ -41,12 +41,21 @@ fn synth_with_patches(previous_mode: SynthMode, shared_envelope: bool) -> Synth 
 }
 
 #[test]
+fn rejected_patch_does_not_stop_the_current_note() {
+    let mut synth = synth_with_patches(SynthMode::QuadPoly, false);
+    synth.note_on(60, 127);
+    assert!((0..4000).any(|_| synth.clock_and_output() != [0, 0]));
+    assert_eq!(load_patch(&mut synth, 99), Err(PatchError::UnknownPatch(99)));
+    assert!((0..4000).any(|_| synth.clock_and_output() != [0, 0]));
+}
+
+#[test]
 fn patch_load_clears_previous_voice_slots_for_a_quadpoly_chord() {
     let mut synth = synth_with_patches(SynthMode::QuadPoly, false);
     synth.note_on(48, 127);
     synth.note_on(50, 127);
 
-    load_patch(&mut synth, 1);
+    load_patch(&mut synth, 1).unwrap();
     synth.note_on(60, 0);
     synth.note_on(64, 0);
     synth.note_on(67, 127);
@@ -59,7 +68,7 @@ fn loading_quadpoly_after_mono_restores_all_four_voice_slots() {
     let mut synth = synth_with_patches(SynthMode::Mono, false);
     synth.note_on(48, 127);
 
-    load_patch(&mut synth, 1);
+    load_patch(&mut synth, 1).unwrap();
     synth.note_on(60, 0);
     synth.note_on(64, 0);
     synth.note_on(67, 0);
@@ -76,7 +85,7 @@ fn shared_envelope_patch_does_not_reopen_released_chord_voice() {
     patch.envelops[0].release_time = 5;
     patch.mixer_config.gain_voices = [0, 0, 100, 100, 0, 0, 0, 0];
     assert!(synth.control().replace_stored_patch(1, patch));
-    load_patch(&mut synth, 1);
+    load_patch(&mut synth, 1).unwrap();
 
     synth.note_on(60, 127);
     synth.note_on(64, 127);
@@ -99,7 +108,7 @@ fn releasing_one_note_does_not_close_another_notes_shared_envelope() {
     patch.envelops[0].release_time = 5;
     patch.mixer_config.gain_voices = [0, 0, 100, 100, 0, 0, 0, 0];
     assert!(synth.control().replace_stored_patch(1, patch));
-    load_patch(&mut synth, 1);
+    load_patch(&mut synth, 1).unwrap();
     synth.note_on(60, 127);
     synth.note_on(64, 127);
     for _ in 0..500 {
@@ -121,7 +130,7 @@ fn released_note_keeps_its_tail_when_another_note_starts() {
     patch.envelops[0].release_time = 20;
     patch.mixer_config.gain_voices = [0, 0, 100, 100, 0, 0, 0, 0];
     assert!(synth.control().replace_stored_patch(1, patch));
-    load_patch(&mut synth, 1);
+    load_patch(&mut synth, 1).unwrap();
     synth.note_on(60, 127);
     synth.note_on(64, 127);
     for _ in 0..500 {
@@ -155,7 +164,7 @@ fn shared_envelope_settings_are_preserved_on_start_and_after_disabling_fm() {
     fm_patch.fm_config.enabled = true;
     fm_patch.routering_config.voices_to_envelop.fill(0);
     assert!(synth.control().replace_stored_patch(1, fm_patch));
-    load_patch(&mut synth, 1);
+    load_patch(&mut synth, 1).unwrap();
     synth.control().set_fm_enabled(false);
     let patch = synth.control().get_current_patch();
     assert_eq!(

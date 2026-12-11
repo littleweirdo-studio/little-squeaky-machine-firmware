@@ -1515,7 +1515,15 @@ fn draw_screen<D>(
             );
         }
         Some(DisplaySetting::Voices) => {
-            if state.voice_tuning_page {
+            if crate::encoder_highlights::SAMPLE_SOURCE_ACTIVE
+                .load(core::sync::atomic::Ordering::Acquire)
+            {
+                let style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+                let _ = Text::new("VOICE PARAMETERS", Point::new(7, 18), style).draw(display);
+                let _ = Text::new("Not available for", Point::new(7, 35), style).draw(display);
+                let _ = Text::new("sample patches", Point::new(7, 47), style).draw(display);
+                let _ = draw_screen_border(display);
+            } else if state.voice_tuning_page {
                 let _ = draw_voice_tuning(
                     display,
                     state.voice_parameters,
