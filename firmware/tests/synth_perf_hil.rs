@@ -32,8 +32,8 @@ mod tests {
             envelope::EnvelopeGenerator,
             mixer::Mixer,
             noise::{NoiseGenerator, NoiseKind},
-            patch::Patch,
-            sample_voice::{BoxedSample, BoxedSamples},
+            patch::{Patch, SoundSource},
+            sample_voice::{BoxedSample, BoxedSamples, SampleVoice},
             waveform_oscillator::WaveformOscillator,
         },
     };
@@ -48,7 +48,7 @@ mod tests {
     const SOUNDBANK_OFFSET: u32 = 0x0022_0000;
     const SOUNDBANK_SIZE: u32 = 0x20_0000;
     const WAVEFORM_BYTES: usize = 1_200;
-    const COMPONENT_WORKLOADS: usize = 18;
+    const COMPONENT_WORKLOADS: usize = 19;
 
     #[derive(Deserialize)]
     struct SoundBank {
@@ -198,11 +198,21 @@ mod tests {
 
         let mut envelope_config = patch.envelops[0];
         envelope_config.attack_time = 5_000;
-        let mut envelope = EnvelopeGenerator::new(envelope_config, SAMPLE_RATE as u16);
-        envelope.open_gate();
-        benchmark_component(rtc, &mut completed, "component envelope attack", |_| {
-            envelope.clock(None)
-        });
+        for (name, curve) in [
+            (
+                "component envelope linear attack",
+                little_weirdo::synth::envelope::EnvelopeCurve::Linear,
+            ),
+            (
+                "component envelope logarithmic attack",
+                little_weirdo::synth::envelope::EnvelopeCurve::Logarithmic,
+            ),
+        ] {
+            let mut envelope = EnvelopeGenerator::new(envelope_config, SAMPLE_RATE as u16);
+            envelope.set_curve(curve);
+            envelope.open_gate();
+            benchmark_component(rtc, &mut completed, name, |_| envelope.clock(None));
+        }
 
         let mut noise = NoiseGenerator::new(NoiseKind::White, 1);
         benchmark_component(rtc, &mut completed, "component white noise", |_| {
@@ -339,6 +349,30 @@ mod tests {
 
         if completed != COMPONENT_WORKLOADS {
             fail!("Expected {COMPONENT_WORKLOADS} components, measured {completed}");
+        }
+    }
+
+    fn benchmark_soundfont_samples(
+        rtc: &Rtc<'_>,
+        patches: &Arc<BoxedPatches>,
+        samples: &Arc<BoxedSamples>,
+    ) {
+        report!("SoundFont oscillator workloads:");
+        for patch in &patches.data {
+            let patch = &patch.data;
+            if !patch.name.starts_with("sf_") {
+                continue;
+            }
+            let SoundSource::Samples(config) = patch.source else {
+                continue;
+            };
+            let mut voice = SampleVoice::new(config, Arc::clone(samples)).unwrap_or_else(|error| {
+                fail!("Failed to initialize SoundFont sample {}: {error:?}", patch.name)
+            });
+            assert!(voice.set_note(60));
+            voice.open_gate();
+            let result = benchmark(rtc, WARMUP_FRAMES, |_| voice.clock(None));
+            report_result(&format!("sound-font {} oscillator", patch.name), &result);
         }
     }
 
@@ -517,6 +551,7 @@ mod tests {
 
         report!("Component workloads:");
         benchmark_components(&rtc, &patches.data[0].data, &waveforms);
+        benchmark_soundfont_samples(&rtc, &patches, &samples);
         report!(
             "Synth filter workloads (patch 0 '{}'):",
             patches.data[0].data.name

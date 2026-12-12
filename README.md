@@ -109,7 +109,7 @@ cargo test-synth-perf
 
 This uses a release build and streams results as each patch phase and component
 finishes. It benchmarks every synth patch at note onset and after warmup, plus
-the 18 component workloads used by the performance application, and runs the whole synth with the internal and external filter on and off. Results show
+the component workloads used by the performance application plus linear/logarithmic envelope and SoundFont-style sample oscillator workloads, and runs the whole synth with the internal and external filter on and off. Results show
 per-frame time, block time range, average audio budget, deadline misses and
 nonzero frames. The test fails if any whole-synth block exceeds the 44.1 kHz
 deadline; component deadline misses are reported only. Measurements include

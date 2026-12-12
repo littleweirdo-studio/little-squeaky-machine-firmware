@@ -445,7 +445,7 @@ async fn main(_spawner: Spawner) {
     let config = esp_hal::Config::default().with_cpu_clock(esp_hal::clock::CpuClock::max());
 
     let peripherals = esp_hal::init(config);
-    let rtc = Rtc::new(peripherals.LPWR);
+    let rtc = Rtc::new(peripherals.RTC_TIMER);
 
     // Use 64kB in dram2_seg for the heap, which is otherwise unused.
     heap_allocator!(#[ram(reclaimed)] size: 64000);
@@ -496,10 +496,7 @@ async fn main(_spawner: Spawner) {
     let encoder_b = Input::new(peripherals.GPIO8, input_config);
 
     let timg0 = TimerGroup::new(peripherals.TIMG0);
-    let software_interrupt =
-        esp_hal::interrupt::software::SoftwareInterruptControl::new(peripherals.SW_INTERRUPT);
-
-    esp_rtos::start(timg0.timer0, software_interrupt.software_interrupt0);
+    esp_rtos::start(timg0.timer0);
 
     println!("> ESP32-S3 Little Weirdo performance run start");
     println!(

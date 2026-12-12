@@ -62,6 +62,7 @@ function parse(text) {
     if (m) {
       const r = { name: m[1], nsPerFrame: +m[2], minUs: +m[3], maxUs: +m[4], budget: +m[5] + +m[6] / 100, misses: +m[7], blocks: +m[8], nonzero: +m[9], frames: +m[10] };
       if (m[1].startsWith('synth filters: ')) filters.push({ ...r, name: m[1].slice(15) });
+      else if (m[1].startsWith('sound-font ')) components.push({ ...r, name: m[1] });
       else if (m[1].startsWith('component ')) components.push({ ...r, name: m[1].slice(10) });
       else if (current && m[1] === 'note onset') current.onset = r;
       else if (current && m[1] === 'after warmup') current.warm = r;
