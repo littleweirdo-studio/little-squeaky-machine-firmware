@@ -18,7 +18,7 @@ critical-section = "1.2.0"
 static_cell      = "2.1.1"
 
 
-esp-println = { version = "0.18.0", features = ["esp32s3", "log-04"] }
+esp-println = { version = "0.18.0", default-features = false, features = ["esp32s3", "log-04", "jtag-serial", "critical-section"] }
 
 #log = { version = "0.4.28" }
 little_weirdo = { path = "../../little-weirdo" }

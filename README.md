@@ -29,6 +29,10 @@ All the (design) documentation (mkdocs) can be found in [`design/`](design/) and
 
 Open the repository root in VS Code and choose **Dev Containers: Reopen in Container**. The image installs the latest ESP32-S3 Xtensa toolchain using `espup`, plus `espflash`. Rebuild the container to pick up newer toolchain releases.
 
+The firmware uses an upstream `xtensa-lx-rt` 0.23.0 revision that fixes startup
+with newer ESP Rust toolchains. The published 0.23.0 release lacks this fix;
+the override can be removed when the ESP dependencies support version 0.24.
+
 The six path dependencies in `firmware/Cargo.toml` must exist as sibling directories of this repository on the host; the container mounts them alongside it. In a container terminal, build with:
 
 ```sh
