@@ -205,7 +205,7 @@ async fn main(spawner: Spawner) {
         return;
     };
     Timer::after(Duration::from_millis(10)).await;
-   //  spawner.spawn(midi_usb_task(peripherals.USB_FS, peripherals.GPIO20, peripherals.GPIO19).unwrap());
+    spawner.spawn(midi_usb_task(peripherals.USB_FS, peripherals.GPIO20, peripherals.GPIO19).unwrap());
     Timer::after(Duration::from_millis(10)).await;
     spawner.spawn(midi_uart_task().unwrap());
 
