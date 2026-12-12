@@ -6,7 +6,11 @@ esp_bootloader_esp_idf::esp_app_desc!();
 #[cfg(test)]
 #[embedded_test::tests]
 mod tests {
-    use esp_hal::{delay::Delay, rmt::Rmt, time::Rate};
+    use esp_hal::{
+        delay::Delay,
+        rmt::{Rmt, RmtConfig, TxConfig},
+        time::Rate,
+    };
     use esp_hal_smartled::{RmtSmartLeds, Timing, buffer_size, color_order::Grb};
     use smart_leds::{RGB8, SmartLedsWrite, colors};
 
@@ -17,7 +21,22 @@ mod tests {
     #[timeout(120)]
     fn all_leds_cycle_colors_and_white_brightness_together() {
         let peripherals = esp_hal::init(esp_hal::Config::default());
-        let rmt = Rmt::new(peripherals.RMT, Rate::from_mhz(80)).expect("failed to initialize RMT");
+        let rmt = Rmt::new(peripherals.RMT, RmtConfig::default()).expect("failed to initialize RMT");
+        let channel = rmt
+            .tx_channel(
+                (
+                    peripherals.RMT_CH0,
+                    peripherals.RMT_CH1,
+                    peripherals.RMT_CH2,
+                    peripherals.RMT_CH3,
+                    peripherals.RMT_CH4,
+                    peripherals.RMT_CH5,
+                    peripherals.RMT_CH6,
+                    peripherals.RMT_CH7,
+                ),
+                TxConfig::default().with_tick_rate(Rate::from_mhz(80)),
+            )
+            .expect("failed to configure RMT channel");
         let mut leds = RmtSmartLeds::<{ buffer_size::<RGB8>(LED_COUNT) }, _, RGB8, Grb>::new(
             Timing {
                 time_0_high: 400,
@@ -26,9 +45,8 @@ mod tests {
                 time_1_low: 400,
                 reset_us: 300,
             },
-            rmt.channel0,
+            channel,
             peripherals.GPIO21,
-            Rate::from_mhz(80),
         )
         .expect("failed to configure LED output");
         let delay = Delay::new();

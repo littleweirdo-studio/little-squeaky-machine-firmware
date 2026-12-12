@@ -360,7 +360,7 @@ pub async fn synth_loop(storage: SharedFlash) {
             // The core must hold no cross-core locks while it is parked for flash access.
             PATCH_SAVE_PARK_READY.store(true, Ordering::Release);
             while !PATCH_SAVE_RESUME.load(Ordering::Acquire) {
-                core::hint::spin_loop();
+                Timer::after_millis(1).await;
             }
             PATCH_SAVE_PARK_READY.store(false, Ordering::Release);
 

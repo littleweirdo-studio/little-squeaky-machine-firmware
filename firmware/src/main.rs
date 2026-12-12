@@ -169,7 +169,7 @@ async fn main(spawner: Spawner) {
     esp_alloc::psram_allocator!(peripherals.PSRAM, esp_hal::psram);
 
     let timg0 = TimerGroup::new(peripherals.TIMG0);
-    esp_rtos::start(timg0.timer0, peripherals.FROM_CPU_INTR0);
+    esp_rtos::start(timg0.timer0);
 
     // spawn the tasks
     spawner.spawn(notifications::synth_notification_task().unwrap());
@@ -189,9 +189,9 @@ async fn main(spawner: Spawner) {
             static FLASH_BUS: StaticCell<FlashBus> = StaticCell::new();
             let flash = SharedFlash(FLASH_BUS.init(FlashBus::new(storage)));
             assert!(FLASH_READY.try_send(Some(flash)).is_ok(), "flash status channel full");
-            static EXECUTOR: StaticCell<esp_rtos::embassy::InterruptExecutor<1>> = StaticCell::new();
+            static EXECUTOR: StaticCell<esp_rtos::embassy::InterruptExecutor<2>> = StaticCell::new();
             let executor = EXECUTOR.init(esp_rtos::embassy::InterruptExecutor::new(
-                peripherals.FROM_CPU_INTR1,
+                peripherals.FROM_CPU_INTR2,
             ));
             // Match DMA interrupt priority so flash-pause code cannot be interrupted while parked.
             executor.start(Priority::max()).spawn(synth_loop(flash).unwrap());

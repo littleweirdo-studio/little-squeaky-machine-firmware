@@ -5,7 +5,10 @@ use embassy_sync::channel::Channel;
 
 use esp_backtrace as _;
 use esp_hal::peripherals::Peripherals;
-use esp_hal::{rmt::Rmt, time::Rate};
+use esp_hal::{
+    rmt::{Rmt, RmtConfig, TxConfig},
+    time::Rate,
+};
 use esp_hal_smartled::{RmtSmartLeds, Timing, buffer_size, color_order::Grb};
 use smart_leds::{RGB8, SmartLedsWrite, brightness, colors, gamma};
 
@@ -45,11 +48,26 @@ pub async fn led_task() {
     | Pin | 21 | RMT | 💡 Led controller |
      */
     let rmt;
+    let channel;
     let led_pin;
     unsafe {
         let peripherals: Peripherals = Peripherals::steal();
-        let freq = Rate::from_mhz(80);
-        rmt = Rmt::new(peripherals.RMT, freq).unwrap();
+        rmt = Rmt::new(peripherals.RMT, RmtConfig::default()).unwrap();
+        channel = rmt
+            .tx_channel(
+                (
+                    peripherals.RMT_CH0,
+                    peripherals.RMT_CH1,
+                    peripherals.RMT_CH2,
+                    peripherals.RMT_CH3,
+                    peripherals.RMT_CH4,
+                    peripherals.RMT_CH5,
+                    peripherals.RMT_CH6,
+                    peripherals.RMT_CH7,
+                ),
+                TxConfig::default().with_tick_rate(Rate::from_mhz(80)),
+            )
+            .unwrap();
         led_pin = peripherals.GPIO21;
     }
 
@@ -61,9 +79,8 @@ pub async fn led_task() {
             time_1_low: 400,
             reset_us: 300,
         },
-        rmt.channel0,
+        channel,
         led_pin,
-        Rate::from_mhz(80),
     )
     .expect("failed to configure LED output");
     let mut data: [RGB8; AMOUNT_OF_LEDS] = [colors::BLACK; AMOUNT_OF_LEDS];
@@ -76,15 +93,16 @@ pub async fn led_task() {
 
     let mut brightness_level = INITIAL_BRIGHTNESS;
     let mut leds_enabled = true;
-    led.write(brightness(
+    if let Err(error) = led.write(brightness(
         gamma(
             data.iter()
                 .cloned()
                 .map(|color| if leds_enabled { color } else { colors::BLACK }),
         ),
         brightness_level,
-    ))
-    .unwrap();
+    )) {
+        esp_println::println!("LED transmission failed: {:?}", error);
+    }
 
     loop {
         match select(
@@ -101,14 +119,15 @@ pub async fn led_task() {
             Either::Second(Either::Second(enabled)) => leds_enabled = enabled,
         }
 
-        led.write(brightness(
+        if let Err(error) = led.write(brightness(
             gamma(data.iter().cloned().map(
                 |color| {
                     if leds_enabled { color } else { colors::BLACK }
                 },
             )),
             brightness_level,
-        ))
-        .unwrap();
+        )) {
+            esp_println::println!("LED transmission failed: {:?}", error);
+        }
     }
 }

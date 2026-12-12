@@ -18,8 +18,6 @@ instruments are available in the patch selector; their oscillator voice-paramete
 The twenty-one `sf_` instruments use GPL-2.0 SoundFont samples; see
 [`soundbank/soundfont/README.md`](soundbank/soundfont/README.md) for source and licensing.
 
-The firmware temporarily uses a local `esp-println` 0.17.0 patch containing the
-[upstream ESP32-S3 USB register fix](https://github.com/esp-rs/esp-hal/pull/6273).
 USB MIDI uses the ESP32-S3's native USB connection, so the USB serial monitor
 may disconnect when MIDI starts; this does not by itself indicate a crash.
 
@@ -29,9 +27,8 @@ All the (design) documentation (mkdocs) can be found in [`design/`](design/) and
 
 Open the repository root in VS Code and choose **Dev Containers: Reopen in Container**. The image installs the latest ESP32-S3 Xtensa toolchain using `espup`, plus `espflash`. Rebuild the container to pick up newer toolchain releases.
 
-The firmware uses an upstream `xtensa-lx-rt` 0.23.0 revision that fixes startup
-with newer ESP Rust toolchains. The published 0.23.0 release lacks this fix;
-the override can be removed when the ESP dependencies support version 0.24.
+The firmware uses `xtensa-lx-rt` 0.24 through ESP HAL 1.3. The LED driver is
+pinned to an upstream revision until a HAL 1.3-compatible release is published.
 
 The six path dependencies in `firmware/Cargo.toml` must exist as sibling directories of this repository on the host; the container mounts them alongside it. In a container terminal, build with:
 

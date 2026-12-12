@@ -6,7 +6,7 @@ use embassy_futures::{
 use embassy_time::{Duration, Timer};
 
 // USB and MIDI related imports
-use embassy_usb::class::midi::{MidiClass, Receiver, Sender};
+use embassy_usb::class::midi::device::{MidiClass, MidiClassConfig, Receiver, Sender};
 use embassy_usb::driver::EndpointError;
 
 // External crates
@@ -73,8 +73,10 @@ pub async fn midi_usb_task(usb0: USB_FS<'static>, dp: GPIO20<'static>, dm: GPIO1
     );
 
     // Initialize the actual MIDI class with 1 IN and 1 OUT endpoint, 64-byte packet size
-    let midi_class = MidiClass::new(&mut builder, 1, 1, 64);
-    let (mut midi_sender, mut midi_receiver) = midi_class.split();
+    let midi_class = MidiClass::new(&mut builder, MidiClassConfig::default());
+    let (midi_sender, midi_receiver) = midi_class.split();
+    let mut midi_sender = midi_sender.expect("USB MIDI requires an IN endpoint");
+    let mut midi_receiver = midi_receiver.expect("USB MIDI requires an OUT endpoint");
 
     // Build the USB device
     let mut usb_device = builder.build();

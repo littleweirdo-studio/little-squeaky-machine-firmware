@@ -2220,10 +2220,10 @@ fn save_patch_to_flash(
         "patch save {}: pausing synth core for flash write",
         patch_index
     );
-    // SAFETY: mapping_task runs on the main core, not the app core being parked.
-    unsafe { cpu_control.park_core(Cpu::AppCpu) };
-    let write_result = filesystem.replace_key_value(key, serialized);
-    cpu_control.unpark_core(Cpu::AppCpu);
+    let write_result = {
+        let _park_guard = cpu_control.park_core(Cpu::AppCpu);
+        filesystem.replace_key_value(key, serialized)
+    };
     println!("patch save {}: synth core resumed", patch_index);
     if let Err(error) = write_result {
         println!(
