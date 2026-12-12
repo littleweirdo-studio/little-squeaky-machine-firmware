@@ -1,8 +1,29 @@
+use little_weirdo::synth::data::waveforms::{BoxedWaveform, BoxedWaveforms};
 use little_weirdo::synth::patch::Patch;
 use little_weirdo::synth::sample_voice::{BoxedSample, BoxedSamples};
 use std::fs::{self, File, read_dir};
 use std::io::Write;
 use std::path::Path;
+
+fn load_waveforms(directory: &Path) -> BoxedWaveforms {
+    let mut paths: Vec<_> = read_dir(directory)
+        .unwrap_or_else(|error| panic!("Failed to read {}: {error}", directory.display()))
+        .map(|entry| {
+            entry
+                .expect("Failed to read waveform directory entry")
+                .path()
+        })
+        .filter(|path| path.extension().is_some_and(|ext| ext == "raw"))
+        .collect();
+    paths.sort();
+    let mut waveforms = BoxedWaveforms::new();
+    for path in paths {
+        let data = fs::read(&path)
+            .unwrap_or_else(|error| panic!("Failed to read {}: {error}", path.display()));
+        waveforms.add(BoxedWaveform::new(&data));
+    }
+    waveforms
+}
 
 pub fn generate_patches() {
     println!(":: Generate patches.");
@@ -22,6 +43,7 @@ pub fn generate_patches() {
             panic!("Failed to read {}: {error}", path.display())
         })));
     }
+    let waveforms = load_waveforms(Path::new("data/waveforms"));
 
     // Read all files from the patches directory
     let mut paths: Vec<_> = read_dir(patch_dir)
@@ -45,7 +67,7 @@ pub fn generate_patches() {
                 let patch: Patch = serde_json::from_str(&json_content)
                     .unwrap_or_else(|error| panic!("Invalid patch {}: {error}", path.display()));
                 patch
-                    .validate(&samples)
+                    .validate(&samples, &waveforms)
                     .unwrap_or_else(|error| panic!("Invalid patch {}: {error:?}", path.display()));
                 // Serialize to postcard format
                 let mut buf = [0u8; 512];
@@ -75,11 +97,8 @@ mod tests {
     use super::*;
     use little_weirdo::synth::{
         Synth,
-        data::{
-            patches::{BoxedPatch, BoxedPatches},
-            waveforms::{BoxedWaveform, BoxedWaveforms},
-        },
-        patch::SoundSource,
+        data::patches::{BoxedPatch, BoxedPatches},
+        patch::{PatchError, SoundSource},
     };
     use std::sync::Arc;
 
@@ -92,17 +111,7 @@ mod tests {
             samples.add(BoxedSample::new(fs::read(path).unwrap()));
         }
         let samples = Arc::new(samples);
-        let mut waveforms = BoxedWaveforms::new();
-        let mut paths: Vec<_> = read_dir(root.join("waveforms"))
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .filter(|path| path.extension().is_some_and(|ext| ext == "raw"))
-            .collect();
-        paths.sort();
-        for path in paths {
-            waveforms.add(BoxedWaveform::new(&fs::read(path).unwrap()));
-        }
-        let waveforms = Arc::new(waveforms);
+        let waveforms = Arc::new(load_waveforms(&root.join("waveforms")));
         let oscillator: Patch =
             serde_json::from_slice(&fs::read(root.join("patches/src/basic_test3.json")).unwrap())
                 .unwrap();
@@ -119,7 +128,7 @@ mod tests {
                 continue;
             }
             let patch: Patch = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-            patch.validate(&samples).unwrap();
+            patch.validate(&samples, &waveforms).unwrap();
             let mut buffer = [0; 512];
             let expected = postcard::to_slice(&patch, &mut buffer).unwrap();
             let encoded = fs::read(
@@ -164,5 +173,23 @@ mod tests {
             tested += 1;
         }
         assert_eq!(tested, 29);
+    }
+
+    #[test]
+    fn oscillator_validation_uses_generated_waveform_bank() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
+        let waveforms = load_waveforms(&root.join("waveforms"));
+        let samples = BoxedSamples::new();
+        let mut patch: Patch =
+            serde_json::from_slice(&fs::read(root.join("patches/src/basic_test3.json")).unwrap())
+                .unwrap();
+        patch.validate(&samples, &waveforms).unwrap();
+
+        let missing_index = u8::try_from(waveforms.len()).unwrap();
+        patch.lfos[0].soundbank_index = missing_index;
+        assert_eq!(
+            patch.validate(&samples, &waveforms),
+            Err(PatchError::UnknownWaveform(missing_index))
+        );
     }
 }
