@@ -162,3 +162,52 @@ component oscillator: 366 ns/frame | block 396-410 us | avg budget 1.61% | misse
 component LFO: 364 ns/frame | block 396-410 us | avg budget 1.60% | misses 0/64 | nonzero 70166/70400
 component envelope linear attack: 858 ns/frame | block 938-945 us | avg budget 3.78% | misses 0/64 | nonzero 70400/70400
 component envelope logarithmic attack: 700 ns/frame | block 766-773 us | avg budget 3.08% | misses 0/64 | nonzero 70400/70400
+component white noise: 432 ns/frame | block 469-476 us | avg budget 1.90% | misses 0/64 | nonzero 70398/70400
+component mixer voice gain: 203 ns/frame | block 218-231 us | avg budget 0.89% | misses 0/64 | nonzero 70400/70400
+component filter 12 dB: 3437 ns/frame | block 3778-3792 us | avg budget 15.16% | misses 0/64 | nonzero 70400/70400
+component filter 24 dB: 6286 ns/frame | block 6910-6923 us | avg budget 27.72% | misses 0/64 | nonzero 70400/70400
+component filter modulation / no cache: 5262 ns/frame | block 5787-5807 us | avg budget 23.20% | misses 0/64 | nonzero 70400/70400
+component filter modulation / 512-entry cache: 4180 ns/frame | block 4591-4605 us | avg budget 18.43% | misses 0/64 | nonzero 70400/70400
+component low shelf 12 dB: 3250 ns/frame | block 3574-3581 us | avg budget 14.33% | misses 0/64 | nonzero 70400/70400
+component low shelf 24 dB: 5867 ns/frame | block 6447-6461 us | avg budget 25.87% | misses 0/64 | nonzero 70400/70400
+component high shelf 12 dB: 3258 ns/frame | block 3580-3588 us | avg budget 14.37% | misses 0/64 | nonzero 70400/70400
+component high shelf 24 dB: 5880 ns/frame | block 6467-6475 us | avg budget 25.93% | misses 0/64 | nonzero 70400/70400
+component shelf modulation: 8711 ns/frame | block 9579-9599 us | avg budget 38.41% | misses 0/64 | nonzero 70400/70400
+component overdrive: 453 ns/frame | block 495-503 us | avg budget 1.99% | misses 0/64 | nonzero 70400/70400
+component bitcrunch: 365 ns/frame | block 396-403 us | avg budget 1.61% | misses 0/64 | nonzero 70400/70400
+component delay: 722 ns/frame | block 792-806 us | avg budget 3.18% | misses 0/64 | nonzero 70400/70400
+component flanger: 1065 ns/frame | block 1163-1176 us | avg budget 4.69% | misses 0/64 | nonzero 70400/70400
+SoundFont oscillator workloads:
+sound-font sf_acoustic_bass oscillator: 461 ns/frame | block 502-516 us | avg budget 2.03% | misses 0/64 | nonzero 70400/70400
+sound-font sf_electric_piano oscillator: 459 ns/frame | block 502-509 us | avg budget 2.02% | misses 0/64 | nonzero 70400/70400
+sound-font sf_flute oscillator: 457 ns/frame | block 502-509 us | avg budget 2.01% | misses 0/64 | nonzero 70388/70400
+sound-font sf_grand_piano oscillator: 467 ns/frame | block 502-535 us | avg budget 2.06% | misses 0/64 | nonzero 70397/70400
+sound-font sf_nylon_guitar oscillator: 460 ns/frame | block 502-509 us | avg budget 2.02% | misses 0/64 | nonzero 70400/70400
+sound-font sf_strings oscillator: 481 ns/frame | block 528-536 us | avg budget 2.12% | misses 0/64 | nonzero 70385/70400
+sound-font sf_trumpet oscillator: 464 ns/frame | block 502-542 us | avg budget 2.04% | misses 0/64 | nonzero 70398/70400
+sound-font sf_vibraphone oscillator: 460 ns/frame | block 502-509 us | avg budget 2.02% | misses 0/64 | nonzero 70400/70400
+sound-font sf_alto_sax oscillator: 461 ns/frame | block 502-509 us | avg budget 2.03% | misses 0/64 | nonzero 70400/70400
+sound-font sf_cello oscillator: 461 ns/frame | block 502-509 us | avg budget 2.03% | misses 0/64 | nonzero 70400/70400
+sound-font sf_church_organ oscillator: 461 ns/frame | block 502-509 us | avg budget 2.03% | misses 0/64 | nonzero 70400/70400
+sound-font sf_marimba oscillator: 460 ns/frame | block 502-509 us | avg budget 2.03% | misses 0/64 | nonzero 70400/70400
+sound-font sf_warm_pad oscillator: 458 ns/frame | block 502-509 us | avg budget 2.02% | misses 0/64 | nonzero 70400/70400
+sound-font sf_bagpipe oscillator: 460 ns/frame | block 502-509 us | avg budget 2.03% | misses 0/64 | nonzero 70400/70400
+sound-font sf_banjo oscillator: 460 ns/frame | block 502-509 us | avg budget 2.02% | misses 0/64 | nonzero 70400/70400
+sound-font sf_fiddle oscillator: 459 ns/frame | block 502-509 us | avg budget 2.02% | misses 0/64 | nonzero 70400/70400
+sound-font sf_kalimba oscillator: 459 ns/frame | block 502-509 us | avg budget 2.02% | misses 0/64 | nonzero 70400/70400
+sound-font sf_koto oscillator: 460 ns/frame | block 502-509 us | avg budget 2.03% | misses 0/64 | nonzero 70400/70400
+sound-font sf_shamisen oscillator: 460 ns/frame | block 502-509 us | avg budget 2.03% | misses 0/64 | nonzero 70400/70400
+sound-font sf_shanai oscillator: 460 ns/frame | block 502-509 us | avg budget 2.02% | misses 0/64 | nonzero 70400/70400
+sound-font sf_sitar oscillator: 459 ns/frame | block 502-509 us | avg budget 2.02% | misses 0/64 | nonzero 70400/70400
+Synth filter workloads (patch 0 'basic'):
+synth filters: none: 11457 ns/frame | block 12598-12618 us | avg budget 50.52% | misses 0/64 | nonzero 70400/70400
+synth filters: internal: 14627 ns/frame | block 16079-16100 us | avg budget 64.50% | misses 0/64 | nonzero 70400/70400
+synth filters: external: 11476 ns/frame | block 12618-12631 us | avg budget 50.61% | misses 0/64 | nonzero 70400/70400
+synth filters: internal + external: 14632 ns/frame | block 16087-16106 us | avg budget 64.53% | misses 0/64 | nonzero 70400/70400
+Worst: patch 4 'block' / note onset, 23208 us; headroom 6.95%
+Whole synth: 0/4864 deadline misses; 6/76 silent phases
+PASS: all measured whole-synth blocks met the deadline
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 130.02s
+
