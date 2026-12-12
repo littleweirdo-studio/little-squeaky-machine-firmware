@@ -82,7 +82,7 @@ The page is self-contained and requires no network access. It shows:
 - Worst patch and block headroom
 - Per-patch average and maximum block cost
 - Component workload costs, including linear and logarithmic envelope attacks
-- Individual `sf_*` SoundFont-style sample oscillator costs
+- Oscillator costs split into waveform and wavetable/SoundFont variants
 - Internal/external synth filter costs
 
 The standalone application and HIL test exclude I2S, DMA, codec, and normal firmware tasks. They are useful for isolated synth performance analysis, not a guarantee that the complete firmware meets audio deadlines.

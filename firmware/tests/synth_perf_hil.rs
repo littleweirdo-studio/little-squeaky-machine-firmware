@@ -48,7 +48,7 @@ mod tests {
     const SOUNDBANK_OFFSET: u32 = 0x0022_0000;
     const SOUNDBANK_SIZE: u32 = 0x20_0000;
     const WAVEFORM_BYTES: usize = 1_200;
-    const COMPONENT_WORKLOADS: usize = 19;
+    const COMPONENT_WORKLOADS: usize = 20;
 
     #[derive(Deserialize)]
     struct SoundBank {
@@ -174,7 +174,13 @@ mod tests {
         report_result(name, &result);
     }
 
-    fn benchmark_components(rtc: &Rtc<'_>, patch: &Patch, waveforms: &Arc<BoxedWaveforms>) {
+    fn benchmark_components(
+        rtc: &Rtc<'_>,
+        patch: &Patch,
+        patches: &Arc<BoxedPatches>,
+        waveforms: &Arc<BoxedWaveforms>,
+        samples: &Arc<BoxedSamples>,
+    ) {
         let mut completed = 0;
         let input: [i16; 64] = core::array::from_fn(|i| (i as i32 * 900 - 28_000) as i16);
 
@@ -185,9 +191,28 @@ mod tests {
         oscillator_config.noise = NoiseKind::None;
         let mut oscillator =
             WaveformOscillator::new(oscillator_config, SAMPLE_RATE as u16, Arc::clone(waveforms));
-        benchmark_component(rtc, &mut completed, "component oscillator", |_| {
+        benchmark_component(rtc, &mut completed, "component oscillator waveform", |_| {
             oscillator.clock(None)
         });
+
+        for patch in &patches.data {
+            let patch = &patch.data;
+            let SoundSource::Samples(config) = patch.source else {
+                continue;
+            };
+            if !patch.name.starts_with("sf_") {
+                continue;
+            }
+            let mut voice = SampleVoice::new(config, Arc::clone(samples)).unwrap_or_else(|error| {
+                fail!("Failed to initialize wavetable oscillator {}: {error:?}", patch.name)
+            });
+            assert!(voice.set_note(60));
+            voice.open_gate();
+            benchmark_component(rtc, &mut completed, "component oscillator wavetable / SoundFont", |_| {
+                voice.clock(None)
+            });
+            break;
+        }
 
         let mut lfo_config = patch.lfos[0];
         lfo_config.soundbank_index = 0;
@@ -349,30 +374,6 @@ mod tests {
 
         if completed != COMPONENT_WORKLOADS {
             fail!("Expected {COMPONENT_WORKLOADS} components, measured {completed}");
-        }
-    }
-
-    fn benchmark_soundfont_samples(
-        rtc: &Rtc<'_>,
-        patches: &Arc<BoxedPatches>,
-        samples: &Arc<BoxedSamples>,
-    ) {
-        report!("SoundFont oscillator workloads:");
-        for patch in &patches.data {
-            let patch = &patch.data;
-            if !patch.name.starts_with("sf_") {
-                continue;
-            }
-            let SoundSource::Samples(config) = patch.source else {
-                continue;
-            };
-            let mut voice = SampleVoice::new(config, Arc::clone(samples)).unwrap_or_else(|error| {
-                fail!("Failed to initialize SoundFont sample {}: {error:?}", patch.name)
-            });
-            assert!(voice.set_note(60));
-            voice.open_gate();
-            let result = benchmark(rtc, WARMUP_FRAMES, |_| voice.clock(None));
-            report_result(&format!("sound-font {} oscillator", patch.name), &result);
         }
     }
 
@@ -550,8 +551,13 @@ mod tests {
         }
 
         report!("Component workloads:");
-        benchmark_components(&rtc, &patches.data[0].data, &waveforms);
-        benchmark_soundfont_samples(&rtc, &patches, &samples);
+        benchmark_components(
+            &rtc,
+            &patches.data[0].data,
+            &patches,
+            &waveforms,
+            &samples,
+        );
         report!(
             "Synth filter workloads (patch 0 '{}'):",
             patches.data[0].data.name

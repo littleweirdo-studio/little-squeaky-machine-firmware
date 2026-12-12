@@ -6,208 +6,187 @@ Block deadline: 24943.31 us; standalone synth, no I2S, DMA or other firmware tas
 Loading soundbank from 0x00220000
 Soundbank 'LttL Weirdo Soundbank V0.1': 38 patches, 88 waveforms, 37 samples, 0 sampler patches
 Patch 0/38 'basic': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
-  8 held notes | patch reload avg 67 us
-note onset: 11592 ns/frame | block 12611-16780 us | avg budget 51.12% | misses 0/64 | nonzero 70397/70400
-after warmup: 11462 ns/frame | block 12598-12618 us | avg budget 50.55% | misses 0/64 | nonzero 70398/70400
+  8 held notes | patch reload avg 68 us
+note onset: 11586 ns/frame | block 12599-16772 us | avg budget 51.09% | misses 0/64 | nonzero 70397/70400
+after warmup: 11455 ns/frame | block 12592-12612 us | avg budget 50.52% | misses 0/64 | nonzero 70398/70400
 Patch 1/38 'fm_basic': mode OctoPoly, FM true, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
   4 held notes | patch reload avg 49 us
-note onset: 15067 ns/frame | block 16390-18584 us | avg budget 66.44% | misses 0/64 | nonzero 70396/70400
-after warmup: 14905 ns/frame | block 16390-16404 us | avg budget 65.73% | misses 0/64 | nonzero 70397/70400
+note onset: 15058 ns/frame | block 16382-18568 us | avg budget 66.40% | misses 0/64 | nonzero 70396/70400
+after warmup: 14897 ns/frame | block 16375-16396 us | avg budget 65.69% | misses 0/64 | nonzero 70397/70400
 Patch 2/38 'basic3': mode QuadPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
   4 held notes | patch reload avg 58 us
-note onset: 12938 ns/frame | block 12909-17308 us | avg budget 57.05% | misses 0/64 | nonzero 70377/70400
-after warmup: 11740 ns/frame | block 12908-12922 us | avg budget 51.77% | misses 0/64 | nonzero 70394/70400
+note onset: 12933 ns/frame | block 12909-17300 us | avg budget 57.03% | misses 0/64 | nonzero 70377/70400
+after warmup: 11735 ns/frame | block 12902-12916 us | avg budget 51.75% | misses 0/64 | nonzero 70394/70400
 Patch 3/38 'basic4': mode QuadPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
-  4 held notes | patch reload avg 58 us
-note onset: 12790 ns/frame | block 12750-17150 us | avg budget 56.40% | misses 0/64 | nonzero 70381/70400
-after warmup: 11593 ns/frame | block 12750-12757 us | avg budget 51.12% | misses 0/64 | nonzero 70398/70400
+  4 held notes | patch reload avg 57 us
+note onset: 12781 ns/frame | block 12744-17135 us | avg budget 56.36% | misses 0/64 | nonzero 70381/70400
+after warmup: 11588 ns/frame | block 12744-12751 us | avg budget 51.10% | misses 0/64 | nonzero 70398/70400
 Patch 4/38 'block': mode OctoPoly, FM false, internal filter true, external filter false, delay false, flanger false, overdrive false, bitcrunch false
   8 held notes | patch reload avg 50 us
-note onset: 17570 ns/frame | block 18854-23208 us | avg budget 77.48% | misses 0/64 | nonzero 70381/70400
-after warmup: 17146 ns/frame | block 18847-18874 us | avg budget 75.61% | misses 0/64 | nonzero 70397/70400
+note onset: 17560 ns/frame | block 18845-23191 us | avg budget 77.43% | misses 0/64 | nonzero 70381/70400
+after warmup: 17134 ns/frame | block 18838-18859 us | avg budget 75.56% | misses 0/64 | nonzero 70397/70400
 Patch 5/38 'fm': mode OctoPoly, FM false, internal filter false, external filter false, delay true, flanger false, overdrive false, bitcrunch false
   8 held notes | patch reload avg 56 us
-note onset: 11702 ns/frame | block 12010-16397 us | avg budget 51.60% | misses 0/64 | nonzero 70387/70400
-after warmup: 11209 ns/frame | block 12327-12334 us | avg budget 49.43% | misses 0/64 | nonzero 70392/70400
+note onset: 11696 ns/frame | block 11998-16389 us | avg budget 51.58% | misses 0/64 | nonzero 70387/70400
+after warmup: 11202 ns/frame | block 12315-12329 us | avg budget 49.40% | misses 0/64 | nonzero 70392/70400
 Patch 6/38 'noisia': mode OctoPoly, FM false, internal filter true, external filter false, delay true, flanger false, overdrive true, bitcrunch false
-  8 held notes | patch reload avg 49 us
-note onset: 15424 ns/frame | block 16569-20922 us | avg budget 68.02% | misses 0/64 | nonzero 70348/70400
-after warmup: 15397 ns/frame | block 16925-16951 us | avg budget 67.90% | misses 0/64 | nonzero 70366/70400
+  8 held notes | patch reload avg 51 us
+note onset: 15418 ns/frame | block 16561-20899 us | avg budget 67.99% | misses 0/64 | nonzero 70348/70400
+after warmup: 15393 ns/frame | block 16917-16944 us | avg budget 67.88% | misses 0/64 | nonzero 70366/70400
 Patch 7/38 'piano': mode OctoPoly, FM false, internal filter false, external filter false, delay true, flanger false, overdrive false, bitcrunch false
-  8 held notes | patch reload avg 56 us
-note onset: 11303 ns/frame | block 12030-15947 us | avg budget 49.85% | misses 0/64 | nonzero 70384/70400
-after warmup: 11207 ns/frame | block 12320-12340 us | avg budget 49.42% | misses 0/64 | nonzero 70388/70400
+  8 held notes | patch reload avg 55 us
+note onset: 11301 ns/frame | block 12024-15947 us | avg budget 49.83% | misses 0/64 | nonzero 70384/70400
+after warmup: 11205 ns/frame | block 12321-12334 us | avg budget 49.41% | misses 0/64 | nonzero 70388/70400
 Patch 8/38 'thunder': mode OctoPoly, FM false, internal filter true, external filter false, delay true, flanger false, overdrive false, bitcrunch false
-  8 held notes | patch reload avg 49 us
-note onset: 16840 ns/frame | block 18028-21999 us | avg budget 74.26% | misses 0/64 | nonzero 70389/70400
-after warmup: 16721 ns/frame | block 18365-18418 us | avg budget 73.74% | misses 0/64 | nonzero 70397/70400
+  8 held notes | patch reload avg 50 us
+note onset: 16838 ns/frame | block 18026-22002 us | avg budget 74.25% | misses 0/64 | nonzero 70389/70400
+after warmup: 16714 ns/frame | block 18350-18417 us | avg budget 73.71% | misses 0/64 | nonzero 70397/70400
 Patch 9/38 'sampler_bass': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
   8 held notes | patch reload avg 70 us
-note onset: 11411 ns/frame | block 12492-15155 us | avg budget 50.32% | misses 0/64 | nonzero 70384/70400
-after warmup: 11362 ns/frame | block 12492-12506 us | avg budget 50.11% | misses 0/64 | nonzero 70392/70400
+note onset: 11403 ns/frame | block 12480-15161 us | avg budget 50.29% | misses 0/64 | nonzero 70384/70400
+after warmup: 11352 ns/frame | block 12480-12493 us | avg budget 50.06% | misses 0/64 | nonzero 70392/70400
 Patch 10/38 'sampler_brass': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
-  8 held notes | patch reload avg 67 us
-note onset: 9963 ns/frame | block 10497-15201 us | avg budget 43.93% | misses 0/64 | nonzero 16251/70400
-after warmup: 9546 ns/frame | block 10497-10504 us | avg budget 42.09% | misses 0/64 | nonzero 0/70400
+  8 held notes | patch reload avg 69 us
+note onset: 9958 ns/frame | block 10492-15194 us | avg budget 43.91% | misses 0/64 | nonzero 16251/70400
+after warmup: 9541 ns/frame | block 10492-10506 us | avg budget 42.07% | misses 0/64 | nonzero 0/70400
 Patch 11/38 'sampler_drumkit': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
   8 held notes | patch reload avg 69 us
-note onset: 9876 ns/frame | block 10490-15333 us | avg budget 43.55% | misses 0/64 | nonzero 18555/70400
-after warmup: 9542 ns/frame | block 10490-10504 us | avg budget 42.08% | misses 0/64 | nonzero 0/70400
+note onset: 9876 ns/frame | block 10492-15326 us | avg budget 43.55% | misses 0/64 | nonzero 18555/70400
+after warmup: 9546 ns/frame | block 10492-10506 us | avg budget 42.10% | misses 0/64 | nonzero 0/70400
 Patch 12/38 'sampler_harp': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
-  8 held notes | patch reload avg 70 us
-note onset: 9968 ns/frame | block 10497-15194 us | avg budget 43.96% | misses 0/64 | nonzero 16612/70400
-after warmup: 9542 ns/frame | block 10490-10504 us | avg budget 42.08% | misses 0/64 | nonzero 0/70400
-Patch 13/38 'sampler_kato': mode OctoPoly, FM false, internal filter false, external filter false, delay true, flanger false, overdrive false, bitcrunch false
   8 held notes | patch reload avg 69 us
-note onset: 11987 ns/frame | block 12670-17170 us | avg budget 52.86% | misses 0/64 | nonzero 70346/70400
-after warmup: 11820 ns/frame | block 12994-13008 us | avg budget 52.12% | misses 0/64 | nonzero 70392/70400
+note onset: 9970 ns/frame | block 10492-15201 us | avg budget 43.96% | misses 0/64 | nonzero 16612/70400
+after warmup: 9543 ns/frame | block 10492-10505 us | avg budget 42.08% | misses 0/64 | nonzero 0/70400
+Patch 13/38 'sampler_kato': mode OctoPoly, FM false, internal filter false, external filter false, delay true, flanger false, overdrive false, bitcrunch false
+  8 held notes | patch reload avg 70 us
+note onset: 11986 ns/frame | block 12671-17168 us | avg budget 52.86% | misses 0/64 | nonzero 70346/70400
+after warmup: 11813 ns/frame | block 12988-13002 us | avg budget 52.09% | misses 0/64 | nonzero 70392/70400
 Patch 14/38 'sampler_organ': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
-  8 held notes | patch reload avg 67 us
-note onset: 9934 ns/frame | block 10491-15194 us | avg budget 43.81% | misses 0/64 | nonzero 14921/70400
-after warmup: 9542 ns/frame | block 10490-10504 us | avg budget 42.08% | misses 0/64 | nonzero 0/70400
+  8 held notes | patch reload avg 69 us
+note onset: 9931 ns/frame | block 10492-15187 us | avg budget 43.79% | misses 0/64 | nonzero 14921/70400
+after warmup: 9541 ns/frame | block 10492-10505 us | avg budget 42.07% | misses 0/64 | nonzero 0/70400
 Patch 15/38 'sampler_piano': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
   8 held notes | patch reload avg 69 us
-note onset: 10448 ns/frame | block 10491-15194 us | avg budget 46.07% | misses 0/64 | nonzero 36969/70400
-after warmup: 9544 ns/frame | block 10491-10504 us | avg budget 42.09% | misses 0/64 | nonzero 0/70400
+note onset: 10446 ns/frame | block 10492-15194 us | avg budget 46.06% | misses 0/64 | nonzero 36969/70400
+after warmup: 9542 ns/frame | block 10492-10499 us | avg budget 42.08% | misses 0/64 | nonzero 0/70400
 Patch 16/38 'sampler_piano_c4': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
   8 held notes | patch reload avg 69 us
-note onset: 11288 ns/frame | block 11019-15175 us | avg budget 49.78% | misses 0/64 | nonzero 70280/70400
-after warmup: 9541 ns/frame | block 10490-10504 us | avg budget 42.07% | misses 0/64 | nonzero 0/70400
+note onset: 11282 ns/frame | block 11014-15160 us | avg budget 49.75% | misses 0/64 | nonzero 70280/70400
+after warmup: 9541 ns/frame | block 10492-10499 us | avg budget 42.07% | misses 0/64 | nonzero 0/70400
 Patch 17/38 'sf_acoustic_bass': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
   8 held notes | patch reload avg 69 us
-note onset: 15311 ns/frame | block 16799-17012 us | avg budget 67.52% | misses 0/64 | nonzero 70396/70400
-after warmup: 15302 ns/frame | block 16826-16846 us | avg budget 67.48% | misses 0/64 | nonzero 70370/70400
+note onset: 15302 ns/frame | block 16792-17010 us | avg budget 67.48% | misses 0/64 | nonzero 70396/70400
+after warmup: 15292 ns/frame | block 16818-16831 us | avg budget 67.43% | misses 0/64 | nonzero 70370/70400
 Patch 18/38 'sf_electric_piano': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
-  8 held notes | patch reload avg 69 us
-note onset: 15296 ns/frame | block 16773-16912 us | avg budget 67.45% | misses 0/64 | nonzero 70398/70400
-after warmup: 15297 ns/frame | block 16819-16840 us | avg budget 67.46% | misses 0/64 | nonzero 70389/70400
+  8 held notes | patch reload avg 68 us
+note onset: 15287 ns/frame | block 16766-16891 us | avg budget 67.41% | misses 0/64 | nonzero 70398/70400
+after warmup: 15287 ns/frame | block 16811-16825 us | avg budget 67.41% | misses 0/64 | nonzero 70389/70400
 Patch 19/38 'sf_flute': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
   8 held notes | patch reload avg 68 us
-note onset: 15316 ns/frame | block 16786-17018 us | avg budget 67.54% | misses 0/64 | nonzero 70353/70400
-after warmup: 15304 ns/frame | block 16819-16846 us | avg budget 67.49% | misses 0/64 | nonzero 70396/70400
+note onset: 15302 ns/frame | block 16779-17010 us | avg budget 67.48% | misses 0/64 | nonzero 70353/70400
+after warmup: 15289 ns/frame | block 16811-16825 us | avg budget 67.42% | misses 0/64 | nonzero 70396/70400
 Patch 20/38 'sf_grand_piano': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
-  8 held notes | patch reload avg 69 us
-note onset: 15406 ns/frame | block 16780-16992 us | avg budget 67.94% | misses 0/64 | nonzero 70382/70400
-after warmup: 15293 ns/frame | block 16812-16833 us | avg budget 67.44% | misses 0/64 | nonzero 70251/70400
+  8 held notes | patch reload avg 68 us
+note onset: 15395 ns/frame | block 16765-16984 us | avg budget 67.89% | misses 0/64 | nonzero 70382/70400
+after warmup: 15285 ns/frame | block 16805-16825 us | avg budget 67.41% | misses 0/64 | nonzero 70251/70400
 Patch 21/38 'sf_nylon_guitar': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
   8 held notes | patch reload avg 69 us
-note onset: 15300 ns/frame | block 16773-16991 us | avg budget 67.47% | misses 0/64 | nonzero 70392/70400
-after warmup: 15292 ns/frame | block 16813-16832 us | avg budget 67.44% | misses 0/64 | nonzero 70391/70400
+note onset: 15290 ns/frame | block 16772-16970 us | avg budget 67.42% | misses 0/64 | nonzero 70392/70400
+after warmup: 15285 ns/frame | block 16804-16825 us | avg budget 67.41% | misses 0/64 | nonzero 70391/70400
 Patch 22/38 'sf_strings': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
   8 held notes | patch reload avg 69 us
-note onset: 11487 ns/frame | block 12525-16357 us | avg budget 50.66% | misses 0/64 | nonzero 70360/70400
-after warmup: 11554 ns/frame | block 12684-12717 us | avg budget 50.95% | misses 0/64 | nonzero 70389/70400
+note onset: 11482 ns/frame | block 12519-16363 us | avg budget 50.63% | misses 0/64 | nonzero 70360/70400
+after warmup: 11549 ns/frame | block 12672-12724 us | avg budget 50.93% | misses 0/64 | nonzero 70389/70400
 Patch 23/38 'sf_trumpet': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
   8 held notes | patch reload avg 70 us
-note onset: 15370 ns/frame | block 16741-17011 us | avg budget 67.78% | misses 0/64 | nonzero 70381/70400
-after warmup: 15291 ns/frame | block 16812-16827 us | avg budget 67.43% | misses 0/64 | nonzero 70390/70400
+note onset: 15362 ns/frame | block 16732-16997 us | avg budget 67.74% | misses 0/64 | nonzero 70381/70400
+after warmup: 15286 ns/frame | block 16811-16819 us | avg budget 67.41% | misses 0/64 | nonzero 70390/70400
 Patch 24/38 'sf_vibraphone': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
-  8 held notes | patch reload avg 69 us
-note onset: 15323 ns/frame | block 16787-16992 us | avg budget 67.57% | misses 0/64 | nonzero 70396/70400
-after warmup: 15300 ns/frame | block 16826-16840 us | avg budget 67.47% | misses 0/64 | nonzero 70393/70400
-Patch 25/38 'sf_alto_sax': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
-  8 held notes | patch reload avg 69 us
-note onset: 15313 ns/frame | block 16786-17012 us | avg budget 67.53% | misses 0/64 | nonzero 70393/70400
-after warmup: 15297 ns/frame | block 16819-16833 us | avg budget 67.46% | misses 0/64 | nonzero 70399/70400
-Patch 26/38 'sf_cello': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
   8 held notes | patch reload avg 68 us
-note onset: 15156 ns/frame | block 16549-16840 us | avg budget 66.84% | misses 0/64 | nonzero 70393/70400
-after warmup: 15304 ns/frame | block 16826-16845 us | avg budget 67.49% | misses 0/64 | nonzero 70398/70400
+note onset: 15316 ns/frame | block 16772-16977 us | avg budget 67.54% | misses 0/64 | nonzero 70396/70400
+after warmup: 15289 ns/frame | block 16811-16825 us | avg budget 67.42% | misses 0/64 | nonzero 70393/70400
+Patch 25/38 'sf_alto_sax': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
+  8 held notes | patch reload avg 68 us
+note onset: 15303 ns/frame | block 16772-17003 us | avg budget 67.49% | misses 0/64 | nonzero 70393/70400
+after warmup: 15290 ns/frame | block 16811-16832 us | avg budget 67.42% | misses 0/64 | nonzero 70399/70400
+Patch 26/38 'sf_cello': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
+  8 held notes | patch reload avg 69 us
+note onset: 15150 ns/frame | block 16554-16832 us | avg budget 66.81% | misses 0/64 | nonzero 70393/70400
+after warmup: 15293 ns/frame | block 16818-16831 us | avg budget 67.44% | misses 0/64 | nonzero 70398/70400
 Patch 27/38 'sf_church_organ': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
   8 held notes | patch reload avg 69 us
-note onset: 14604 ns/frame | block 12499-16833 us | avg budget 64.40% | misses 0/64 | nonzero 70386/70400
-after warmup: 11364 ns/frame | block 12492-12512 us | avg budget 50.11% | misses 0/64 | nonzero 70398/70400
+note onset: 14593 ns/frame | block 12486-16825 us | avg budget 64.35% | misses 0/64 | nonzero 70386/70400
+after warmup: 11356 ns/frame | block 12486-12500 us | avg budget 50.08% | misses 0/64 | nonzero 70398/70400
 Patch 28/38 'sf_marimba': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
   8 held notes | patch reload avg 68 us
-note onset: 15365 ns/frame | block 16793-17005 us | avg budget 67.76% | misses 0/64 | nonzero 70380/70400
-after warmup: 13103 ns/frame | block 12485-16998 us | avg budget 57.78% | misses 0/64 | nonzero 69739/70400
+note onset: 15354 ns/frame | block 16772-16990 us | avg budget 67.71% | misses 0/64 | nonzero 70380/70400
+after warmup: 13097 ns/frame | block 12479-16990 us | avg budget 57.76% | misses 0/64 | nonzero 69739/70400
 Patch 29/38 'sf_warm_pad': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
   8 held notes | patch reload avg 69 us
-note onset: 12622 ns/frame | block 12472-16199 us | avg budget 55.66% | misses 0/64 | nonzero 70362/70400
-after warmup: 11342 ns/frame | block 12472-12486 us | avg budget 50.01% | misses 0/64 | nonzero 70395/70400
+note onset: 12614 ns/frame | block 12466-16191 us | avg budget 55.63% | misses 0/64 | nonzero 70362/70400
+after warmup: 11334 ns/frame | block 12460-12474 us | avg budget 49.98% | misses 0/64 | nonzero 70395/70400
 Patch 30/38 'sf_bagpipe': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
-  8 held notes | patch reload avg 69 us
-note onset: 12292 ns/frame | block 12492-16978 us | avg budget 54.20% | misses 0/64 | nonzero 70368/70400
-after warmup: 11362 ns/frame | block 12492-12506 us | avg budget 50.10% | misses 0/64 | nonzero 70391/70400
+  8 held notes | patch reload avg 70 us
+note onset: 12281 ns/frame | block 12480-16964 us | avg budget 54.16% | misses 0/64 | nonzero 70368/70400
+after warmup: 11351 ns/frame | block 12479-12493 us | avg budget 50.06% | misses 0/64 | nonzero 70391/70400
 Patch 31/38 'sf_banjo': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
-  8 held notes | patch reload avg 69 us
-note onset: 15302 ns/frame | block 16780-16991 us | avg budget 67.48% | misses 0/64 | nonzero 70389/70400
-after warmup: 15291 ns/frame | block 16813-16827 us | avg budget 67.43% | misses 0/64 | nonzero 70368/70400
+  8 held notes | patch reload avg 68 us
+note onset: 15291 ns/frame | block 16759-16971 us | avg budget 67.43% | misses 0/64 | nonzero 70389/70400
+after warmup: 15282 ns/frame | block 16804-16818 us | avg budget 67.39% | misses 0/64 | nonzero 70368/70400
 Patch 32/38 'sf_fiddle': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
   8 held notes | patch reload avg 68 us
-note onset: 15278 ns/frame | block 16608-16833 us | avg budget 67.37% | misses 0/64 | nonzero 70393/70400
-after warmup: 15294 ns/frame | block 16813-16833 us | avg budget 67.44% | misses 0/64 | nonzero 70397/70400
+note onset: 15265 ns/frame | block 16594-16819 us | avg budget 67.32% | misses 0/64 | nonzero 70393/70400
+after warmup: 15286 ns/frame | block 16805-16825 us | avg budget 67.41% | misses 0/64 | nonzero 70397/70400
 Patch 33/38 'sf_kalimba': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
   8 held notes | patch reload avg 69 us
-note onset: 15309 ns/frame | block 16787-17004 us | avg budget 67.51% | misses 0/64 | nonzero 70392/70400
-after warmup: 13644 ns/frame | block 12485-16833 us | avg budget 60.17% | misses 0/64 | nonzero 70114/70400
+note onset: 15303 ns/frame | block 16772-16983 us | avg budget 67.48% | misses 0/64 | nonzero 70392/70400
+after warmup: 13638 ns/frame | block 12473-16831 us | avg budget 60.14% | misses 0/64 | nonzero 70114/70400
 Patch 34/38 'sf_koto': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
-  8 held notes | patch reload avg 69 us
-note onset: 15298 ns/frame | block 16767-16971 us | avg budget 67.46% | misses 0/64 | nonzero 70386/70400
-after warmup: 15293 ns/frame | block 16813-16832 us | avg budget 67.44% | misses 0/64 | nonzero 70372/70400
+  8 held notes | patch reload avg 68 us
+note onset: 15296 ns/frame | block 16765-16977 us | avg budget 67.45% | misses 0/64 | nonzero 70386/70400
+after warmup: 15292 ns/frame | block 16818-16832 us | avg budget 67.43% | misses 0/64 | nonzero 70372/70400
 Patch 35/38 'sf_shamisen': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
-  8 held notes | patch reload avg 69 us
-note onset: 15316 ns/frame | block 16773-16985 us | avg budget 67.54% | misses 0/64 | nonzero 70386/70400
-after warmup: 15201 ns/frame | block 12492-16886 us | avg budget 67.03% | misses 0/64 | nonzero 70241/70400
+  8 held notes | patch reload avg 68 us
+note onset: 15308 ns/frame | block 16772-16976 us | avg budget 67.51% | misses 0/64 | nonzero 70386/70400
+after warmup: 15196 ns/frame | block 12486-16878 us | avg budget 67.01% | misses 0/64 | nonzero 70241/70400
 Patch 36/38 'sf_shanai': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
-  8 held notes | patch reload avg 69 us
-note onset: 15320 ns/frame | block 16542-16873 us | avg budget 67.56% | misses 0/64 | nonzero 70385/70400
-after warmup: 11352 ns/frame | block 12485-12493 us | avg budget 50.06% | misses 0/64 | nonzero 70398/70400
+  8 held notes | patch reload avg 70 us
+note onset: 15323 ns/frame | block 16528-16871 us | avg budget 67.57% | misses 0/64 | nonzero 70385/70400
+after warmup: 11342 ns/frame | block 12473-12480 us | avg budget 50.02% | misses 0/64 | nonzero 70398/70400
 Patch 37/38 'sf_sitar': mode OctoPoly, FM false, internal filter false, external filter false, delay false, flanger false, overdrive false, bitcrunch false
-  8 held notes | patch reload avg 69 us
-note onset: 15302 ns/frame | block 16773-16985 us | avg budget 67.48% | misses 0/64 | nonzero 70395/70400
-after warmup: 15290 ns/frame | block 16813-16833 us | avg budget 67.43% | misses 0/64 | nonzero 70387/70400
+  8 held notes | patch reload avg 68 us
+note onset: 15295 ns/frame | block 16766-16977 us | avg budget 67.45% | misses 0/64 | nonzero 70395/70400
+after warmup: 15278 ns/frame | block 16798-16812 us | avg budget 67.37% | misses 0/64 | nonzero 70387/70400
 Component workloads:
-component oscillator: 366 ns/frame | block 396-410 us | avg budget 1.61% | misses 0/64 | nonzero 70177/70400
-component LFO: 364 ns/frame | block 396-410 us | avg budget 1.60% | misses 0/64 | nonzero 70166/70400
-component envelope linear attack: 858 ns/frame | block 938-945 us | avg budget 3.78% | misses 0/64 | nonzero 70400/70400
-component envelope logarithmic attack: 700 ns/frame | block 766-773 us | avg budget 3.08% | misses 0/64 | nonzero 70400/70400
-component white noise: 432 ns/frame | block 469-476 us | avg budget 1.90% | misses 0/64 | nonzero 70398/70400
-component mixer voice gain: 203 ns/frame | block 218-231 us | avg budget 0.89% | misses 0/64 | nonzero 70400/70400
-component filter 12 dB: 3437 ns/frame | block 3778-3792 us | avg budget 15.16% | misses 0/64 | nonzero 70400/70400
-component filter 24 dB: 6286 ns/frame | block 6910-6923 us | avg budget 27.72% | misses 0/64 | nonzero 70400/70400
-component filter modulation / no cache: 5262 ns/frame | block 5787-5807 us | avg budget 23.20% | misses 0/64 | nonzero 70400/70400
-component filter modulation / 512-entry cache: 4180 ns/frame | block 4591-4605 us | avg budget 18.43% | misses 0/64 | nonzero 70400/70400
-component low shelf 12 dB: 3250 ns/frame | block 3574-3581 us | avg budget 14.33% | misses 0/64 | nonzero 70400/70400
-component low shelf 24 dB: 5867 ns/frame | block 6447-6461 us | avg budget 25.87% | misses 0/64 | nonzero 70400/70400
-component high shelf 12 dB: 3258 ns/frame | block 3580-3588 us | avg budget 14.37% | misses 0/64 | nonzero 70400/70400
-component high shelf 24 dB: 5880 ns/frame | block 6467-6475 us | avg budget 25.93% | misses 0/64 | nonzero 70400/70400
-component shelf modulation: 8711 ns/frame | block 9579-9599 us | avg budget 38.41% | misses 0/64 | nonzero 70400/70400
-component overdrive: 453 ns/frame | block 495-503 us | avg budget 1.99% | misses 0/64 | nonzero 70400/70400
-component bitcrunch: 365 ns/frame | block 396-403 us | avg budget 1.61% | misses 0/64 | nonzero 70400/70400
-component delay: 722 ns/frame | block 792-806 us | avg budget 3.18% | misses 0/64 | nonzero 70400/70400
-component flanger: 1065 ns/frame | block 1163-1176 us | avg budget 4.69% | misses 0/64 | nonzero 70400/70400
-SoundFont oscillator workloads:
-sound-font sf_acoustic_bass oscillator: 461 ns/frame | block 502-516 us | avg budget 2.03% | misses 0/64 | nonzero 70400/70400
-sound-font sf_electric_piano oscillator: 459 ns/frame | block 502-509 us | avg budget 2.02% | misses 0/64 | nonzero 70400/70400
-sound-font sf_flute oscillator: 457 ns/frame | block 502-509 us | avg budget 2.01% | misses 0/64 | nonzero 70388/70400
-sound-font sf_grand_piano oscillator: 467 ns/frame | block 502-535 us | avg budget 2.06% | misses 0/64 | nonzero 70397/70400
-sound-font sf_nylon_guitar oscillator: 460 ns/frame | block 502-509 us | avg budget 2.02% | misses 0/64 | nonzero 70400/70400
-sound-font sf_strings oscillator: 481 ns/frame | block 528-536 us | avg budget 2.12% | misses 0/64 | nonzero 70385/70400
-sound-font sf_trumpet oscillator: 464 ns/frame | block 502-542 us | avg budget 2.04% | misses 0/64 | nonzero 70398/70400
-sound-font sf_vibraphone oscillator: 460 ns/frame | block 502-509 us | avg budget 2.02% | misses 0/64 | nonzero 70400/70400
-sound-font sf_alto_sax oscillator: 461 ns/frame | block 502-509 us | avg budget 2.03% | misses 0/64 | nonzero 70400/70400
-sound-font sf_cello oscillator: 461 ns/frame | block 502-509 us | avg budget 2.03% | misses 0/64 | nonzero 70400/70400
-sound-font sf_church_organ oscillator: 461 ns/frame | block 502-509 us | avg budget 2.03% | misses 0/64 | nonzero 70400/70400
-sound-font sf_marimba oscillator: 460 ns/frame | block 502-509 us | avg budget 2.03% | misses 0/64 | nonzero 70400/70400
-sound-font sf_warm_pad oscillator: 458 ns/frame | block 502-509 us | avg budget 2.02% | misses 0/64 | nonzero 70400/70400
-sound-font sf_bagpipe oscillator: 460 ns/frame | block 502-509 us | avg budget 2.03% | misses 0/64 | nonzero 70400/70400
-sound-font sf_banjo oscillator: 460 ns/frame | block 502-509 us | avg budget 2.02% | misses 0/64 | nonzero 70400/70400
-sound-font sf_fiddle oscillator: 459 ns/frame | block 502-509 us | avg budget 2.02% | misses 0/64 | nonzero 70400/70400
-sound-font sf_kalimba oscillator: 459 ns/frame | block 502-509 us | avg budget 2.02% | misses 0/64 | nonzero 70400/70400
-sound-font sf_koto oscillator: 460 ns/frame | block 502-509 us | avg budget 2.03% | misses 0/64 | nonzero 70400/70400
-sound-font sf_shamisen oscillator: 460 ns/frame | block 502-509 us | avg budget 2.03% | misses 0/64 | nonzero 70400/70400
-sound-font sf_shanai oscillator: 460 ns/frame | block 502-509 us | avg budget 2.02% | misses 0/64 | nonzero 70400/70400
-sound-font sf_sitar oscillator: 459 ns/frame | block 502-509 us | avg budget 2.02% | misses 0/64 | nonzero 70400/70400
+component oscillator waveform: 361 ns/frame | block 396-403 us | avg budget 1.59% | misses 0/64 | nonzero 70177/70400
+component oscillator wavetable / SoundFont: 456 ns/frame | block 501-509 us | avg budget 2.01% | misses 0/64 | nonzero 70400/70400
+component LFO: 366 ns/frame | block 396-409 us | avg budget 1.61% | misses 0/64 | nonzero 70166/70400
+component envelope linear attack: 849 ns/frame | block 931-938 us | avg budget 3.74% | misses 0/64 | nonzero 70400/70400
+component envelope logarithmic attack: 692 ns/frame | block 759-766 us | avg budget 3.05% | misses 0/64 | nonzero 70400/70400
+component white noise: 432 ns/frame | block 469-482 us | avg budget 1.90% | misses 0/64 | nonzero 70398/70400
+component mixer voice gain: 215 ns/frame | block 231-238 us | avg budget 0.95% | misses 0/64 | nonzero 70400/70400
+component filter 12 dB: 3437 ns/frame | block 3777-3790 us | avg budget 15.15% | misses 0/64 | nonzero 70400/70400
+component filter 24 dB: 6284 ns/frame | block 6907-6920 us | avg budget 27.71% | misses 0/64 | nonzero 70400/70400
+component filter modulation / no cache: 5260 ns/frame | block 5784-5797 us | avg budget 23.19% | misses 0/64 | nonzero 70400/70400
+component filter modulation / 512-entry cache: 4178 ns/frame | block 4590-4603 us | avg budget 18.42% | misses 0/64 | nonzero 70400/70400
+component low shelf 12 dB: 3260 ns/frame | block 3585-3593 us | avg budget 14.37% | misses 0/64 | nonzero 70400/70400
+component low shelf 24 dB: 5878 ns/frame | block 6464-6472 us | avg budget 25.92% | misses 0/64 | nonzero 70400/70400
+component high shelf 12 dB: 3269 ns/frame | block 3592-3599 us | avg budget 14.41% | misses 0/64 | nonzero 70400/70400
+component high shelf 24 dB: 5889 ns/frame | block 6477-6485 us | avg budget 25.97% | misses 0/64 | nonzero 70400/70400
+component shelf modulation: 8715 ns/frame | block 9581-9594 us | avg budget 38.43% | misses 0/64 | nonzero 70400/70400
+component overdrive: 457 ns/frame | block 501-509 us | avg budget 2.01% | misses 0/64 | nonzero 70400/70400
+component bitcrunch: 373 ns/frame | block 409-416 us | avg budget 1.64% | misses 0/64 | nonzero 70400/70400
+component delay: 722 ns/frame | block 792-799 us | avg budget 3.18% | misses 0/64 | nonzero 70400/70400
+component flanger: 1069 ns/frame | block 1168-1182 us | avg budget 4.71% | misses 0/64 | nonzero 70400/70400
 Synth filter workloads (patch 0 'basic'):
-synth filters: none: 11457 ns/frame | block 12598-12618 us | avg budget 50.52% | misses 0/64 | nonzero 70400/70400
-synth filters: internal: 14627 ns/frame | block 16079-16100 us | avg budget 64.50% | misses 0/64 | nonzero 70400/70400
-synth filters: external: 11476 ns/frame | block 12618-12631 us | avg budget 50.61% | misses 0/64 | nonzero 70400/70400
-synth filters: internal + external: 14632 ns/frame | block 16087-16106 us | avg budget 64.53% | misses 0/64 | nonzero 70400/70400
-Worst: patch 4 'block' / note onset, 23208 us; headroom 6.95%
+synth filters: none: 11442 ns/frame | block 12579-12599 us | avg budget 50.46% | misses 0/64 | nonzero 70400/70400
+synth filters: internal: 14614 ns/frame | block 16072-16079 us | avg budget 64.45% | misses 0/64 | nonzero 70400/70400
+synth filters: external: 11465 ns/frame | block 12605-12619 us | avg budget 50.56% | misses 0/64 | nonzero 70400/70400
+synth filters: internal + external: 14617 ns/frame | block 16072-16092 us | avg budget 64.46% | misses 0/64 | nonzero 70400/70400
+Worst: patch 4 'block' / note onset, 23191 us; headroom 7.02%
 Whole synth: 0/4864 deadline misses; 6/76 silent phases
 PASS: all measured whole-synth blocks met the deadline
 ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 130.02s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 127.43s
 

@@ -134,7 +134,8 @@ function render(data) {
     rows.forEach((c, i) => {
       const share = avgMs(c) / deadlineMs * 100;
       const alpha = Math.min(1, share / 40).toFixed(2);
-      html += `<tr>${i === 0 ? `<td class="group" rowspan="${rows.length}">${g}</td>` : ''}<td>${esc(c.name)}</td><td>${c.nsPerFrame}</td><td>${ms(avgMs(c))}</td><td class="heat" style="background:rgba(26,115,232,${alpha})">${share.toFixed(1)}%</td><td>${Math.floor(deadlineMs / avgMs(c))}</td></tr>`;
+      const variant = g === 'Oscillator' ? c.name.replace(/^oscillator\s*/i, '') : c.name;
+      html += `<tr>${i === 0 ? `<td class="group" rowspan="${rows.length}">${g}</td>` : ''}<td>${esc(variant)}</td><td>${c.nsPerFrame}</td><td>${ms(avgMs(c))}</td><td class="heat" style="background:rgba(26,115,232,${alpha})">${share.toFixed(1)}%</td><td>${Math.floor(deadlineMs / avgMs(c))}</td></tr>`;
     });
   }
   html += '</table><p style="color:var(--muted);margin:.5rem 0 0">* How many of this block alone would fit in one audio block deadline.<br><b>ns / frame</b>: nanoseconds of CPU time needed to compute one audio sample (one frame). At 44,100 Hz only 22,676 ns are available per frame. ms / block = ns / frame × 1100 frames, compared with the 24.94 ms deadline.</p>';
