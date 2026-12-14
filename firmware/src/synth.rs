@@ -723,6 +723,7 @@ struct ControlChangeState {
     selected_envelope: VoiceSelection,
 }
 
+#[deny(unreachable_patterns)]
 fn handle_control_change(
     synth: &mut Synth,
     state: &mut ControlChangeState,
@@ -963,13 +964,10 @@ fn handle_control_change(
             synth.control().toggle_overdrive();
             notify_overdrive_setting(synth, 0);
         }
-        // Tilt controls share these numbers and already take precedence.
-        #[allow(unreachable_patterns)]
         OVERDRIVE_KIND_CONTROL => {
             synth.control().cycle_overdrive_kind(value != 0);
             notify_overdrive_setting(synth, 1);
         }
-        #[allow(unreachable_patterns)]
         OVERDRIVE_THRESHOLD_CONTROL => {
             synth.control().adjust_overdrive_threshold(value != 0);
             notify_overdrive_setting(synth, 2);
