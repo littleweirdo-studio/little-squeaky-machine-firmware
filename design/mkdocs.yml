@@ -13,7 +13,6 @@ nav:
   
 plugins:
     - search
-    - mermaid2
 extra_css:
   - css/custom.css
 markdown_extensions:
