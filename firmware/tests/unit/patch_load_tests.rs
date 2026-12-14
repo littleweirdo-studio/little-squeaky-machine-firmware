@@ -50,6 +50,26 @@ fn rejected_patch_does_not_stop_the_current_note() {
 }
 
 #[test]
+fn patch_load_disables_balance_routing_and_preserves_filter_depth() {
+    let mut synth = synth_with_patches(SynthMode::QuadPoly, false);
+    let mut patch = synth.control().get_current_patch();
+    patch.routering_config.lfo_to_filter = 1;
+    patch.routering_config.lfo_to_freq = 2;
+    patch.routering_config.lfo_to_freq_amount = 123;
+    patch.routering_config.lfo_to_balance = 3;
+    patch.lfo_to_filter_amount = 42;
+    assert!(synth.control().replace_stored_patch(1, patch));
+
+    load_patch(&mut synth, 1).unwrap();
+    let loaded = synth.control().get_current_patch();
+    assert_eq!(loaded.routering_config.lfo_to_filter, 1);
+    assert_eq!(loaded.routering_config.lfo_to_freq, 2);
+    assert_eq!(loaded.routering_config.lfo_to_freq_amount, 123);
+    assert_eq!(loaded.routering_config.lfo_to_balance, -1);
+    assert_eq!(loaded.lfo_to_filter_amount, 42);
+}
+
+#[test]
 fn patch_load_clears_previous_voice_slots_for_a_quadpoly_chord() {
     let mut synth = synth_with_patches(SynthMode::QuadPoly, false);
     synth.note_on(48, 127);

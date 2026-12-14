@@ -120,7 +120,7 @@ pub const TILT_PITCH_CONTROL: u8 = 112;
 pub const ROUTING_FILTER_CONTROL: u8 = 80;
 pub const ROUTING_FREQ_CONTROL: u8 = 81;
 pub const ROUTING_AMOUNT_CONTROL: u8 = 82;
-pub const ROUTING_BALANCE_CONTROL: u8 = 83;
+pub const ROUTING_FILTER_AMOUNT_CONTROL: u8 = 83;
 pub const ROUTING_STATUS_CONTROL: u8 = 84;
 pub const ENVELOPE_CONTROL: u8 = 88;
 pub const OVERDRIVE_ENABLE_CONTROL: u8 = 110;
@@ -2422,7 +2422,7 @@ async fn handle_routing_rotation(event: &Event, sender: &crate::LocalMidiPublish
         0 => ROUTING_FILTER_CONTROL,
         1 => ROUTING_FREQ_CONTROL,
         2 => ROUTING_AMOUNT_CONTROL,
-        3 => ROUTING_BALANCE_CONTROL,
+        3 => ROUTING_FILTER_AMOUNT_CONTROL,
         _ => return,
     };
     sender

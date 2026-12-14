@@ -680,10 +680,11 @@ where
 {
     let style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
     Text::new("■ ~ LFO ROUTING ■", Point::new(7, 16), style).draw(display)?;
-    for (index, label) in [" ⇒ FilTR", " ⇒ FreQ", "AmouNT", " ⇒ BalanCE"].iter().enumerate() {
+    for (index, label) in [" ⇒ FilTR", " ⇒ FreQ", "FreQ AmT", "FilTR AmT"].iter().enumerate() {
         let value = match (index, values[index]) {
             (_, None) => "--".to_string(),
             (2, Some(amount)) => routing_amount_bar(amount),
+            (3, Some(amount)) => percentage_bar(amount.min(100) as u8),
             (_, Some(0)) => "Off".to_string(),
             (_, Some(source @ 1..=4)) => format!("~ {}", source),
             _ => "?".to_string(),
@@ -1286,7 +1287,7 @@ impl DisplayState {
             Some((routing.lfo_to_filter as i16 + 1) as u16),
             Some((routing.lfo_to_freq as i16 + 1) as u16),
             Some(routing.lfo_to_freq_amount),
-            Some((routing.lfo_to_balance as i16 + 1) as u16),
+            Some(u16::from(patch.lfo_to_filter_amount)),
         ];
         self.fm_enabled = patch.fm_config.enabled;
         self.machine_mode = Some(if self.fm_enabled {
@@ -1379,7 +1380,7 @@ impl DisplayState {
                 0 if value <= 4 => patch.routering_config.lfo_to_filter = value as i8 - 1,
                 1 if value <= 4 => patch.routering_config.lfo_to_freq = value as i8 - 1,
                 2 => patch.routering_config.lfo_to_freq_amount = value,
-                3 if value <= 4 => patch.routering_config.lfo_to_balance = value as i8 - 1,
+                3 => patch.lfo_to_filter_amount = value.min(100) as u8,
                 _ => {}
             },
             LFO_CHANGED_EVENT_IDENTIFIER => match event.id {

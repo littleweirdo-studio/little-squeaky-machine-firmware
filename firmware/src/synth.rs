@@ -66,7 +66,7 @@ use crate::{
         MACHINE_MODE_STATUS_CONTROL, MIX_GAIN_CONTROL, MIX_PAN_CONTROL, MIX_REFRESH_CONTROL,
         OVERDRIVE_ENABLE_CONTROL, OVERDRIVE_KIND_CONTROL, OVERDRIVE_STATUS_CONTROL,
         OVERDRIVE_THRESHOLD_CONTROL, PATCH_SAVE_CONTROL, PATCH_SAVE_INDEX_HIGH_CONTROL,
-        ROUTING_AMOUNT_CONTROL, ROUTING_BALANCE_CONTROL, ROUTING_FILTER_CONTROL,
+        ROUTING_AMOUNT_CONTROL, ROUTING_FILTER_AMOUNT_CONTROL, ROUTING_FILTER_CONTROL,
         ROUTING_FREQ_CONTROL, ROUTING_STATUS_CONTROL, VOICE_GAIN_CONTROL, VOICE_GLIDE_CONTROL,
         VOICE_NOISE_CONTROL, VOICE_SELECT_CONTROL, VOICE_STATUS_CONTROL, VOICE_TUNING_CONTROL,
         VOICE_WAVEFORM_CONTROL, envelope_time_ms,
@@ -244,6 +244,7 @@ pub async fn synth_loop(storage: SharedFlash) {
         Synth::with_samples(SAMPLE_RATE as u16, 0, patches, Arc::clone(&wt), samples)
             .expect("failed to initialize synth with soundbank");
     synth.set_filter_cache_capacity(512).unwrap();
+    crate::routing_control::disable_balance_routing(&mut synth);
 
     let initial_patch = synth.control().get_current_patch();
     crate::encoder_highlights::update_sample_source(initial_patch.source);
@@ -253,7 +254,6 @@ pub async fn synth_loop(storage: SharedFlash) {
         external_filter: initial_patch.external_filter,
         tilt_pitch_offset: 0,
         mix_pan: initial_patch.mixer_config.balance,
-        lfo_balance_active: balance_lfo_active(initial_patch.routering_config.lfo_to_balance),
         patch_save_index_high: 0,
         selected_voice: VoiceSelection::default(),
         fm_waveform_selection: FmWaveformSelection::default(),
@@ -431,8 +431,6 @@ pub async fn synth_loop(storage: SharedFlash) {
                                     core::sync::atomic::Ordering::Release,
                                 );
                                 state.mix_pan = patch.mixer_config.balance;
-                                state.lfo_balance_active =
-                                    balance_lfo_active(patch.routering_config.lfo_to_balance);
                                 if let Err(TrySendError::Full(notification)) =
                                     notify_patch_loaded(patch, program, event.local)
                                 {
@@ -577,7 +575,7 @@ pub async fn synth_loop(storage: SharedFlash) {
             for i in 0..frames_to_push {
                 let base = i * 4;
                 let [s_l, s_r] = synth.clock_and_output();
-                let [s_l, s_r] = apply_mix_pan(s_l, s_r, state.mix_pan, state.lfo_balance_active);
+                let [s_l, s_r] = apply_mix_pan(s_l, s_r, state.mix_pan);
 
                 let mut out_l = s_l;
                 let mut out_r = s_r;
@@ -719,7 +717,6 @@ struct ControlChangeState {
     external_filter: bool,
     tilt_pitch_offset: i8,
     mix_pan: i8,
-    lfo_balance_active: bool,
     patch_save_index_high: u8,
     selected_voice: VoiceSelection,
     fm_waveform_selection: FmWaveformSelection,
@@ -862,7 +859,7 @@ fn handle_control_change(
         control @ (ROUTING_FILTER_CONTROL
         | ROUTING_FREQ_CONTROL
         | ROUTING_AMOUNT_CONTROL
-        | ROUTING_BALANCE_CONTROL) => {
+        | ROUTING_FILTER_AMOUNT_CONTROL) => {
             let mut routing = synth.control().get_current_patch().routering_config;
             let clockwise = value != 0;
             let id = match control {
@@ -879,8 +876,8 @@ fn handle_control_change(
                         step_lfo_amount(routing.lfo_to_freq_amount, clockwise);
                     2
                 }
-                ROUTING_BALANCE_CONTROL => {
-                    routing.lfo_to_balance = step_lfo_source(routing.lfo_to_balance, clockwise);
+                ROUTING_FILTER_AMOUNT_CONTROL => {
+                    crate::routing_control::adjust_filter_amount(synth, clockwise);
                     3
                 }
                 _ => unreachable!(),
@@ -891,7 +888,6 @@ fn handle_control_change(
                 routing.lfo_to_freq_amount,
                 routing.lfo_to_balance,
             );
-            state.lfo_balance_active = balance_lfo_active(routing.lfo_to_balance);
             notify_routing_setting(synth, id);
         }
         ROUTING_STATUS_CONTROL => {
@@ -1256,10 +1252,6 @@ fn step_bitcrunch_sample_hold_interval(current: u8, increase: bool) -> u8 {
     }
 }
 
-fn balance_lfo_active(source: i8) -> bool {
-    matches!(source, 0..=3)
-}
-
 fn notify_codec_filter_state(synth: &mut Synth) {
     let config = synth.control().filter_config(true);
     let cutoff = if config.enabled {
@@ -1305,10 +1297,7 @@ fn notify_codec_filter(synth: &mut Synth, cutoff: u16) {
     signal_filter(codec_filter_configuration(config, cutoff));
 }
 
-fn apply_mix_pan(left: i16, right: i16, pan: i8, lfo_active: bool) -> [i16; 2] {
-    if lfo_active {
-        return [left, right];
-    }
+fn apply_mix_pan(left: i16, right: i16, pan: i8) -> [i16; 2] {
     // Replace the synth's balance stage using its full-level output channel.
     let mono = if (left as i32).abs() >= (right as i32).abs() {
         left

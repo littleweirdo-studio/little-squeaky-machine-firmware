@@ -151,13 +151,12 @@ are expanded to per-oscillator routes with the same settings when loaded.
 
 ### LFO Routing
 
-Select **LFO ROUTING** in the main menu. Encoders 1, 2, and 4 select Off or LFO 1–4
-for filter, frequency, and balance. Encoder 3 adjusts the frequency modulation
-amount. When an LFO is routed to balance, it controls panning instead of the manual mix
-balance; selecting Off restores the manual balance. 
+Select **LFO ROUTING** in the main menu. Encoders 1 and 2 select Off or LFO 1–4
+for filter and frequency. Encoder 3 adjusts the frequency modulation amount;
+encoder 4 adjusts the filter modulation amount from 0 to 100%.
 
 ```ruby
-               │ LFO→FILTER      │ LFO→FREQ              │ FREQ AMOUNT     │ LFO→BALANCE
+               │ LFO→FILTER      │ LFO→FREQ              │ FREQ AMOUNT     │ FILTER AMOUNT
                │                 │     ╭────────────╮    │                 │
 │              │                 │     │  ROUTING   │    │                 │              │
 │             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮     ╭═M═╮   │

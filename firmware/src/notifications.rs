@@ -157,12 +157,12 @@ pub(super) fn notify_lfo_settings(synth: &mut Synth, pair: u8) {
     }
 }
 
-fn send_routing_setting(routing: RoutingConfiguration, id: u8) {
+fn send_routing_setting(routing: RoutingConfiguration, filter_amount: u8, id: u8) {
     let value = match id {
         0 => (routing.lfo_to_filter as i16 + 1) as u16,
         1 => (routing.lfo_to_freq as i16 + 1) as u16,
         2 => routing.lfo_to_freq_amount,
-        3 => (routing.lfo_to_balance as i16 + 1) as u16,
+        3 => u16::from(filter_amount),
         _ => return,
     };
     if send_display_event(Event {
@@ -177,13 +177,14 @@ fn send_routing_setting(routing: RoutingConfiguration, id: u8) {
 }
 
 pub(super) fn notify_routing_setting(synth: &mut Synth, id: u8) {
-    send_routing_setting(synth.control().get_current_patch().routering_config, id);
+    let patch = synth.control().get_current_patch();
+    send_routing_setting(patch.routering_config, patch.lfo_to_filter_amount, id);
 }
 
 pub(super) fn notify_routing_settings(synth: &mut Synth) {
-    let routing = synth.control().get_current_patch().routering_config;
+    let patch = synth.control().get_current_patch();
     for id in 0..4 {
-        send_routing_setting(routing, id);
+        send_routing_setting(patch.routering_config, patch.lfo_to_filter_amount, id);
     }
 }
 

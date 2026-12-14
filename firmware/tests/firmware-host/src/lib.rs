@@ -37,6 +37,9 @@ mod encoder_highlights;
 #[path = "../../../src/mix_control.rs"]
 mod mix_control;
 
+#[path = "../../../src/routing_control.rs"]
+mod routing_control;
+
 #[path = "../../../src/voice_selection.rs"]
 mod voice_selection;
 
