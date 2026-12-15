@@ -74,23 +74,23 @@ Select **VOICES** in the main menu. Encoders 1–4 adjust waveform, glide, noise
 │            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
 │            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
-               │ SELECT VOICE*   │ TOGGLE VOICE PAGE     │ X               │ X
+               │ SELECT VOICE*   │ TOGGLE VOICE PAGE     │ - 1 OCTAVE      │ + 1 OCTAVE
 ```
 
 The selected waveform appears on the display. Glide Off disables glide. Noise can be Off, White, Pink, or Brown. When noise is selected, waveform and glide do not affect the resulting sound. Gain ranges from 0 to 100%, and oscillator groups are mixed with these gain settings.
 
 *Keypad 1 switches voice groups in Mono, BiPoly, and QuadPoly when FM is disabled. It selects carrier/modulator in FM.
 
-In **QuadPoly**, each note uses two oscillators. Keypad 1 switches between Voice 1 and Voice 2:
+When FM is disabled, voice selection depends on the machine mode:
 
-- Voice 1 controls oscillators 1, 3, 5, and 7.
-- Voice 2 controls oscillators 2, 4, 6, and 8.
+| Mode | Keypad 1 and voice groups |
+| --- | --- |
+| **OctoPoly** | Shared voice controls; voice-group selection is unavailable. |
+| **QuadPoly** | Switches between Voice 1 (oscillators 1, 3, 5, 7) and Voice 2 (oscillators 2, 4, 6, 8). |
+| **BiPoly** | Cycles through Voices 1–4, controlling oscillator pairs 1 and 5, 2 and 6, 3 and 7, and 4 and 8, respectively. |
+| **Mono** | Cycles through Voices 1–8, one for each oscillator. |
 
-In **BiPoly**, each note uses four oscillators. Keypad 1 cycles through four voice groups: oscillators 1 and 5, 2 and 6, 3 and 7, or 4 and 8.
-
-In **Mono**, each note uses eight oscillators. Keypad 1 cycles through Voice 1 to Voice 8 and edits each oscillator separately.
-
-The encoders edit only the selected voice group. Settings are saved with the patch. Loading a patch or changing machine mode resets the selection to Voice 1. In OctoPoly, shared voice controls remain in use and the voice-group selector is unavailable.
+The encoders edit only the selected voice group. Settings are saved with the patch. Loading a patch or changing machine mode resets the selection to Voice 1.
 
 In FM mode, keypad 1 selects the carrier or modulator waveform. Encoder 1 changes the selected waveform, and the OLED shows the selection. Other controls remain shared. Loading a patch or changing machine mode resets the waveform selection to the carrier.
 
@@ -116,6 +116,7 @@ Select **ENVELOPE** in the main menu. Encoders 1–4 adjust attack, decay, susta
 │            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮      │
 │            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │      │
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯      │
+               │ SELECT ENVELOP* │ ENVELOP TYPE          │ - 1 OCTAVE      │ + 1 OCTAVE
 ```
 
 Press keypad 2 to cycle through **NORM LIN**, **NORM LOG**, **REV LIN**, and **REV LOG**. Linear phases change at a constant rate. Logarithmic phases change quickly at first and slow toward their target.
@@ -124,13 +125,14 @@ Reverse inverts the active ADSR shape: attack falls from full level, decay rises
 
 The mode is saved with the patch. Older patches default to linear, with their saved normal or reverse setting.
 
-**OctoPoly:** one envelope controls all eight voices.
+When FM is disabled, envelope selection depends on the machine mode:
 
-**QuadPoly:** keypad 1 switches between Envelope 1 and Envelope 2. Envelope 1 controls oscillators 1, 3, 5, and 7; Envelope 2 controls oscillators 2, 4, 6, and 8.
-
-**BiPoly:** keypad 1 cycles through Envelopes 1–4 for oscillator pairs 1 and 5, 2 and 6, 3 and 7, or 4 and 8.
-
-**Mono:** keypad 1 cycles through Envelopes 1–8, one for each oscillator.
+| Mode | Keypad 1 and envelopes |
+| --- | --- |
+| **OctoPoly** | One shared envelope controls all eight voices. |
+| **QuadPoly** | Switches between Envelope 1 (oscillators 1, 3, 5, 7) and Envelope 2 (oscillators 2, 4, 6, 8). |
+| **BiPoly** | Cycles through Envelopes 1–4, controlling oscillator pairs 1 and 5, 2 and 6, 3 and 7, and 4 and 8, respectively. |
+| **Mono** | Cycles through Envelopes 1–8, one for each oscillator. |
 
 The encoders edit only the selected envelope. Envelope selection is independent of Voice selection. All settings are saved with the patch. Loading a patch or changing machine mode resets the selection to Envelope 1. In OctoPoly or FM mode, shared envelope controls remain in use.
 
@@ -230,7 +232,14 @@ Select **MACHINE MODE** in the main menu. Turn encoder 1 to select Mono, BiPoly,
                │ SURROUND ON/OFF │ FM ON/OFF             │ - 1 OCTAVE      │ + 1 OCTAVE
 ```
 
-Surround depth ranges from 1 to 7. Encoders 3 and 4 are unused. Mono, BiPoly, QuadPoly, and OctoPoly allow one, two, four, or eight simultaneous notes, respectively, using eight, four, two, or one oscillator per note.
+Surround depth ranges from 1 to 7. Encoders 3 and 4 are unused.
+
+| Mode | Simultaneous notes | Oscillators per note |
+| --- | --- | --- |
+| **OctoPoly** | 8 | 1 |
+| **QuadPoly** | 4 | 2 |
+| **BiPoly** | 2 | 4 |
+| **Mono** | 1 | 8 |
 
 Keypad 2 toggles FM. Enabling FM stops held notes and selects QuadPoly: four simultaneous notes with one carrier and one modulator each. All carriers use Voice 1's gain, and encoder 1 is locked while FM is enabled. Disabling FM stops held notes and leaves the machine in QuadPoly. Its previous non-FM oscillator waveforms are restored.
 
