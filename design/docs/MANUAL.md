@@ -1,19 +1,12 @@
 # User manual
 
-If you want to know all the details of the machine and how to control it, this manual will explain all the menu items and parameters you can tweak!
+This manual explains the menu items and parameters of the Little Squeaky Machine. Press the main menu key (`M`) to open the menu, turn encoder 4 to browse, and press `M` again to select an item.
 
-Have fun! Squeakiness comes in waves—and don’t forget: §QυεΛΛΛΛκκ Cαη ħαρρεη α⊥ αηψ тıмε!
-
-The drawings below illustrate the controls used in each configuration. An X indicates that a control is unused in that configuration. To navigate the menu items, press the main menu (`M`), select the desired item, and press the (`M`) key again to activate it. While browsing the main menu, encoders 1, 2, and 3 adjust headphone volume, filter cutoff, and filter resonance; encoder 4 scrolls through the items. Keypad key 3 and keypad key 4 are used to shift the octave of the keyboard.
-
-The LEDs under the assigned encoders use the selected LED color; unused encoders are dim red.  LED brightness and on/off settings of the LEDs apply to them too.
-
-Keypad keys 1 and 2 light in the selected color when their menu actions are available. On/off controls using the keys instead show green when enabled and red when disabled. Keypad keys 3 and 4 use a contrasting color other than red or green, with darker shades for lower octaves and brighter shades for higher octaves. 
-
+The drawings show the controls used in each screen. An X means that the control is unused. While the main menu is open, encoders 1–3 adjust headphone volume, filter cutoff, and filter resonance; encoder 4 scrolls through items. Keypad keys 3 and 4 shift the keyboard octave.
 
 ```ruby
                │ HEADPHONES      │ FILTER CUTOFF         │ RESONANCE       │ SCROLL ITEMS
-               │                 │     ╭────────────╮    │                 │           
+               │                 │     ╭────────────╮    │                 │
 │              │                 │     │ MENU       │    │                 │        ↓     │
 │             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮     ╭═M═╮   │
 │             │◉│               │◉│    │            │   │◉│               │◉│     │░░░│   │
@@ -24,24 +17,31 @@ Keypad keys 1 and 2 light in the selected color when their menu actions are avai
                │ X               │ X                     │ - 1 OCTAVE      │ + 1 OCTAVE
 ```
 
-When a menu item is selected, the display shows all the parameters you can tweak. Each encoder (when in use) is assigned to a parameter and is shown in the display. Below you find an explanation of the user interface, for example the Delay effect:
+### Controls and display
+
+When a menu item is selected, the display shows its adjustable parameters and the encoders assigned to them.
+
+The assigned encoder LEDs use the selected LED color. Unused encoders are dim red. LED brightness and on/off settings apply to all encoder LEDs.
+
+Keypad keys 1 and 2 light in the selected color when their menu actions are available. For on/off controls, green means enabled and red means disabled. Keypad keys 3 and 4 use a contrasting color other than red or green. They use darker shades for lower octaves and brighter shades for higher octaves.
+
+For example, the Delay effect screen works like this:
 
 ```text
-╭────────────────────╮ 
+╭────────────────────╮
 │ ■ DELAY ■●■        │ = ■●■ means enabled, ■○■ means disabled (use keypad 1 to enable or disable)
 │ ⠁⇒ ■50 ms╸         │ = encoder 1 = delay time
 │ ⠃⇒ ■⣿⣿⣿⣿⣿╸        │ = encoder 2 = mix between current and delayed signal (⣿⣿⣿⣿⣿ = 100%)
 │ ⠇⇒ ■     ╸         │ = encoder 3 = feedback of the delay signal into current signal (0%)
-│ ⡇⇒ ■x■             │ = encoder 4 (■x■ means not in use)   
-╰────────────────────╯ 
+│ ⡇⇒ ■x■             │ = encoder 4 (■x■ means not in use)
+╰────────────────────╯
 ```
 
+Have fun! Squeakiness comes in waves — do not forget: §QυεΛΛΛΛκκ Cαη ħαρρεη α⊥ αηψ тıмε!
 
 ## Patch
 
-Select **PATCHES** from the main menu. The main menu stays visible while encoder 4 scrolls through patches; a brief overlay shows the selected patch name. Press keypad key 1 to load the selected patch or key 2 to save the current synth settings to that patch slot in flash. A brief overlay confirms the result, then you can continue navigating the main menu. The slot keeps its existing name. At the moment we have 99 slots available.
-
-Loading a patch stops any held notes.
+Select **PATCHES** from the main menu. Turn encoder 4 to choose a patch, press keypad 1 to load it, or keypad 2 to save the current synth settings.
 
 ```ruby
                │ X               │ X                     │ X               │ SCROLL PATCHES
@@ -56,29 +56,13 @@ Loading a patch stops any held notes.
                │ LOAD            │ SAVE
 ```
 
-§QυεΛΛΛΛκκ Cαη ħαρρεη α⊥ αηψ тıмε!
+The main menu remains visible while patches are selected. A brief overlay shows the patch name or confirms load/save, and the slot keeps its existing name. There are 99 patch slots. Loading a patch stops held notes.
 
 ## Voice parameters
 
 ### Voices
 
-Select **VOICES** in the main menu (`M`) to display the oscillator parameters. Encoders 1 through 4 adjust waveform, glide time (Off means glide is disabled), noise (Off, White, Pink, or Brown), and gain (0 to 100%), respectively. The selected waveform is displayed on the screen. When a noise generator is selected, waveform and glide have no effect on the resulting sound. All the voice are mixed using the gain settings. It's possible to change the gain of the different voice groups. 
-
-In **QuadPoly** each note uses two oscillators. Press keypad key 1 on the Voices screen to switch between **Voice 1** and **Voice 2**:
-
-- **Voice 1** group controls oscillators 1, 3, 5, and 7.
-- **Voice 2** group controls oscillators 2, 4, 6, and 8.
-
-In **BiPoly**, each note uses four oscillators. Keypad key 1 cycles through Voice 1 to Voice 4, controlling oscillators 1 and 5, 2 and 6, 3 and 7, or 4 and 8 respectively.
-
-In **Mono**, each note uses all eight oscillators. Keypad key 1 cycles through Voice 1 to Voice 8, editing each oscillator separately.
-
-The four encoders edit only the selected voice group. The oscillator settings are saved with the patch; loading a patch or changing machine mode resets the selection to Voice 1. In OctoPoly, the shared voice controls remain in use and the voice-group selector is unavailable.
-
-In FM mode, keypad 1 selects the carrier or modulator waveform. Encoder 1 changes the selected waveform, and the OLED shows which is selected. The other main-page controls still adjust the shared carrier settings. Loading a patch or changing machine mode resets the waveform selection to the carrier.
-
-Press keypad key 2 to toggle between the main Voices page and the tuning page. The main page is shown when entering Voices. On the tuning page, encoder 1 adjusts detune in semitones and encoder 2 adjusts frequency detune in Hz; both range from -128 to 127 in steps of one. When FM is enabled, these tune the carriers regardless of waveform selection, and encoders 3 and 4 adjust the modulator frequency ratio and modulation depth in Hz; otherwise encoders 3 and 4 are unused. Keypad 1 continues to select the voice group or FM waveform where available, and tuning changes affect held notes immediately and are saved with the patch. If a resulting pitch is outside the supported frequency range, the affected oscillator is silent until its pitch becomes supported again.
-
+Select **VOICES** in the main menu. Encoders 1–4 adjust waveform, glide, noise, and gain.
 
 ```ruby
                │ WAVEFORM        │ GLIDE-TIME            │ NOISE           │ GAIN
@@ -92,50 +76,35 @@ Press keypad key 2 to toggle between the main Voices page and the tuning page. T
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
                │ SELECT VOICE*   │ TOGGLE VOICE PAGE     │ X               │ X
 ```
-*Keypad 1 switches voices in Mono, BiPoly and QuadPoly when FM is disabled, or selects the carrier/modulator waveform when FM is enabled.
+
+The selected waveform appears on the display. Glide Off disables glide. Noise can be Off, White, Pink, or Brown. When noise is selected, waveform and glide do not affect the resulting sound. Gain ranges from 0 to 100%, and oscillator groups are mixed with these gain settings.
+
+*Keypad 1 switches voice groups in Mono, BiPoly, and QuadPoly when FM is disabled. It selects carrier/modulator in FM.
+
+In **QuadPoly**, each note uses two oscillators. Keypad 1 switches between Voice 1 and Voice 2:
+
+- Voice 1 controls oscillators 1, 3, 5, and 7.
+- Voice 2 controls oscillators 2, 4, 6, and 8.
+
+In **BiPoly**, each note uses four oscillators. Keypad 1 cycles through four voice groups: oscillators 1 and 5, 2 and 6, 3 and 7, or 4 and 8.
+
+In **Mono**, each note uses eight oscillators. Keypad 1 cycles through Voice 1 to Voice 8 and edits each oscillator separately.
+
+The encoders edit only the selected voice group. Settings are saved with the patch. Loading a patch or changing machine mode resets the selection to Voice 1. In OctoPoly, shared voice controls remain in use and the voice-group selector is unavailable.
+
+In FM mode, keypad 1 selects the carrier or modulator waveform. Encoder 1 changes the selected waveform, and the OLED shows the selection. Other controls remain shared. Loading a patch or changing machine mode resets the waveform selection to the carrier.
+
+Press keypad 2 to switch between the main Voices page and the tuning page. The main page is shown when entering Voices.
+
+On the tuning page, encoder 1 adjusts semitone detune and encoder 2 adjusts frequency detune in Hz. Both range from -128 to 127 in steps of 1. In FM mode, they tune the carriers regardless of the selected waveform. Encoders 3 and 4 adjust the modulator frequency ratio and modulation depth in Hz. Outside FM, they are unused.
+
+Keypad 1 continues to select the voice group or FM waveform where available. Tuning changes affect held notes immediately and are saved with the patch. An oscillator is silent if its resulting pitch is outside the supported frequency range until the pitch becomes supported again.
 
 ## Sound shaping
 
-### Envelope 1..8 
+### Envelope 1–8
 
-Select **ENVELOPE** in the main menu (M). With encoder 1, you can adjust the attack of the voices' envelope. Encoder 2 controls the decay, encoder 3 controls the sustain, and encoder 4 controls the release. Each parameter corresponds to a specific stage of the envelope shaping.
-
-Press keypad key 2 to cycle the selected envelope through **NORM LIN**,
-**NORM LOG**, **REV LIN**, and **REV LOG**. Linear phases change at a constant
-rate; logarithmic phases change quickly at first and slow toward their target.
-Reverse inverts the active ADSR shape: attack falls from full level, decay rises
-to the inverted sustain level, and release rises before the voice becomes
-silent. A short 5 ms ramp smooths reverse-envelope transitions to reduce clicks.
-The display shows the mode and its shape. The mode is saved with the patch;
-older patches default to linear, with their saved normal or reverse setting.
-
-**Synthmode Octopoly**
-
-In the Synth mode Octopoly, the envelope corresponds to all the voices being played (8-voice polyphonic).
-
-**Synthmode QuadPoly**
-
-Press keypad key 1 and the
-Envelope screen to switch between **Envelope 1** and **Envelope 2**. The
-display shows the selected envelope. Envelope 1 controls oscillators 1, 3, 5, and 7; Envelope 2 controls oscillators
-2, 4, 6, and 8. 
-
-**Synthmode BiPoly**
-
-Keypad key 1 cycles through Envelopes 1 to 4, corresponding to oscillator pairs 1 and 5, 2 and 6, 3 and 7, or 4 and 8. Each note uses one oscillator from each pair.
-
-**Synthmode Mono**
-
-Keypad key 1 cycles through Envelopes 1 to 8, one for each oscillator in the note.
-
-The four encoders edit only the selected group. Its selection is
-independent of the Voice screen's selection. All groups' settings are saved with the patch. Loading a patch or changing
-machine mode resets the selection to Envelope 1. In OctoPoly or when FM is
-enabled, the shared envelope controls remain in use. Incoming MIDI envelope
-controls continue to affect all envelopes.
-
-Notes use independent envelope gates. Older patches with shared envelope routes
-are expanded to per-oscillator routes with the same settings when loaded.
+Select **ENVELOPE** in the main menu. Encoders 1–4 adjust attack, decay, sustain, and release.
 
 ```ruby
                │ ATTACK          │ DECAY                 │ SUSTAIN         │ RELEASE
@@ -149,11 +118,27 @@ are expanded to per-oscillator routes with the same settings when loaded.
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯      │
 ```
 
+Press keypad 2 to cycle through **NORM LIN**, **NORM LOG**, **REV LIN**, and **REV LOG**. Linear phases change at a constant rate. Logarithmic phases change quickly at first and slow toward their target.
+
+Reverse inverts the active ADSR shape: attack falls from full level, decay rises to the inverted sustain level, and release rises before the voice becomes silent. A 5 ms ramp smooths reverse-envelope transitions and reduces clicks. The display shows the mode and shape.
+
+The mode is saved with the patch. Older patches default to linear, with their saved normal or reverse setting.
+
+**OctoPoly:** one envelope controls all eight voices.
+
+**QuadPoly:** keypad 1 switches between Envelope 1 and Envelope 2. Envelope 1 controls oscillators 1, 3, 5, and 7; Envelope 2 controls oscillators 2, 4, 6, and 8.
+
+**BiPoly:** keypad 1 cycles through Envelopes 1–4 for oscillator pairs 1 and 5, 2 and 6, 3 and 7, or 4 and 8.
+
+**Mono:** keypad 1 cycles through Envelopes 1–8, one for each oscillator.
+
+The encoders edit only the selected envelope. Envelope selection is independent of Voice selection. All settings are saved with the patch. Loading a patch or changing machine mode resets the selection to Envelope 1. In OctoPoly or FM mode, shared envelope controls remain in use.
+
+Incoming MIDI envelope controls continue to affect all envelopes. Notes use independent envelope gates. Older patches with shared envelope routes expand to per-oscillator routes with the same settings when loaded.
+
 ### LFO Routing
 
-Select **LFO ROUTING** in the main menu. Encoders 1 and 2 select Off or LFO 1–4
-for filter and frequency. Encoder 3 adjusts the frequency modulation amount;
-encoder 4 adjusts the filter modulation amount from 0 to 100%.
+Select **LFO ROUTING** in the main menu. Encoders 1 and 2 select Off or LFO 1–4 for filter and frequency. Encoders 3 and 4 adjust the frequency and filter modulation amounts.
 
 ```ruby
                │ LFO→FILTER      │ LFO→FREQ              │ FREQ AMOUNT     │ FILTER AMOUNT
@@ -167,19 +152,14 @@ encoder 4 adjusts the filter modulation amount from 0 to 100%.
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯      │
 ```
 
+Frequency modulation ranges from 0 to 100%, as does filter modulation.
+
 ### Touch & Tilt
 
-Select **TOUCH & TILT** in the main menu. Encoder 1 cycles the chord mode from
-Single Note through Major, Minor, Diminished, Augmented, Sus 2, Sus 4, Maj 7,
-and Min 7. The touch pads continue to select their corresponding chord while
-Touch is enabled. Keypad key 1 toggles the touch sensor input on or off.
-
-Encoder 2 selects Off, X or Y to Filter, or X or Y to Pitch. The filter route
-maps the selected tilt axis to the filter cutoff. The pitch route transposes
-oscillators by up to 12 semitones in either direction. 
+Select **TOUCH & TILT** in the main menu. Encoder 1 selects the chord mode, and keypad 1 toggles Touch.
 
 ```ruby
-               │ CHORD MODE      │ TILT ASSIGNMENT       │  X              │ X
+               │ CHORD MODE      │ TILT ASSIGNMENT       │ X               │ X
                │                 │     ╭────────────╮    │                 │
 │              │                 │     │  TOUCH &   │    │                 │              │
 │             ╭┻╮               ╭┻╮    │  TILT      │   ╭┻╮               ╭┻╮     ╭═M═╮   │
@@ -191,14 +171,15 @@ oscillators by up to 12 semitones in either direction.
                │ TOUCH ON/OFF    │ TILT ON/OFF           │ - 1 OCTAVE      │ + 1 OCTAVE
 ```
 
-If an LFO is routed to the filter, it takes precedence over the tilt-controlled cutoff.
+Encoder 1 cycles through Single Note, Major, Minor, Diminished, Augmented, Sus 2, Sus 4, Maj 7, and Min 7. While Touch is enabled, the touch pads select their corresponding chord.
+
+Encoder 2 selects Off, X to Filter, Y to Filter, X to Pitch, or Y to Pitch. Filter routing maps tilt on the selected axis to filter cutoff. Pitch routing transposes oscillators by up to 12 semitones in either direction.
+
+An LFO routed to the filter takes precedence over tilt-controlled cutoff.
 
 ### LFO 1&2 config
 
-Select **LFO 1&2** in the main menu. Encoders 1 and 3 select the waveform for
-LFO 1 and LFO 2; encoders 2 and 4 adjust their cycle times in 0.01-second steps.
-The range is 0.01–655.35 seconds; zero stops the LFO and is displayed as Off.
-The display shows both waveforms and their cycle times.
+Select **LFO 1&2** in the main menu. Encoders 1 and 3 select the waveforms for LFO 1 and LFO 2; encoders 2 and 4 adjust their cycle times.
 
 ```text
                │ LFO 1 WAVE      │ LFO 1 CYCLE TIME     │ LFO 2 WAVE      │ LFO 2 CYCLE
@@ -212,12 +193,11 @@ The display shows both waveforms and their cycle times.
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
 ```
 
+Cycle time changes in 0.01-second steps from 0.01 to 655.35 seconds. Zero stops the LFO and is shown as Off. The display shows both waveforms and cycle times.
+
 ### LFO 3&4 config
 
-Select **LFO 3&4** in the main menu. Encoders 1 and 3 select the waveform for
-LFO 3 and LFO 4; encoders 2 and 4 adjust their cycle times in 0.01-second steps.
-The range is 0.01–655.35 seconds; zero stops the LFO and is displayed as Off.
-The display shows both waveforms and their cycle times.
+Select **LFO 3&4** in the main menu. Encoders 1 and 3 select the waveforms for LFO 3 and LFO 4; encoders 2 and 4 adjust their cycle times.
 
 ```text
                │ LFO 3 WAVE      │ LFO 3 CYCLE TIME     │ LFO 4 WAVE      │ LFO 4 CYCLE
@@ -231,14 +211,11 @@ The display shows both waveforms and their cycle times.
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
 ```
 
+Cycle time changes in 0.01-second steps from 0.01 to 655.35 seconds. Zero stops the LFO and is shown as Off. The display shows both waveforms and cycle times.
 
 ## Machine mode
 
-Select **MACHINE** MODE in the main menu (M). Turn encoder 1 to select Mono, BiPoly, QuadPoly, or OctoPoly. Keypad 1 toggles SGTL5000 surround processing, and encoder 2 adjusts surround depth from 1 to 7. Encoders 3–4 are unused. These modes allow one, two, four, or eight simultaneous notes, respectively, using eight, four, two, and one oscillator per note.
-
-Keypad 2 toggles FM. Enabling FM stops held notes and selects QuadPoly, providing four simultaneous notes with one carrier and one modulator each. All FM carriers use Voice 1's gain. Encoder 1 is locked while FM is enabled. Disabling FM stops held notes and leaves the machine in QuadPoly; the previous non-FM oscillator waveforms are restored. FM settings are saved with the patch.
-
-Changing the mode stops any held notes. The selected mode is saved with the patch.
+Select **MACHINE MODE** in the main menu. Turn encoder 1 to select Mono, BiPoly, QuadPoly, or OctoPoly. Keypad 1 toggles surround processing, and encoder 2 adjusts surround depth.
 
 ```ruby
                │ MODE            │ SURROUND DEPTH        │ X               │ X
@@ -253,14 +230,20 @@ Changing the mode stops any held notes. The selected mode is saved with the patc
                │ SURROUND ON/OFF │ FM ON/OFF             │ - 1 OCTAVE      │ + 1 OCTAVE
 ```
 
+Surround depth ranges from 1 to 7. Encoders 3 and 4 are unused. Mono, BiPoly, QuadPoly, and OctoPoly allow one, two, four, or eight simultaneous notes, respectively, using eight, four, two, or one oscillator per note.
+
+Keypad 2 toggles FM. Enabling FM stops held notes and selects QuadPoly: four simultaneous notes with one carrier and one modulator each. All carriers use Voice 1's gain, and encoder 1 is locked while FM is enabled. Disabling FM stops held notes and leaves the machine in QuadPoly. Its previous non-FM oscillator waveforms are restored.
+
+Changing mode stops held notes. FM settings and the selected mode are saved with the patch.
+
 ## Mixing sounds
 
 ### Sound Mix
 
-On the **SOUND MIX** screen, encoder 1 adjusts headphone volume, encoder 2 adjusts digital gain from 0% to 300% in 1% steps, encoder 3 adjusts the codec's DAC volume from 0 dB to mute, and encoder 4 adjusts panning. Digital gain is saved with the patch; 100% is unity, and boosting above 100% can clip the signal. DAC volume starts at 0 dB and is not saved with patches.
+Select **SOUND MIX** in the main menu. Encoders 1–4 adjust headphone volume, digital gain, DAC volume, and panning.
 
 ```ruby
-               │ HEADPHONE       │  GAIN                 │ VOLUME          │ PANNING
+               │ HEADPHONE       │ GAIN                  │ VOLUME          │ PANNING
                │                 │     ╭────────────╮    │                 │
 │              │                 │     │    MIX     │    │                 │                 │
 │             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
@@ -272,16 +255,16 @@ On the **SOUND MIX** screen, encoder 1 adjusts headphone volume, encoder 2 adjus
                │ X               │ X                     │ - 1 OCTAVE      │ + 1 OCTAVE
 ```
 
-
+Digital gain ranges from 0% to 300% in 1% steps. 100% is unity; gains above 100% can clip the signal and are saved with the patch. DAC volume ranges from 0 dB to mute and starts at 0 dB. It is not saved with patches.
 
 ## Effects
 
 ### Effect distortion
 
-Select **FX DISTORTION** in the main menu (`M`) to display these values. Encoder 0 adjusts the distortion kind, encoder 1 adjusts the threshold, and keypad key 1 toggles the effect on or off.
+Select **FX DISTORTION** in the main menu. Encoder 1 selects the distortion kind, encoder 2 adjusts threshold, and keypad 1 toggles the effect.
 
 ```text
-               │ KIND            │ THRESHOLD             │  X              │ X
+               │ KIND            │ THRESHOLD             │ X               │ X
                │                 │     ╭────────────╮    │                 │
 │              │                 │     │ DISTORTION │    │                 │                 │
 │             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
@@ -295,7 +278,7 @@ Select **FX DISTORTION** in the main menu (`M`) to display these values. Encoder
 
 ### Effect delay
 
-Select **FX DELAY** in the main menu (`M`) to display these values on the screen. Encoders 1, 2, and 3 adjust time, mix, and feedback; encoder 4 is unused. Press keypad key 1 to toggle the effect on or off.
+Select **FX DELAY** in the main menu. Encoders 1–3 adjust time, mix, and feedback; keypad 1 toggles the effect.
 
 ```ruby
                │ DELAY TIME      │ MIX                   │ FEEDBACK        │ X
@@ -312,7 +295,7 @@ Select **FX DELAY** in the main menu (`M`) to display these values on the screen
 
 ### Effect flanger
 
-Select **FX FLANGER** in the main menu (`M`). Encoders 1 through 4 adjust base delay, depth, rate, and mix, respectively. Press keypad key 1 to toggle the flanger on or off.
+Select **FX FLANGER** in the main menu. Encoders 1–4 adjust base delay, depth, rate, and mix; keypad 1 toggles the flanger.
 
 ```ruby
                │ DELAY           │ DEPTH                 │ RATE            │ MIX
@@ -329,7 +312,7 @@ Select **FX FLANGER** in the main menu (`M`). Encoders 1 through 4 adjust base d
 
 ### Effect bitcrunch
 
-Select **FX BITCRUNCH** in the main menu (M). Press keypad key 1 to toggle Bitcrunch on or off. With encoder 1, you can control the quantization of the Bitcrunch (256 = 8-bit / chiptune style), and with encoder 2, you can increase or decrease the sample rate (not the actual sample rate of the audio codec, but the sample rate of the voices).
+Select **FX BITCRUNCH** in the main menu. Encoder 1 adjusts quantization and encoder 2 adjusts sample hold; keypad 1 toggles the effect.
 
 ```ruby
                │ QUANTIZE        │ SAMPLE_HOLD           │ X               │ X
@@ -344,9 +327,11 @@ Select **FX BITCRUNCH** in the main menu (M). Press keypad key 1 to toggle Bitcr
                │ ON/OFF
 ```
 
+A quantization value of 256 produces 8-bit/chiptune-style audio. The sample hold control changes the voice sample rate, not the audio codec's sample rate.
+
 ### Filter
 
-Select **FILTER** in the main menu (`M`). Encoders 1, 2, and 3 adjust cutoff, resonance, and filter kind; encoder 4 selects the internal Little Weirdo filter or the codec external filter. Key 1 toggles the selected filter on/off. Key 2 selects 12 or 24 dB/octave. The filter supports the selected low-pass, high-pass, band-pass, low-shelf, high-shelf or notch mode, with the same cutoff and resonance controls. The filter source and its on/off state are saved with the patch. Older patches default to the internal filter.
+Select **FILTER** in the main menu. Encoders 1–3 adjust cutoff, resonance, and filter kind; encoder 4 selects the internal or codec external filter.
 
 ```ruby
                │ CUT-OFF         │ RESONANCE             │ FILTER KIND     │ SOURCE
@@ -361,12 +346,15 @@ Select **FILTER** in the main menu (`M`). Encoders 1, 2, and 3 adjust cutoff, re
                │ ON/OFF          │ SLOPE (EXTERNAL: 12/24DB)
 ```
 
+Keypad 1 toggles the selected filter on or off. Keypad 2 selects 12 or 24 dB/octave. Available modes include low-pass, high-pass, band-pass, low-shelf, high-shelf, and notch.
+
+The filter source and on/off state are saved with the patch. Older patches default to the internal Little Weirdo filter.
 
 ## System controls
 
 ### MIDI
 
-Select **MIDI** in the main menu. Press keypad key 1 to toggle MIDI over USB, or keypad key 2 to toggle MIDI via the UART (connect devices to the TRS-A in/out MIDI connectors). The screen shows the current state of each connection. The encoders are unused on this screen.
+Select **MIDI** in the main menu. Keypad 1 toggles MIDI over USB; keypad 2 toggles MIDI over UART.
 
 ```ruby
                │ X               │ X                     │ X               │ X
@@ -378,12 +366,14 @@ Select **MIDI** in the main menu. Press keypad key 1 to toggle MIDI over USB, or
 │            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
 │            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
 │            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
-               │ USB ON/OFF      │  UART ON/OFF
+               │ USB ON/OFF      │ UART ON/OFF
 ```
+
+For UART MIDI, connect devices to the TRS-A in/out MIDI connectors. The screen shows the current state of each connection. The encoders are unused.
 
 ### LED
 
-Select **LED** from the main menu. You can select with encoder 2 the different color schemes and adjust the brightness with encoder 1. If you don't want any visual effects because you are not in a party mood, press the keypad 1 key (ON/OFF).
+Select **LED** from the main menu. Encoder 1 adjusts brightness and encoder 2 selects a color scheme; keypad 1 toggles the LEDs.
 
 ```ruby
                │ BRIGHTNESS      │ COLOR SCHEME          │ X               │ X
@@ -400,7 +390,7 @@ Select **LED** from the main menu. You can select with encoder 2 the different c
 
 ### About
 
-The **ABOUT** screen shows the firmware version and the `ID` which is the serial number of the Little Squeaky Machine.
+Select **ABOUT** in the main menu to show the firmware version and the machine's serial number.
 
 ```ruby
                │ X               │ X                     │ X               │ X
