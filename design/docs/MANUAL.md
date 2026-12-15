@@ -179,14 +179,14 @@ Encoder 2 selects Off, X to Filter, Y to Filter, X to Pitch, or Y to Pitch. Filt
 
 An LFO routed to the filter takes precedence over tilt-controlled cutoff.
 
-### LFO 1&2 config
+### ~ LFO 1&2 config
 
 Select **LFO 1&2** in the main menu. Encoders 1 and 3 select the waveforms for LFO 1 and LFO 2; encoders 2 and 4 adjust their cycle times.
 
-```text
-               │ LFO 1 WAVE      │ LFO 1 CYCLE TIME     │ LFO 2 WAVE      │ LFO 2 CYCLE
-               │                 │     ╭────────────╮      │                 │
-│              │                 │     │  LFO 1&2   │      │                 │           │
+```ruby
+               │ LFO 1 WAVE      │ LFO 1 CYCLE TIME      │ LFO 2 WAVE      │ LFO 2 CYCLE
+               │                 │     ╭────────────╮    │                 │
+│              │                 │     │  LFO 1&2   │    │                 │           │
 │             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
 │             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
 │             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
@@ -197,14 +197,14 @@ Select **LFO 1&2** in the main menu. Encoders 1 and 3 select the waveforms for L
 
 Cycle time changes in 0.01-second steps from 0.01 to 655.35 seconds. Zero stops the LFO and is shown as Off. The display shows both waveforms and cycle times.
 
-### LFO 3&4 config
+### ~ LFO 3&4 config
 
 Select **LFO 3&4** in the main menu. Encoders 1 and 3 select the waveforms for LFO 3 and LFO 4; encoders 2 and 4 adjust their cycle times.
 
-```text
-               │ LFO 3 WAVE      │ LFO 3 CYCLE TIME     │ LFO 4 WAVE      │ LFO 4 CYCLE
-               │                 │     ╭────────────╮      │                 │
-│              │                 │     │  LFO 3&4   │      │                 │           │
+```ruby
+               │ LFO 3 WAVE      │ LFO 3 CYCLE TIME      │ LFO 4 WAVE      │ LFO 4 CYCLE
+               │                 │     ╭────────────╮    │                 │
+│              │                 │     │  LFO 3&4   │    │                 │           │
 │             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
 │             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
 │             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
