@@ -1,7 +1,13 @@
-use crate::{REVISION_4, encoder_highlights::ENCODER_LED_IDS};
+use crate::{
+    REVISION_4,
+    encoder_highlights::{ENCODER_LED_IDS, led_color},
+    mapping::INITIAL_LED_COLOR_INDEX,
+    note_leds::render_leds,
+};
 use embassy_futures::select::{Either, select};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
+use embassy_sync::signal::Signal;
 
 use esp_backtrace as _;
 use esp_hal::peripherals::Peripherals;
@@ -10,7 +16,7 @@ use esp_hal::{
     time::Rate,
 };
 use esp_hal_smartled::{RmtSmartLeds, Timing, buffer_size, color_order::Grb};
-use smart_leds::{RGB8, SmartLedsWrite, brightness, colors, gamma};
+use smart_leds::{RGB8, SmartLedsWrite, colors};
 
 // channel for sharing led update message between tasks and processes running on different cores.
 #[derive(Debug)]
@@ -22,6 +28,7 @@ pub struct LedMessage {
 pub static LED_MESSAGE_CHANNEL: Channel<CriticalSectionRawMutex, LedMessage, 10> = Channel::new();
 pub static LED_BRIGHTNESS_CHANNEL: Channel<CriticalSectionRawMutex, u8, 1> = Channel::new();
 pub static LED_POWER_CHANNEL: Channel<CriticalSectionRawMutex, bool, 1> = Channel::new();
+pub static LED_NOTE_COLOR_CHANNEL: Signal<CriticalSectionRawMutex, RGB8> = Signal::new();
 
 // Revision 4 boards lack the first two leds (LED_ID_GENERAL_0/1); logical ids stay
 // the same and are shifted down by this amount when addressing the chain.
@@ -93,13 +100,13 @@ pub async fn led_task() {
 
     let mut brightness_level = INITIAL_BRIGHTNESS;
     let mut leds_enabled = true;
-    if let Err(error) = led.write(brightness(
-        gamma(
-            data.iter()
-                .cloned()
-                .map(|color| if leds_enabled { color } else { colors::BLACK }),
-        ),
+    let mut idle_note_color = led_color(INITIAL_LED_COLOR_INDEX);
+    if let Err(error) = led.write(render_leds(
+        &data,
+        LED_ID_OFFSET,
+        idle_note_color,
         brightness_level,
+        leds_enabled,
     )) {
         esp_println::println!("LED transmission failed: {:?}", error);
     }
@@ -109,23 +116,23 @@ pub async fn led_task() {
             LED_MESSAGE_CHANNEL.receive(),
             select(
                 LED_BRIGHTNESS_CHANNEL.receive(),
-                LED_POWER_CHANNEL.receive(),
+                select(LED_POWER_CHANNEL.receive(), LED_NOTE_COLOR_CHANNEL.wait()),
             ),
         )
         .await
         {
             Either::First(message) => set_led(&mut data, message.id as usize, message.color),
             Either::Second(Either::First(new_brightness)) => brightness_level = new_brightness,
-            Either::Second(Either::Second(enabled)) => leds_enabled = enabled,
+            Either::Second(Either::Second(Either::First(enabled))) => leds_enabled = enabled,
+            Either::Second(Either::Second(Either::Second(color))) => idle_note_color = color,
         }
 
-        if let Err(error) = led.write(brightness(
-            gamma(data.iter().cloned().map(
-                |color| {
-                    if leds_enabled { color } else { colors::BLACK }
-                },
-            )),
+        if let Err(error) = led.write(render_leds(
+            &data,
+            LED_ID_OFFSET,
+            idle_note_color,
             brightness_level,
+            leds_enabled,
         )) {
             esp_println::println!("LED transmission failed: {:?}", error);
         }

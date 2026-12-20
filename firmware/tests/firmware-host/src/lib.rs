@@ -34,6 +34,9 @@ mod dac_volume;
 #[path = "../../../src/encoder_highlights.rs"]
 mod encoder_highlights;
 
+#[path = "../../../src/note_leds.rs"]
+mod note_leds;
+
 #[path = "../../../src/mix_control.rs"]
 mod mix_control;
 

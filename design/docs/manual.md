@@ -25,6 +25,8 @@ The drawings show the controls used in each screen. An X means that the control 
 
 Keypad keys 3 and 4 shift the keyboard from two octaves below to three octaves above its starting position.
 
+Note keys glow dimly in the selected color when idle and brighten when played. Their idle brightness is set to 10% of the selected LED brightness.
+
 The assigned encoder LEDs use the selected LED color. Unused encoders are dim red. LED brightness and on/off settings apply to all encoder LEDs.
 
 Keypad keys 1 and 2 light in the selected color when their menu actions are available. For on/off controls, green means enabled and red means disabled. Keypad keys 3 and 4 use a contrasting color other than red or green. They use darker shades for lower octaves and brighter shades for higher octaves.

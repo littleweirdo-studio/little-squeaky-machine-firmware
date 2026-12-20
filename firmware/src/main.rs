@@ -2,6 +2,7 @@
 #![no_main]
 
 mod led;
+mod note_leds;
 use core::ptr::addr_of_mut;
 
 use crate::led::led_task;

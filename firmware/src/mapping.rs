@@ -26,8 +26,9 @@ use crate::{
     keyboard_input,
     led::{
         INITIAL_BRIGHTNESS, LED_BRIGHTNESS_CHANNEL, LED_MESSAGE_CHANNEL, LED_POWER_CHANNEL,
-        LedMessage,
+        LED_NOTE_COLOR_CHANNEL, LedMessage,
     },
+    note_leds::{REMAP_MIDI, REMAP_MIDI_LED},
     sensor_control::{TiltRoute, normalize_tilt, step_chord_mode},
     shared_flash::SharedFlash,
     synth::{PatchSaveResult, SoundBank},
@@ -174,24 +175,6 @@ struct ActiveNotes {
     notes: [u8; 4],
     len: usize,
 }
-
-#[rustfmt::skip]
-const REMAP_MIDI: [u8; 25] = [
-    99, 00, 08, 09, 17, //00..04
-    01, 02, 10, 11, 19, //05..09
-    03, 04, 99, 12, 99, //10..14
-    99, 05, 13, 14, 18, //15..19
-    06, 07, 15, 16, 99, //20..24
-];
-
-#[rustfmt::skip]
-const REMAP_MIDI_LED: [u8; 25] = [
-    99, 07, 12, 17, 22, //00..04
-    03, 08, 13, 18, 23, //05..09
-    04, 09, 99, 19, 24, //10..14
-    99, 10, 15, 20, 25, //15..19
-    06, 11, 16, 21, 99, //20..24
-];
 
 const VEL: u8 = 70;
 const MIN_KEYPAD_OCTAVE_SHIFT: i8 = -2;
@@ -2705,6 +2688,7 @@ async fn handle_led_show_rotation(
                 (*led_color_index + LED_COLOR_NAMES.len() as u8 - 1) % LED_COLOR_NAMES.len() as u8
             };
             *note_led_color = led_color(*led_color_index);
+            LED_NOTE_COLOR_CHANNEL.signal(*note_led_color);
             set_encoder_led_colors(*led_color_index, encoder_mode).await;
             set_action_key_led_colors(
                 *led_color_index,
