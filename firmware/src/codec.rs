@@ -63,7 +63,7 @@ pub async fn codec_task(i2c_bus: &'static I2c1Bus) {
                     println!("failed to set initial DAC volume: {:?}", error);
                 }
                 let _ = sgtl500
-                    .select_adc_input(driver_sgtl5000::AdcInputSources::LineIn)
+                    .select_adc_input(driver_sgtl5000::AdcInputSources::Microphone)
                     .await;
                 let _ = sgtl500.set_microphone_gain(20).await;
                 let _ = sgtl500.lineout_level(20).await;

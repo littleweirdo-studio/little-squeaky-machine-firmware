@@ -131,7 +131,8 @@ static GROUP_ENVELOPE_ENABLED: AtomicBool = AtomicBool::new(false);
 // Board revision switch: false = revision 3, true = revision 4 (keyboard matrix and leds).
 pub const REVISION_4: bool = true;
 const TOUCH_ENABLED: bool = true;
-const MIX_INPUT: bool = false;
+const USB_MIDI_HW_ENABLED: bool = false;
+const MIX_INPUT: bool = true;
 
 type I2c1Bus = Mutex<NoopRawMutex, esp_hal::i2c::master::I2c<'static, Async>>;
 
@@ -207,7 +208,9 @@ async fn main(spawner: Spawner) {
         return;
     };
     Timer::after(Duration::from_millis(10)).await;
-    spawner.spawn(midi_usb_task(peripherals.USB_FS, peripherals.GPIO20, peripherals.GPIO19).unwrap());
+    if USB_MIDI_HW_ENABLED {
+     spawner.spawn(midi_usb_task(peripherals.USB_FS, peripherals.GPIO20, peripherals.GPIO19).unwrap());
+    }
     Timer::after(Duration::from_millis(10)).await;
     spawner.spawn(midi_uart_task().unwrap());
 
