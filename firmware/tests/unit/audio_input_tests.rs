@@ -164,7 +164,7 @@ fn input_settings_remember_source_gains_and_clamp_at_native_limits() {
 }
 
 #[test]
-fn changing_source_applies_its_gain_and_keeps_microphone_adc_at_15_db() {
+fn changing_source_applies_each_sources_remembered_adc_gain() {
     let state = Rc::new(RefCell::new(State::default()));
     let mut codec = SGTL5000::new(MockI2c(Rc::clone(&state)));
     let mut settings = InputSettings::default();
@@ -174,9 +174,78 @@ fn changing_source_applies_its_gain_and_keeps_microphone_adc_at_15_db() {
     assert_eq!(state.borrow().registers[&CHIP_ANA_ADC_CTRL] & 0xff, 0xbb);
     assert_ne!(state.borrow().registers[&CHIP_ANA_CTRL] & 4, 0);
     settings.step_source();
+    settings.toggle_microphone_gain_stage();
+    settings.step_gain(false);
     run(configure_source(&mut codec, settings)).unwrap();
-    assert_eq!(state.borrow().registers[&CHIP_ANA_ADC_CTRL] & 0xff, 0xaa);
+    assert_eq!(state.borrow().registers[&CHIP_ANA_ADC_CTRL] & 0xff, 0x99);
     assert_eq!(state.borrow().registers[&CHIP_ANA_CTRL] & 4, 0);
+}
+
+#[test]
+fn microphone_gain_stage_selects_independently_adjustable_preamp_and_adc() {
+    let mut settings = InputSettings::default();
+    settings.step_gain(true);
+    assert_eq!(settings.gain_half_db(), 60);
+    settings.toggle_microphone_gain_stage();
+    assert_eq!(settings.gain_half_db(), 30);
+    for _ in 0..20 {
+        settings.step_gain(false);
+    }
+    assert_eq!(settings.gain_half_db(), 0);
+    settings.step_gain(true);
+    assert_eq!(settings.gain_half_db(), 3);
+    for _ in 0..20 {
+        settings.step_gain(true);
+    }
+    assert_eq!(settings.gain_half_db(), 45);
+    settings.step_source();
+    settings.toggle_microphone_gain_stage();
+    assert_eq!(settings.gain_half_db(), 30);
+    settings.step_source();
+    assert_eq!(settings.microphone_gain_stage, MicrophoneGainStage::Adc);
+    assert_eq!(settings.gain_half_db(), 45);
+    settings.toggle_microphone_gain_stage();
+    assert_eq!(settings.gain_half_db(), 60);
+}
+
+#[test]
+fn microphone_bias_is_clamped_remembered_and_applied_only_when_adjusted_for_mic() {
+    let state = Rc::new(RefCell::new(State::default()));
+    state.borrow_mut().registers.insert(CHIP_MIC_CTRL, 0x8301);
+    let mut codec = SGTL5000::new(MockI2c(Rc::clone(&state)));
+    let mut settings = InputSettings::default();
+    assert_eq!(settings.microphone_bias_mv(), 1750);
+    for _ in 0..10 {
+        settings.step_microphone_bias(false);
+    }
+    assert_eq!(settings.microphone_bias_mv(), 1250);
+    for _ in 0..10 {
+        settings.step_microphone_bias(true);
+    }
+    assert_eq!(settings.microphone_bias_mv(), 3000);
+    settings.step_source();
+    settings.step_microphone_bias(false);
+    assert_eq!(settings.microphone_bias_mv(), 3000);
+    settings.step_source();
+    settings.step_microphone_bias(false);
+    run(configure_source(&mut codec, settings)).unwrap();
+    assert_eq!(settings.microphone_bias_mv(), 2750);
+    assert_eq!(state.borrow().registers[&CHIP_MIC_CTRL], 0x8361);
+}
+
+#[test]
+fn configuring_microphone_reports_bias_register_failures() {
+    for fail_on in [3, 4] {
+        let state = Rc::new(RefCell::new(State {
+            fail_on: Some(fail_on),
+            ..State::default()
+        }));
+        let mut codec = SGTL5000::new(MockI2c(state));
+        assert!(matches!(
+            run(configure_source(&mut codec, InputSettings::default())),
+            Err(InputConfigError::I2c(ErrorKind::Bus))
+        ));
+    }
 }
 
 #[test]

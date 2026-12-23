@@ -49,8 +49,9 @@ enforced at link time, but both cores' stack headroom still needs hardware valid
 
 The **INPUT MIX** menu selects Off (the startup default), Software, or Codec mixing,
 the microphone or LINE-IN source, and its codec gain. RX DMA runs only in Software
-mode. Microphone preamp gain starts at 20 dB, with a separate fixed 15 dB ADC gain;
-LINE-IN ADC gain starts at 15 dB. Settings are retained for the session, not saved.
+mode. Microphone preamp gain starts at 20 dB; microphone and LINE-IN ADC gains
+start at 15 dB. Key 1 selects the microphone gain stage, and encoder 4 adjusts
+its bias voltage. Settings are retained for the session, not saved.
 Loud signals can clip when combined, and codec effects may affect the input differently
 between modes. See the [manual](design/docs/manual.md) for gain ranges and controls.
 

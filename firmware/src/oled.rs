@@ -71,8 +71,9 @@ use crate::mapping::{
     GUI_MENU_BUTTON_EVENT_IDENTIFIER, GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER, GUI_MENU_OPTIONS,
     GUI_MENU_ROTATION_EVENT_IDENTIFIER, GuiMenuOption, INITIAL_ENVELOPE_VALUES,
     INITIAL_KEYPAD_OCTAVE_SHIFT, INITIAL_LED_COLOR_INDEX, INITIAL_VOLUME,
-    INPUT_MIX_CHANGED_EVENT_IDENTIFIER, INPUT_MIX_GAIN_EVENT_ID, INPUT_MIX_MENU_OPTION_INDEX,
-    INPUT_MIX_MODE_EVENT_ID, INPUT_MIX_SOURCE_EVENT_ID, INPUT_MIX_STATUS_EVENT_ID,
+    INPUT_MIX_BIAS_EVENT_ID, INPUT_MIX_CHANGED_EVENT_IDENTIFIER, INPUT_MIX_GAIN_EVENT_ID,
+    INPUT_MIX_GAIN_STAGE_EVENT_ID, INPUT_MIX_MENU_OPTION_INDEX, INPUT_MIX_MODE_EVENT_ID,
+    INPUT_MIX_SOURCE_EVENT_ID, INPUT_MIX_STATUS_EVENT_ID,
     KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER, LED_COLOR_NAMES, LED_SHOW_CHANGED_EVENT_IDENTIFIER,
     LED_SHOW_MENU_OPTION_INDEX, LFO_CHANGED_EVENT_IDENTIFIER, LFO1_MENU_OPTION_INDEX,
     LFO2_MENU_OPTION_INDEX, MACHINE_MODE_CHANGED_EVENT_IDENTIFIER, MACHINE_MODE_MENU_OPTION_INDEX,
@@ -920,7 +921,12 @@ where
     D: DrawTarget<Color = BinaryColor>,
 {
     let style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
-    Text::new("■ INPUT MIX ■", Point::new(7, 16), style).draw(display)?;
+    let title = match parameters.status {
+        None => "■ INPUT WAIT ■",
+        Some(0) => "■ INPUT MIX ■",
+        Some(_) => "■ INPUT ERROR ■",
+    };
+    Text::new(title, Point::new(7, 16), style).draw(display)?;
     let mode = match parameters.mode {
         Some(0) => "Off",
         Some(1) => "Software",
@@ -932,22 +938,28 @@ where
         Some(1) => "Line",
         _ => "--",
     };
-    let gain_stage = match parameters.source {
-        Some(0) => "Preamp",
-        Some(1) => "ADC",
+    let gain_stage = match (parameters.source, parameters.gain_stage) {
+        (Some(0), Some(0)) => "Pre[1]",
+        (Some(0), Some(1)) => "ADC[1]",
+        (Some(1), _) => "ADC",
         _ => "Gain",
     };
     let gain = input_mix_gain_text(parameters.gain);
     EncoderDisplay::new(1, Some("Mode"), Some(mode), Point::new(7, 27)).draw(display)?;
     EncoderDisplay::new(2, Some("Source"), Some(source), Point::new(7, 37)).draw(display)?;
     EncoderDisplay::new(3, Some(gain_stage), Some(&gain), Point::new(7, 47)).draw(display)?;
-    let status = match parameters.status {
-        None => "WAIT",
-        Some(0) => "x",
-        Some(_) => "ERROR",
-    };
-    EncoderDisplay::new(4, None, Some(status), Point::new(7, 57)).draw(display)?;
+    if parameters.source == Some(0) {
+        let bias = input_mix_bias_text(parameters.bias);
+        EncoderDisplay::new(4, Some("Bias"), Some(&bias), Point::new(7, 57)).draw(display)?;
+    } else {
+        EncoderDisplay::new(4, None, None, Point::new(7, 57)).draw(display)?;
+    }
     draw_screen_border(display)
+}
+
+fn input_mix_bias_text(bias: Option<u16>) -> String {
+    bias.map(|mv| format!("{}.{:02}V", mv / 1000, (mv % 1000) / 10))
+        .unwrap_or_else(|| "--".to_string())
 }
 
 fn input_mix_gain_text(gain: Option<u16>) -> String {
@@ -1137,6 +1149,8 @@ struct InputMixParameters {
     mode: Option<u16>,
     source: Option<u16>,
     gain: Option<u16>,
+    gain_stage: Option<u16>,
+    bias: Option<u16>,
     status: Option<u16>,
 }
 
@@ -1146,6 +1160,8 @@ impl InputMixParameters {
             INPUT_MIX_MODE_EVENT_ID => self.mode = (value != u16::MAX).then_some(value),
             INPUT_MIX_SOURCE_EVENT_ID => self.source = (value != u16::MAX).then_some(value),
             INPUT_MIX_GAIN_EVENT_ID => self.gain = (value != u16::MAX).then_some(value),
+            INPUT_MIX_GAIN_STAGE_EVENT_ID => self.gain_stage = (value != u16::MAX).then_some(value),
+            INPUT_MIX_BIAS_EVENT_ID => self.bias = (value != u16::MAX).then_some(value),
             INPUT_MIX_STATUS_EVENT_ID => self.status = Some(value),
             _ => {}
         }

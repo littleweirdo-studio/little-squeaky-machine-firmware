@@ -84,6 +84,10 @@ pub const INPUT_MIX_SOURCE_EVENT_ID: u8 = 1;
 pub const INPUT_MIX_GAIN_EVENT_ID: u8 = 2;
 /// Operation status: zero is success, nonzero is an error.
 pub const INPUT_MIX_STATUS_EVENT_ID: u8 = 3;
+/// Selected microphone gain stage: 0 preamp, 1 ADC.
+pub const INPUT_MIX_GAIN_STAGE_EVENT_ID: u8 = 4;
+/// Nominal microphone bias voltage in millivolts.
+pub const INPUT_MIX_BIAS_EVENT_ID: u8 = 5;
 pub const SENSOR_TOUCH_STATE_EVENT: u8 = 0;
 pub const SENSOR_TILT_STATE_EVENT: u8 = 1;
 pub const SENSOR_ROUTE_EVENT: u8 = 2;
@@ -965,6 +969,11 @@ pub async fn mapping_task(storage: SharedFlash) {
             }
             // Key press: handles octave shifts, mode/effect toggles, and note-on actions.
             keyboard_input::KEYPAD_EVENT_DOWN => {
+                if input_mix_menu_active && !gui_menu_open && event.id == FM_KEY_ID {
+                    CODEC_SIGNAL.send(CodecEvent::ToggleMicrophoneGainStage).await;
+                    suppress_key_release = Some(event.id);
+                    continue;
+                }
                 if voice_parameters_active
                     && !gui_menu_open
                     && SAMPLE_SOURCE_ACTIVE.load(Ordering::Acquire)
@@ -1810,6 +1819,7 @@ fn input_mix_rotation(encoder: u8, clockwise: bool) -> Option<CodecEvent> {
         0 => Some(CodecEvent::StepInputMode(clockwise)),
         1 => Some(CodecEvent::StepInputSource(clockwise)),
         2 => Some(CodecEvent::StepInputGain(clockwise)),
+        3 => Some(CodecEvent::StepMicrophoneBias(clockwise)),
         _ => None,
     }
 }

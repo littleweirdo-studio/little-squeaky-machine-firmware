@@ -11,10 +11,11 @@ use esp_println::println;
 
 use little_weirdo_gui::{Event, NAVIGATION_SIGNAL};
 
-use crate::audio_input::{InputMix, InputSettings, InputSource};
+use crate::audio_input::{InputMix, InputSettings, InputSource, MicrophoneGainStage};
 use crate::mapping::{
-    INPUT_MIX_CHANGED_EVENT_IDENTIFIER, INPUT_MIX_GAIN_EVENT_ID, INPUT_MIX_MODE_EVENT_ID,
-    INPUT_MIX_SOURCE_EVENT_ID, INPUT_MIX_STATUS_EVENT_ID,
+    INPUT_MIX_BIAS_EVENT_ID, INPUT_MIX_CHANGED_EVENT_IDENTIFIER, INPUT_MIX_GAIN_EVENT_ID,
+    INPUT_MIX_GAIN_STAGE_EVENT_ID, INPUT_MIX_MODE_EVENT_ID, INPUT_MIX_SOURCE_EVENT_ID,
+    INPUT_MIX_STATUS_EVENT_ID,
 };
 use crate::{I2c1Bus, audio_input, dac_volume::INITIAL_DAC_VOLUME};
 pub use crate::codec_filter_updates::{
@@ -31,6 +32,8 @@ pub enum CodecEvent {
     StepInputMode(bool),
     StepInputSource(bool),
     StepInputGain(bool),
+    StepMicrophoneBias(bool),
+    ToggleMicrophoneGainStage,
     RefreshInput,
 }
 
@@ -72,6 +75,7 @@ async fn request_rx(enabled: bool, sequence: &mut u32) -> bool {
 }
 
 async fn notify_input(settings: InputSettings, error: bool, unknown_mode: bool) {
+    crate::encoder_highlights::update_input_microphone(settings.source == InputSource::Microphone);
     let mode = if unknown_mode {
         u16::MAX
     } else {
@@ -95,6 +99,17 @@ async fn notify_input(settings: InputSettings, error: bool, unknown_mode: bool) 
         (
             INPUT_MIX_GAIN_EVENT_ID,
             if error { u16::MAX } else { settings.gain_half_db() },
+        ),
+        (
+            INPUT_MIX_GAIN_STAGE_EVENT_ID,
+            match settings.microphone_gain_stage {
+                MicrophoneGainStage::Preamp => 0,
+                MicrophoneGainStage::Adc => 1,
+            },
+        ),
+        (
+            INPUT_MIX_BIAS_EVENT_ID,
+            if error { u16::MAX } else { settings.microphone_bias_mv() },
         ),
         (INPUT_MIX_STATUS_EVENT_ID, u16::from(error)),
     ] {
@@ -310,12 +325,14 @@ pub async fn codec_task(i2c_bus: &'static I2c1Bus) {
             }
             CodecEvent::StepInputMode(clockwise)
             | CodecEvent::StepInputSource(clockwise)
-            | CodecEvent::StepInputGain(clockwise) => {
+            | CodecEvent::StepInputGain(clockwise)
+            | CodecEvent::StepMicrophoneBias(clockwise) => {
                 let mut requested = input_settings;
                 match event {
                     CodecEvent::StepInputMode(_) => requested.step_mode(clockwise),
                     CodecEvent::StepInputSource(_) => requested.step_source(),
                     CodecEvent::StepInputGain(_) => requested.step_gain(clockwise),
+                    CodecEvent::StepMicrophoneBias(_) => requested.step_microphone_bias(clockwise),
                     _ => unreachable!("matched an input control event"),
                 }
                 if input_fatal {
@@ -329,6 +346,12 @@ pub async fn codec_task(i2c_bus: &'static I2c1Bus) {
                         input_fatal = !safe_input_off(&mut sgtl500, &mut input_sequence).await;
                         input_error = true;
                     }
+                }
+                notify_input(input_settings, input_error, input_fatal).await;
+            }
+            CodecEvent::ToggleMicrophoneGainStage => {
+                if !input_fatal {
+                    input_settings.toggle_microphone_gain_stage();
                 }
                 notify_input(input_settings, input_error, input_fatal).await;
             }

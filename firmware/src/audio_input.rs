@@ -1,8 +1,9 @@
+use core::sync::atomic::AtomicBool;
 use driver_sgtl5000::{
-    AdcInputSources, DacInput, DapInput, I2sOutput, InputGainError, MicrophoneGain, SGTL5000,
+    AdcInputSources, DacInput, DapInput, I2sOutput, InputGainError, MicrophoneBiasVoltage,
+    MicrophoneGain, SGTL5000,
 };
 use embedded_hal_async::i2c::I2c;
-use core::sync::atomic::AtomicBool;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 
 #[derive(Clone, Copy)]
@@ -55,10 +56,30 @@ pub(crate) enum InputSource {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MicrophoneGainStage {
+    Preamp,
+    Adc,
+}
+
+const MICROPHONE_BIAS_VOLTAGES: [MicrophoneBiasVoltage; 8] = [
+    MicrophoneBiasVoltage::V1_25,
+    MicrophoneBiasVoltage::V1_50,
+    MicrophoneBiasVoltage::V1_75,
+    MicrophoneBiasVoltage::V2_00,
+    MicrophoneBiasVoltage::V2_25,
+    MicrophoneBiasVoltage::V2_50,
+    MicrophoneBiasVoltage::V2_75,
+    MicrophoneBiasVoltage::V3_00,
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct InputSettings {
     pub mode: InputMix,
     pub source: InputSource,
     microphone_gain: MicrophoneGain,
+    microphone_adc_gain: u8,
+    pub microphone_gain_stage: MicrophoneGainStage,
+    microphone_bias: MicrophoneBiasVoltage,
     line_gain: u8,
 }
 
@@ -68,6 +89,9 @@ impl Default for InputSettings {
             mode: InputMix::Off,
             source: InputSource::Microphone,
             microphone_gain: MicrophoneGain::Db20,
+            microphone_adc_gain: 10,
+            microphone_gain_stage: MicrophoneGainStage::Preamp,
+            microphone_bias: MicrophoneBiasVoltage::V1_75,
             line_gain: 10,
         }
     }
@@ -91,7 +115,9 @@ impl InputSettings {
 
     pub fn step_gain(&mut self, clockwise: bool) {
         match self.source {
-            InputSource::Microphone => {
+            InputSource::Microphone
+                if self.microphone_gain_stage == MicrophoneGainStage::Preamp =>
+            {
                 self.microphone_gain = match (self.microphone_gain, clockwise) {
                     (MicrophoneGain::Db0, true) | (MicrophoneGain::Db30, false) => MicrophoneGain::Db20,
                     (MicrophoneGain::Db20, true) | (MicrophoneGain::Db40, false) => MicrophoneGain::Db30,
@@ -99,24 +125,58 @@ impl InputSettings {
                     (MicrophoneGain::Db0 | MicrophoneGain::Db20, false) => MicrophoneGain::Db0,
                 };
             }
-            InputSource::LineIn => {
-                self.line_gain = if clockwise {
-                    self.line_gain.saturating_add(1).min(15)
+            InputSource::Microphone | InputSource::LineIn => {
+                let gain = match self.source {
+                    InputSource::Microphone => &mut self.microphone_adc_gain,
+                    InputSource::LineIn => &mut self.line_gain,
+                };
+                *gain = if clockwise {
+                    gain.saturating_add(1).min(15)
                 } else {
-                    self.line_gain.saturating_sub(1)
+                    gain.saturating_sub(1)
                 };
             }
         }
     }
 
+    pub fn toggle_microphone_gain_stage(&mut self) {
+        if self.source == InputSource::Microphone {
+            self.microphone_gain_stage = match self.microphone_gain_stage {
+                MicrophoneGainStage::Preamp => MicrophoneGainStage::Adc,
+                MicrophoneGainStage::Adc => MicrophoneGainStage::Preamp,
+            };
+        }
+    }
+
+    pub fn step_microphone_bias(&mut self, clockwise: bool) {
+        if self.source == InputSource::Microphone {
+            let index = self.microphone_bias as usize;
+            let next = if clockwise {
+                index.saturating_add(1).min(MICROPHONE_BIAS_VOLTAGES.len() - 1)
+            } else {
+                index.saturating_sub(1)
+            };
+            self.microphone_bias = MICROPHONE_BIAS_VOLTAGES[next];
+        }
+    }
+
+    pub fn microphone_bias_mv(self) -> u16 {
+        1250 + u16::from(self.microphone_bias as u8) * 250
+    }
+
     pub fn gain_half_db(self) -> u16 {
         match self.source {
-            InputSource::Microphone => match self.microphone_gain {
-                MicrophoneGain::Db0 => 0,
-                MicrophoneGain::Db20 => 40,
-                MicrophoneGain::Db30 => 60,
-                MicrophoneGain::Db40 => 80,
-            },
+            InputSource::Microphone
+                if self.microphone_gain_stage == MicrophoneGainStage::Preamp =>
+            {
+                match self.microphone_gain {
+                    MicrophoneGain::Db0 => 0,
+                    MicrophoneGain::Db20 => 40,
+                    MicrophoneGain::Db30 => 60,
+                    MicrophoneGain::Db40 => 80,
+                }
+            }
+            InputSource::Microphone => u16::from(self.microphone_adc_gain) * 3,
             InputSource::LineIn => u16::from(self.line_gain) * 3,
         }
     }
@@ -137,8 +197,12 @@ pub(crate) async fn configure_source<I2C: I2c>(
         .await
         .map_err(InputConfigError::I2c)?;
     codec
+        .set_microphone_bias_voltage(settings.microphone_bias)
+        .await
+        .map_err(InputConfigError::I2c)?;
+    codec
         .set_adc_gain(match settings.source {
-            InputSource::Microphone => 10,
+            InputSource::Microphone => settings.microphone_adc_gain,
             InputSource::LineIn => settings.line_gain,
         })
         .await

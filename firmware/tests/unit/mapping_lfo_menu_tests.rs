@@ -43,7 +43,10 @@ fn input_mix_encoders_send_steps_in_both_directions() {
             input_mix_rotation(2, clockwise),
             Some(CodecEvent::StepInputGain(clockwise))
         );
-        assert_eq!(input_mix_rotation(3, clockwise), None);
+        assert_eq!(
+            input_mix_rotation(3, clockwise),
+            Some(CodecEvent::StepMicrophoneBias(clockwise))
+        );
         assert_eq!(input_mix_rotation(4, clockwise), None);
     }
 }

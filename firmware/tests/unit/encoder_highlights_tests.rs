@@ -52,7 +52,7 @@ fn selected_menus_highlight_their_assigned_encoders() {
         (Filter, [true, true, true, true]),
         (Envelope, [true, true, true, true]),
         (Mix, [true, true, true, true]),
-        (InputMix, [true, true, true, false]),
+        (InputMix, [true, true, true, true]),
         (Distortion, [true, true, false, false]),
         (Delay, [true, true, true, false]),
         (Flanger, [true, true, true, true]),
@@ -213,7 +213,6 @@ fn action_keys_follow_menu_and_group_availability() {
     }
     for option in [
         GuiMenuOption::Mix,
-        GuiMenuOption::InputMix,
         GuiMenuOption::Routing,
         GuiMenuOption::Lfo1,
         GuiMenuOption::Lfo2,
@@ -222,6 +221,10 @@ fn action_keys_follow_menu_and_group_availability() {
     ] {
         assert_eq!(action_keys_active(menu(option), true), [false, false]);
     }
+    assert_eq!(
+        action_keys_active(menu(GuiMenuOption::InputMix), false),
+        [true, false]
+    );
     assert_eq!(
         action_keys_active(menu(GuiMenuOption::Sensors), true),
         [true, true]

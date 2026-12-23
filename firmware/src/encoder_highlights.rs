@@ -176,7 +176,8 @@ fn active_encoders(mode: EncoderMode) -> [bool; 4] {
             | GuiMenuOption::LedShow
             | GuiMenuOption::MachineMode
             | GuiMenuOption::Sensors => [true, true, false, false],
-            GuiMenuOption::Delay | GuiMenuOption::InputMix => [true, true, true, false],
+            GuiMenuOption::Delay => [true, true, true, false],
+            GuiMenuOption::InputMix => [true, true, true, INPUT_MICROPHONE.load(Ordering::Acquire)],
             GuiMenuOption::About | GuiMenuOption::Midi | GuiMenuOption::Patches => [false; 4],
         },
     }
@@ -227,8 +228,15 @@ impl EffectSwitchStates {
     pub(crate) static EFFECT_SWITCH_STATES: EffectSwitchStates = EffectSwitchStates::new();
     pub(crate) static EFFECT_SWITCH_CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
     pub(crate) static FM_ENABLED: AtomicBool = AtomicBool::new(false);
+    static INPUT_MICROPHONE: AtomicBool = AtomicBool::new(true);
     pub(crate) static SAMPLE_SOURCE_ACTIVE: AtomicBool = AtomicBool::new(false);
     static SWITCH_REVISIONS: [AtomicU32; 6] = [const { AtomicU32::new(0) }; 6];
+
+    pub(crate) fn update_input_microphone(microphone: bool) {
+        if INPUT_MICROPHONE.swap(microphone, Ordering::AcqRel) != microphone {
+            EFFECT_SWITCH_CHANGED.signal(());
+        }
+    }
 
     pub(crate) fn update_sample_source(source: SoundSource) {
         SAMPLE_SOURCE_ACTIVE.store(matches!(source, SoundSource::Samples(_)), Ordering::Release);
@@ -307,6 +315,7 @@ pub(crate) fn action_keys_active(mode: EncoderMode, group_selection: bool) -> [b
             GuiMenuOption::Voices => [group_selection, true],
             GuiMenuOption::Envelope => [group_selection, true],
             GuiMenuOption::Filter | GuiMenuOption::Midi => [true, true],
+            GuiMenuOption::InputMix => [INPUT_MICROPHONE.load(Ordering::Acquire), false],
             GuiMenuOption::Distortion
             | GuiMenuOption::Delay
             | GuiMenuOption::Flanger
@@ -314,7 +323,6 @@ pub(crate) fn action_keys_active(mode: EncoderMode, group_selection: bool) -> [b
             | GuiMenuOption::LedShow => [true, false],
             GuiMenuOption::Sensors | GuiMenuOption::MachineMode => [true, true],
             GuiMenuOption::Mix
-            | GuiMenuOption::InputMix
             | GuiMenuOption::Routing
             | GuiMenuOption::Lfo1
             | GuiMenuOption::Lfo2
