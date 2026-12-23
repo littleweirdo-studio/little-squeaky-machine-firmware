@@ -28,6 +28,7 @@ little_weirdo_gui = { path = "../../little-weirdo-gui" }
 usbd-midi = { version = "0.5.1" }
 embedded-graphics = { version = "0.8.2" }
 embedded-storage = "0.3.1"
+embedded-hal-async = "1.0"
 ssd1306 = { version = "0.10.0", features=["async"] }
 embassy-futures = "0.1.2"
 embassy-usb = { version = "0.7.0", default-features = false, features = ["device"] }

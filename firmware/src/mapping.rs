@@ -42,6 +42,8 @@ pub use crate::encoder_highlights::{GuiMenuOption, LED_COLOR_NAMES};
 // Event identifiers used by the mapping and navigation channels.
 pub const CHORD_CHANGED_EVENT_IDENTIFIER: u8 = 248;
 pub const SENSOR_SETTINGS_CHANGED_EVENT_IDENTIFIER: u8 = 220;
+/// Codec-reported input mix state and status; u16::MAX denotes an unknown value.
+pub const INPUT_MIX_CHANGED_EVENT_IDENTIFIER: u8 = 218;
 pub const TILT_SENSOR_EVENT_IDENTIFIER: u8 = 221;
 pub const KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER: u8 = 243;
 pub const ENCODER_USED_EVENT_IDENTIFIER: u8 = 242;
@@ -74,6 +76,14 @@ pub const FILTER_CHANGED_EVENT_IDENTIFIER: u8 = 237;
 // Event-specific IDs; their meanings depend on the event identifier.
 const SURROUND_ENABLED_EVENT_ID: u8 = 0;
 const SURROUND_DEPTH_EVENT_ID: u8 = 1;
+/// Input mix mode: 0 off, 1 software, 2 codec.
+pub const INPUT_MIX_MODE_EVENT_ID: u8 = 0;
+/// Input source: 0 microphone, 1 line.
+pub const INPUT_MIX_SOURCE_EVENT_ID: u8 = 1;
+/// Selected source gain, in half-dB units.
+pub const INPUT_MIX_GAIN_EVENT_ID: u8 = 2;
+/// Operation status: zero is success, nonzero is an error.
+pub const INPUT_MIX_STATUS_EVENT_ID: u8 = 3;
 pub const SENSOR_TOUCH_STATE_EVENT: u8 = 0;
 pub const SENSOR_TILT_STATE_EVENT: u8 = 1;
 pub const SENSOR_ROUTE_EVENT: u8 = 2;
@@ -189,6 +199,7 @@ pub const PATCHES_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption
 pub const SENSOR_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Sensors);
 pub const LED_SHOW_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::LedShow);
 pub const MIX_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Mix);
+pub const INPUT_MIX_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::InputMix);
 pub const INITIAL_LED_COLOR_INDEX: u8 = 17;
 pub const ENVELOPE_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Envelope);
 pub const FLANGER_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Flanger);
@@ -235,6 +246,7 @@ pub const GUI_MENU_OPTIONS: &[GuiMenuOption] = &[
     GuiMenuOption::Lfo2,
     GuiMenuOption::Lfo1,
     GuiMenuOption::Mix,
+    GuiMenuOption::InputMix,
     GuiMenuOption::Filter,
     GuiMenuOption::Envelope,
 ];
@@ -287,6 +299,7 @@ pub async fn mapping_task(storage: SharedFlash) {
     let mut surround_depth = MAX_SURROUND_DEPTH;
     let mut lfo_menu_pair: Option<u8> = None;
     let mut mix_menu_active = false;
+    let mut input_mix_menu_active = false;
     let mut led_show_menu_active = false;
     let mut midi_menu_active = false;
     let mut envelope_menu_active = false;
@@ -418,6 +431,7 @@ pub async fn mapping_task(storage: SharedFlash) {
                         led_show_menu_active = false;
                         envelope_menu_active = false;
                         mix_menu_active = false;
+                        input_mix_menu_active = false;
                         routing_menu_active = false;
                         machine_mode_menu_active = false;
                         lfo_menu_pair = None;
@@ -524,6 +538,7 @@ pub async fn mapping_task(storage: SharedFlash) {
                 voice_parameters_active = selected_menu == GuiMenuOption::Voices;
                 voice_page = VoicePage::default();
                 mix_menu_active = selected_menu == GuiMenuOption::Mix;
+                input_mix_menu_active = selected_menu == GuiMenuOption::InputMix;
                 let selecting_envelope = selected_menu == GuiMenuOption::Envelope;
                 if envelope_edit_mode && !selecting_envelope {
                     envelope_edit_mode = false;
@@ -665,6 +680,9 @@ pub async fn mapping_task(storage: SharedFlash) {
                 }
                 if mix_menu_active {
                     enter_mix_menu(&sender).await;
+                }
+                if input_mix_menu_active {
+                    CODEC_SIGNAL.send(CodecEvent::RefreshInput).await;
                 }
                 if routing_menu_active {
                     enter_routing_menu(&sender).await;
@@ -818,6 +836,12 @@ pub async fn mapping_task(storage: SharedFlash) {
                     .await;
                 } else if mix_menu_active {
                     handle_mix_rotation(&event, &mut volume, &mut dac_volume, &sender).await;
+                } else if input_mix_menu_active {
+                    if let Some(command) =
+                        input_mix_rotation(event.id, event.value == encoder::ENCODER_CLOCKWISE)
+                    {
+                        CODEC_SIGNAL.send(command).await;
+                    }
                 } else if machine_mode_menu_active {
                     handle_machine_mode_rotation(&event, &mut surround_depth, &sender).await;
                 } else if let Some(pair) = lfo_menu_pair {
@@ -1779,6 +1803,15 @@ async fn enter_mix_menu(sender: &crate::LocalMidiPublisher) {
             },
         })
         .await;
+}
+
+fn input_mix_rotation(encoder: u8, clockwise: bool) -> Option<CodecEvent> {
+    match encoder {
+        0 => Some(CodecEvent::StepInputMode(clockwise)),
+        1 => Some(CodecEvent::StepInputSource(clockwise)),
+        2 => Some(CodecEvent::StepInputGain(clockwise)),
+        _ => None,
+    }
 }
 
 async fn enter_routing_menu(sender: &crate::LocalMidiPublisher) {
@@ -3072,3 +3105,7 @@ fn map_fm_rotation(event: &Event) -> Option<(u8, u8)> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/mapping_lfo_menu_tests.rs"]
+mod lfo_menu_tests;

@@ -26,6 +26,7 @@ pub enum GuiMenuOption {
     Midi,
     Patches,
     Sensors,
+    InputMix,
 }
 
 pub const LED_COLOR_NAMES: [&str; 22] = [
@@ -175,7 +176,7 @@ fn active_encoders(mode: EncoderMode) -> [bool; 4] {
             | GuiMenuOption::LedShow
             | GuiMenuOption::MachineMode
             | GuiMenuOption::Sensors => [true, true, false, false],
-            GuiMenuOption::Delay => [true, true, true, false],
+            GuiMenuOption::Delay | GuiMenuOption::InputMix => [true, true, true, false],
             GuiMenuOption::About | GuiMenuOption::Midi | GuiMenuOption::Patches => [false; 4],
         },
     }
@@ -313,6 +314,7 @@ pub(crate) fn action_keys_active(mode: EncoderMode, group_selection: bool) -> [b
             | GuiMenuOption::LedShow => [true, false],
             GuiMenuOption::Sensors | GuiMenuOption::MachineMode => [true, true],
             GuiMenuOption::Mix
+            | GuiMenuOption::InputMix
             | GuiMenuOption::Routing
             | GuiMenuOption::Lfo1
             | GuiMenuOption::Lfo2

@@ -1,0 +1,251 @@
+extern crate std;
+
+use super::*;
+use core::{
+    future::Future,
+    task::{Context, Poll},
+};
+use driver_sgtl5000::registers::*;
+use embedded_hal_async::i2c::{ErrorKind, ErrorType, Operation};
+use std::{
+    cell::RefCell,
+    collections::BTreeMap,
+    rc::Rc,
+    sync::Arc,
+    task::{Wake, Waker},
+    vec::Vec,
+};
+
+#[derive(Default)]
+struct State {
+    registers: BTreeMap<u16, u16>,
+    writes: Vec<(u16, u16)>,
+    calls: usize,
+    fail_on: Option<usize>,
+}
+
+struct MockI2c(Rc<RefCell<State>>);
+
+impl ErrorType for MockI2c {
+    type Error = ErrorKind;
+}
+
+impl I2c for MockI2c {
+    async fn transaction(
+        &mut self,
+        address: u8,
+        operations: &mut [Operation<'_>],
+    ) -> Result<(), Self::Error> {
+        assert_eq!(address, SGTL5000_I2C_ADDR_CS_LOW);
+        let mut state = self.0.borrow_mut();
+        state.calls += 1;
+        if state.fail_on == Some(state.calls) {
+            return Err(ErrorKind::Bus);
+        }
+        match operations {
+            [Operation::Write(bytes)] => {
+                let register = u16::from_be_bytes([bytes[0], bytes[1]]);
+                let value = u16::from_be_bytes([bytes[2], bytes[3]]);
+                state.registers.insert(register, value);
+                state.writes.push((register, value));
+            }
+            [Operation::Write(bytes), Operation::Read(buffer)] => {
+                let register = u16::from_be_bytes([bytes[0], bytes[1]]);
+                buffer.copy_from_slice(
+                    &state
+                        .registers
+                        .get(&register)
+                        .copied()
+                        .unwrap_or(0)
+                        .to_be_bytes(),
+                );
+            }
+            _ => panic!("unexpected I2C operation"),
+        }
+        Ok(())
+    }
+}
+
+struct NoopWake;
+impl Wake for NoopWake {
+    fn wake(self: Arc<Self>) {}
+}
+
+fn run<F: Future>(future: F) -> F::Output {
+    let waker = Waker::from(Arc::new(NoopWake));
+    let mut context = Context::from_waker(&waker);
+    let mut future = std::boxed::Box::pin(future);
+    match future.as_mut().poll(&mut context) {
+        Poll::Ready(value) => value,
+        Poll::Pending => panic!("mock I2C unexpectedly blocked"),
+    }
+}
+
+#[test]
+fn each_mode_selects_adc_capture_and_only_codec_mode_enables_hardware_mix() {
+    for mode in [InputMix::Off, InputMix::Software, InputMix::Codec] {
+        let state = Rc::new(RefCell::new(State::default()));
+        {
+            let mut state = state.borrow_mut();
+            state.registers.insert(CHIP_SSS_CTRL, 0x4373);
+            state.registers.insert(CHIP_I2S_CTRL, 0x0030);
+            state.registers.insert(DAP_CONTROL, 0x0091);
+        }
+        let mut codec = SGTL5000::new(MockI2c(Rc::clone(&state)));
+        run(configure_codec(&mut codec, mode)).unwrap();
+        let state = state.borrow();
+
+        assert_eq!(state.registers[&CHIP_SSS_CTRL], 0x4070);
+        assert_eq!(state.registers[&CHIP_I2S_CTRL], 0x0130);
+        assert_eq!(
+            state.registers[&DAP_CONTROL],
+            if mode == InputMix::Codec {
+                0x0091
+            } else {
+                0x0081
+            }
+        );
+        assert_eq!(state.writes[0], (DAP_CONTROL, 0x0081));
+        if mode == InputMix::Codec {
+            assert_eq!(state.registers[&DAP_MIX_CHAN], 0x8000);
+        } else {
+            assert!(!state.registers.contains_key(&DAP_MIX_CHAN));
+        }
+    }
+}
+
+#[test]
+fn codec_configuration_stops_on_i2c_failure() {
+    let state = Rc::new(RefCell::new(State {
+        fail_on: Some(3),
+        ..State::default()
+    }));
+    let mut codec = SGTL5000::new(MockI2c(Rc::clone(&state)));
+    assert_eq!(
+        run(configure_codec(&mut codec, InputMix::Codec)),
+        Err(ErrorKind::Bus)
+    );
+    let state = state.borrow();
+    assert_eq!(state.writes.len(), 1);
+    assert_eq!(state.writes[0].0, DAP_CONTROL);
+}
+
+#[test]
+fn software_mix_preserves_signed_samples_and_saturates() {
+    assert_eq!(mix_sample(1200, -700), 500);
+    assert_eq!(mix_sample(-2000, 0), -2000);
+    assert_eq!(mix_sample(30_000, 10_000), i16::MAX);
+    assert_eq!(mix_sample(-30_000, -10_000), i16::MIN);
+}
+
+#[test]
+fn input_settings_remember_source_gains_and_clamp_at_native_limits() {
+    let mut settings = InputSettings::default();
+    assert_eq!(settings.mode, InputMix::Off);
+    assert_eq!(settings.source, InputSource::Microphone);
+    assert_eq!(settings.gain_half_db(), 40);
+    settings.step_gain(false);
+    settings.step_gain(false);
+    assert_eq!(settings.gain_half_db(), 0);
+    settings.step_source();
+    assert_eq!(settings.gain_half_db(), 30);
+    for _ in 0..20 {
+        settings.step_gain(true);
+    }
+    assert_eq!(settings.gain_half_db(), 45);
+    settings.step_source();
+    assert_eq!(settings.gain_half_db(), 0);
+    for _ in 0..10 {
+        settings.step_gain(true);
+    }
+    assert_eq!(settings.gain_half_db(), 80);
+    settings.step_source();
+    assert_eq!(settings.gain_half_db(), 45);
+}
+
+#[test]
+fn changing_source_applies_its_gain_and_keeps_microphone_adc_at_15_db() {
+    let state = Rc::new(RefCell::new(State::default()));
+    let mut codec = SGTL5000::new(MockI2c(Rc::clone(&state)));
+    let mut settings = InputSettings::default();
+    settings.step_source();
+    settings.step_gain(true);
+    run(configure_source(&mut codec, settings)).unwrap();
+    assert_eq!(state.borrow().registers[&CHIP_ANA_ADC_CTRL] & 0xff, 0xbb);
+    assert_ne!(state.borrow().registers[&CHIP_ANA_CTRL] & 4, 0);
+    settings.step_source();
+    run(configure_source(&mut codec, settings)).unwrap();
+    assert_eq!(state.borrow().registers[&CHIP_ANA_ADC_CTRL] & 0xff, 0xaa);
+    assert_eq!(state.borrow().registers[&CHIP_ANA_CTRL] & 4, 0);
+}
+
+#[test]
+fn every_mode_transition_disables_the_mixer_before_rerouting() {
+    let modes = [InputMix::Off, InputMix::Software, InputMix::Codec];
+    for from in modes {
+        for to in modes {
+            if from == to {
+                continue;
+            }
+            let state = Rc::new(RefCell::new(State::default()));
+            let mut codec = SGTL5000::new(MockI2c(Rc::clone(&state)));
+            run(configure_codec(&mut codec, from)).unwrap();
+            state.borrow_mut().writes.clear();
+            run(configure_route(&mut codec, to)).unwrap();
+            let state = state.borrow();
+            assert_eq!(state.writes[0].0, DAP_CONTROL);
+            assert_eq!(state.writes[0].1 & 0x10, 0);
+            assert_eq!(state.registers[&CHIP_SSS_CTRL] & 0x03c3, 0x0040);
+            assert_eq!(state.registers[&DAP_CONTROL] & 0x10 != 0, to == InputMix::Codec);
+        }
+    }
+}
+
+#[test]
+fn mixer_can_be_disabled_after_each_partial_codec_route_failure() {
+    let reference = Rc::new(RefCell::new(State::default()));
+    let mut codec = SGTL5000::new(MockI2c(Rc::clone(&reference)));
+    run(configure_route(&mut codec, InputMix::Codec)).unwrap();
+    let transaction_count = reference.borrow().calls;
+
+    for fail_on in 1..=transaction_count {
+        let state = Rc::new(RefCell::new(State {
+            fail_on: Some(fail_on),
+            ..State::default()
+        }));
+        let mut codec = SGTL5000::new(MockI2c(Rc::clone(&state)));
+        assert_eq!(
+            run(configure_route(&mut codec, InputMix::Codec)),
+            Err(ErrorKind::Bus),
+            "transaction {fail_on}"
+        );
+        run(codec.set_dap_mixer_enabled(false)).unwrap();
+        assert_eq!(state.borrow().registers[&DAP_CONTROL] & 0x10, 0);
+    }
+}
+
+#[test]
+fn mode_encoder_cycles_in_both_directions() {
+    let mut settings = InputSettings::default();
+    settings.step_mode(true);
+    assert_eq!(settings.mode, InputMix::Software);
+    settings.step_mode(true);
+    assert_eq!(settings.mode, InputMix::Codec);
+    settings.step_mode(true);
+    assert_eq!(settings.mode, InputMix::Off);
+    settings.step_mode(false);
+    assert_eq!(settings.mode, InputMix::Codec);
+    settings.step_mode(false);
+    assert_eq!(settings.mode, InputMix::Software);
+    settings.step_mode(false);
+    assert_eq!(settings.mode, InputMix::Off);
+}
+
+#[test]
+fn stopped_rx_is_acknowledged_only_after_a_full_tx_ring_is_replaced() {
+    let mut barrier = RxStopBarrier::new(42, 16);
+    assert_eq!(barrier.advance(4), None);
+    assert_eq!(barrier.advance(0), None);
+    assert_eq!(barrier.advance(8), None);
+    assert_eq!(barrier.advance(4), Some(42));
+}

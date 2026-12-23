@@ -16,4 +16,5 @@ smart-leds = "0.4.0"
 serde_json = "1"
 embedded-graphics = "0.8.2"
 embedded-hal-async = "1"
+driver_sgtl5000 = { path = "../../../../driver-sgtl5000" }
 ssd1306 = { version = "0.10.0", features = ["async"] }

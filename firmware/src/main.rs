@@ -9,6 +9,7 @@ use crate::led::led_task;
 
 mod about_display;
 mod codec;
+mod audio_input;
 mod codec_filter_updates;
 mod dac_volume;
 mod display_diff;
@@ -132,7 +133,6 @@ static GROUP_ENVELOPE_ENABLED: AtomicBool = AtomicBool::new(false);
 pub const REVISION_4: bool = true;
 const TOUCH_ENABLED: bool = true;
 const USB_MIDI_HW_ENABLED: bool = false;
-const MIX_INPUT: bool = true;
 
 type I2c1Bus = Mutex<NoopRawMutex, esp_hal::i2c::master::I2c<'static, Async>>;
 

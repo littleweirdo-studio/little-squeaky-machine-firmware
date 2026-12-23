@@ -284,6 +284,16 @@ Digital gain ranges from 0% to 300% in 1% steps. 100% is unity; gains above 100%
 
 Panning ranges from left to right with a center position. Currently, changes made to panning are not saved with the patch; loading a patch restores its stored balance.
 
+### Input Mix
+
+Select **INPUT MIX** separately from Sound Mix. Encoder 1 selects Off, Software, or Codec input mixing; encoder 2 selects Mic or Line; encoder 3 adjusts the selected source's gain. Encoder 4 is unused.
+
+Microphone preamp gain can be 0, 20, 30, or 40 dB. Line ADC gain ranges from 0 to 22.5 dB in 1.5 dB steps. The session defaults are Off, Mic, and 20 dB microphone gain; line ADC gain defaults to 15 dB. These settings are not saved with patches or across restarts.
+
+The microphone also has a fixed 15 dB ADC gain, so 0 dB preamp gain does not mute it. Loud input and synth signals may clip when mixed, and codec effects can sound different between Software and Codec modes.
+
+The display shows the applied settings, not pending changes. **ERROR** indicates an input routing or DMA failure; the firmware attempts to disable mixing and clears the indicator on a successful update. If safe shutdown cannot be confirmed, it attempts to mute outputs and a restart is required. **WAIT** means no status has been received yet.
+
 ## Effects
 
 ### Effect distortion

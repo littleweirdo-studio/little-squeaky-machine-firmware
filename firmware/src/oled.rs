@@ -71,6 +71,8 @@ use crate::mapping::{
     GUI_MENU_BUTTON_EVENT_IDENTIFIER, GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER, GUI_MENU_OPTIONS,
     GUI_MENU_ROTATION_EVENT_IDENTIFIER, GuiMenuOption, INITIAL_ENVELOPE_VALUES,
     INITIAL_KEYPAD_OCTAVE_SHIFT, INITIAL_LED_COLOR_INDEX, INITIAL_VOLUME,
+    INPUT_MIX_CHANGED_EVENT_IDENTIFIER, INPUT_MIX_GAIN_EVENT_ID, INPUT_MIX_MENU_OPTION_INDEX,
+    INPUT_MIX_MODE_EVENT_ID, INPUT_MIX_SOURCE_EVENT_ID, INPUT_MIX_STATUS_EVENT_ID,
     KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER, LED_COLOR_NAMES, LED_SHOW_CHANGED_EVENT_IDENTIFIER,
     LED_SHOW_MENU_OPTION_INDEX, LFO_CHANGED_EVENT_IDENTIFIER, LFO1_MENU_OPTION_INDEX,
     LFO2_MENU_OPTION_INDEX, MACHINE_MODE_CHANGED_EVENT_IDENTIFIER, MACHINE_MODE_MENU_OPTION_INDEX,
@@ -209,6 +211,7 @@ fn gui_menu_item(option: GuiMenuOption) -> (&'static str, GuiMenuIcon) {
         GuiMenuOption::Lfo1 => ("LFO 1&2", GuiMenuIcon::Lfo),
         GuiMenuOption::Routing => ("LFO ROUTING", GuiMenuIcon::Routing),
         GuiMenuOption::Mix => ("SOUND MIX", GuiMenuIcon::Mix),
+        GuiMenuOption::InputMix => ("INPUT MIX", GuiMenuIcon::Mix),
         GuiMenuOption::Envelope => ("ENVELOPES", GuiMenuIcon::Envelope),
    
     }
@@ -912,6 +915,46 @@ where
     draw_screen_border(display)
 }
 
+fn draw_input_mix<D>(display: &mut D, parameters: InputMixParameters) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    Text::new("■ INPUT MIX ■", Point::new(7, 16), style).draw(display)?;
+    let mode = match parameters.mode {
+        Some(0) => "Off",
+        Some(1) => "Software",
+        Some(2) => "Codec",
+        _ => "--",
+    };
+    let source = match parameters.source {
+        Some(0) => "Mic",
+        Some(1) => "Line",
+        _ => "--",
+    };
+    let gain_stage = match parameters.source {
+        Some(0) => "Preamp",
+        Some(1) => "ADC",
+        _ => "Gain",
+    };
+    let gain = input_mix_gain_text(parameters.gain);
+    EncoderDisplay::new(1, Some("Mode"), Some(mode), Point::new(7, 27)).draw(display)?;
+    EncoderDisplay::new(2, Some("Source"), Some(source), Point::new(7, 37)).draw(display)?;
+    EncoderDisplay::new(3, Some(gain_stage), Some(&gain), Point::new(7, 47)).draw(display)?;
+    let status = match parameters.status {
+        None => "WAIT",
+        Some(0) => "x",
+        Some(_) => "ERROR",
+    };
+    EncoderDisplay::new(4, None, Some(status), Point::new(7, 57)).draw(display)?;
+    draw_screen_border(display)
+}
+
+fn input_mix_gain_text(gain: Option<u16>) -> String {
+    gain.map(|value| format!("{}.{} dB", value / 2, (value % 2) * 5))
+        .unwrap_or_else(|| "--".to_string())
+}
+
 fn draw_octave_overlay<D>(display: &mut D, octave_shift: i8) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
@@ -1048,6 +1091,7 @@ enum DisplaySetting {
         first: usize,
     },
     Mix,
+    InputMix,
     About(About),
     Envelope,
     Overdrive,
@@ -1089,6 +1133,26 @@ struct MixParameters {
 }
 
 #[derive(Clone, Copy, Default)]
+struct InputMixParameters {
+    mode: Option<u16>,
+    source: Option<u16>,
+    gain: Option<u16>,
+    status: Option<u16>,
+}
+
+impl InputMixParameters {
+    fn update(&mut self, id: u8, value: u16) {
+        match id {
+            INPUT_MIX_MODE_EVENT_ID => self.mode = (value != u16::MAX).then_some(value),
+            INPUT_MIX_SOURCE_EVENT_ID => self.source = (value != u16::MAX).then_some(value),
+            INPUT_MIX_GAIN_EVENT_ID => self.gain = (value != u16::MAX).then_some(value),
+            INPUT_MIX_STATUS_EVENT_ID => self.status = Some(value),
+            _ => {}
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
 struct FilterParameters {
     enabled: Option<bool>,
     internal_enabled: Option<bool>,
@@ -1123,6 +1187,7 @@ struct DisplayState {
     voice_parameters: VoiceParameters,
     voice_tuning_page: bool,
     mix_parameters: MixParameters,
+    input_mix_parameters: InputMixParameters,
     filter_parameters: FilterParameters,
     routing_values: [Option<u16>; 4],
     machine_mode: Option<SynthMode>,
@@ -1182,6 +1247,7 @@ impl DisplayState {
             voice_parameters: VoiceParameters::default(),
             voice_tuning_page: false,
             mix_parameters: MixParameters::default(),
+            input_mix_parameters: InputMixParameters::default(),
             filter_parameters: FilterParameters::default(),
             routing_values: [None; 4],
             machine_mode: None,
@@ -1560,6 +1626,9 @@ fn draw_screen<D>(
                 state.dac_volume,
                 state.mix_parameters,
             );
+        }
+        Some(DisplaySetting::InputMix) => {
+            let _ = draw_input_mix(display, state.input_mix_parameters);
         }
         Some(DisplaySetting::About(about)) => {
             let _ = about.draw(display);
@@ -2189,6 +2258,9 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus, storage: SharedFlash) {
                                 state.setting = Some(DisplaySetting::Voices);
                             }
                             MIX_MENU_OPTION_INDEX => state.setting = Some(DisplaySetting::Mix),
+                            INPUT_MIX_MENU_OPTION_INDEX => {
+                                state.setting = Some(DisplaySetting::InputMix)
+                            }
                             FILTER_MENU_OPTION_INDEX => {
                                 state.setting = Some(DisplaySetting::Filter)
                             }
@@ -2431,6 +2503,9 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus, storage: SharedFlash) {
                     }
                     _ => esp_println::println!("unknown mix parameter index {}", event.id),
                 },
+                INPUT_MIX_CHANGED_EVENT_IDENTIFIER => {
+                    state.input_mix_parameters.update(event.id, event.value);
+                }
                 // Waveform events carry samples; draw them inline on the voice screen or as a preview.
                 WAVEFORM_CHANGED_EVENT_IDENTIFIER => {
                     if let Some(samples) =

@@ -45,6 +45,20 @@ patch save/resume on the device; host tests do not exercise DMA or flash parking
 Also check patch reload and rapid encoder movement. The main-core stack minimum is
 enforced at link time, but both cores' stack headroom still needs hardware validation.
 
+### Input mixing
+
+The **INPUT MIX** menu selects Off (the startup default), Software, or Codec mixing,
+the microphone or LINE-IN source, and its codec gain. RX DMA runs only in Software
+mode. Microphone preamp gain starts at 20 dB, with a separate fixed 15 dB ADC gain;
+LINE-IN ADC gain starts at 15 dB. Settings are retained for the session, not saved.
+Loud signals can clip when combined, and codec effects may affect the input differently
+between modes. See the [manual](design/docs/manual.md) for gain ranges and controls.
+
+After flashing manually, start at low output volume and compare all three modes and
+both sources with the input alone, synth alone, and both together. Check gain steps,
+both output channels, rapid transitions, codec filter and surround, and serial errors.
+Also check sustained playback, MIDI responsiveness, and patch save/resume.
+
 ### Hardware-in-the-loop (ESP32-S3) synth performance tests
 
 The separate [`firmware_performance/`](firmware_performance/) application benchmarks Little

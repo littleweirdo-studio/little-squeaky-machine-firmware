@@ -46,7 +46,7 @@ use crate::notifications::{
 };
 
 use crate::{
-    MIDI_MESSAGE_CHANNEL, MIX_INPUT, PATCH_SAVE_DMA_PAUSE_CHANNEL, PATCH_SAVE_DMA_PAUSED_CHANNEL,
+    MIDI_MESSAGE_CHANNEL, PATCH_SAVE_DMA_PAUSE_CHANNEL, PATCH_SAVE_DMA_PAUSED_CHANNEL,
     PATCH_SAVE_DMA_RESUMED_CHANNEL, PATCH_SAVE_PARK_READY, PATCH_SAVE_REQUEST_CHANNEL,
     PATCH_SAVE_RESULT_CHANNEL, PATCH_SAVE_RESUME,
     codec_filter_updates::{codec_filter_configuration, signal_filter},
@@ -319,13 +319,40 @@ pub async fn synth_loop(storage: SharedFlash) {
             return;
         }
     };
-    let mut receiver = match i2s_rx.read(rx_buffer) {
-        Ok(r) => r,
-        Err((e, _, _)) => {
-            println!("Failed to start RX DMA: {:?}", e);
-            return;
-        }
-    };
+    let mut rx_idle = Some((i2s_rx, rx_buffer));
+    let mut receiver = None;
+    let mut pending_rx_request = None;
+    let mut rx_stop_barrier: Option<crate::audio_input::RxStopBarrier> = None;
+
+    macro_rules! stop_rx {
+        () => {
+            if let Some(active) = receiver.take() {
+                rx_idle = Some(active.stop());
+            }
+            rx_pending = 0;
+        };
+    }
+
+    macro_rules! start_rx {
+        () => {{
+            if receiver.is_some() {
+                true
+            } else {
+                let (i2s_rx, rx_buffer) = rx_idle.take().expect("stopped RX retains its buffer");
+                match i2s_rx.read(rx_buffer) {
+                    Ok(active) => {
+                        receiver = Some(active);
+                        true
+                    }
+                    Err((error, i2s_rx, rx_buffer)) => {
+                        println!("I2S RX DMA start failed: {:?}", error);
+                        rx_idle = Some((i2s_rx, rx_buffer));
+                        false
+                    }
+                }
+            }
+        }};
+    }
 
     let mut pause_requested = false;
     let mut last_dma_recovery: Option<Instant> = None;
@@ -333,6 +360,34 @@ pub async fn synth_loop(storage: SharedFlash) {
     let mut pending_patch_notification = None;
 
     loop {
+        if let Some(request) = pending_rx_request
+            .take()
+            .or_else(|| crate::audio_input::RX_REQUEST.try_take())
+        {
+            let enabled = request.enabled
+                && crate::audio_input::RX_DESIRED.load(Ordering::Acquire);
+            let success = if enabled && rx_stop_barrier.is_none() {
+                start_rx!()
+            } else {
+                stop_rx!();
+                if !request.enabled {
+                    // Flush previously mixed samples from the TX ring before acknowledging.
+                    rx_stop_barrier = Some(crate::audio_input::RxStopBarrier::new(
+                        request.id,
+                        BUFFER_SIZE,
+                    ));
+                    continue;
+                }
+                !request.enabled
+            };
+            if !success && enabled {
+                crate::audio_input::RX_DESIRED.store(false, Ordering::Release);
+            }
+            crate::audio_input::RX_RESPONSE.signal(crate::audio_input::RxResponse {
+                id: request.id,
+                success,
+            });
+        }
         while let Ok(result) = PATCH_SAVE_RESULT_CHANNEL.try_receive() {
             if let Some(patch) = result.patch {
                 if !synth
@@ -351,8 +406,7 @@ pub async fn synth_loop(storage: SharedFlash) {
             pause_requested = false;
             // Stop both streams before the other core is parked for flash access.
             let (i2s_tx, tx_buffer) = transfer.stop();
-            let (i2s_rx, rx_buffer) = receiver.stop();
-            rx_pending = 0;
+            stop_rx!();
             println!("I2S DMA stopped for patch save");
             if PATCH_SAVE_DMA_PAUSED_CHANNEL.try_send(()).is_err() {
                 println!("I2S DMA pause acknowledgement channel full");
@@ -374,17 +428,10 @@ pub async fn synth_loop(storage: SharedFlash) {
                     return;
                 }
             };
-            receiver = match i2s_rx.read(rx_buffer) {
-                Ok(receiver) => receiver,
-                Err((error, _, _)) => {
-                    println!("I2S RX DMA restart failed after patch save: {:?}", error);
-                    transfer.stop();
-                    if PATCH_SAVE_DMA_RESUMED_CHANNEL.try_send(false).is_err() {
-                        println!("I2S DMA restart status channel full");
-                    }
-                    return;
-                }
-            };
+            if crate::audio_input::RX_DESIRED.load(Ordering::Acquire) && !start_rx!() {
+                crate::audio_input::RX_DESIRED.store(false, Ordering::Release);
+                crate::audio_input::RX_FAULT.signal(());
+            }
             println!("I2S DMA restarted after patch save");
             last_dma_recovery = None;
             last_dma_progress = Instant::now();
@@ -552,18 +599,18 @@ pub async fn synth_loop(storage: SharedFlash) {
             }
         }
         // Drain RX independently so missing input cannot block synthesized output.
-        let rx_avail = receiver.available_bytes();
-        if rx_avail > buffer_receiver.len() - rx_pending {
-            println!("I2S RX staging buffer full; dropping buffered input");
-            rx_pending = 0;
-        }
-        if rx_avail > 0 {
-            let popped = receiver.pop(&mut buffer_receiver[rx_pending..rx_pending + rx_avail]);
-            if MIX_INPUT {
-                rx_pending += popped;
+        if let Some(receiver) = receiver.as_mut() {
+            let rx_avail = receiver.available_bytes();
+            if rx_avail > buffer_receiver.len() - rx_pending {
+                println!("I2S RX staging buffer full; dropping buffered input");
+                rx_pending = 0;
             }
-            if popped != rx_avail {
-                println!("I2S RX DMA short read: {} of {}", popped, rx_avail);
+            if rx_avail > 0 {
+                let popped = receiver.pop(&mut buffer_receiver[rx_pending..rx_pending + rx_avail]);
+                rx_pending += popped;
+                if popped != rx_avail {
+                    println!("I2S RX DMA short read: {} of {}", popped, rx_avail);
+                }
             }
         }
         let tx_avail = transfer.available_bytes();
@@ -580,13 +627,13 @@ pub async fn synth_loop(storage: SharedFlash) {
                 let mut out_l = s_l;
                 let mut out_r = s_r;
 
-                if MIX_INPUT && i < input_frames {
+                if i < input_frames {
                     let rx_l =
                         i16::from_le_bytes([buffer_receiver[base], buffer_receiver[base + 1]]);
                     let rx_r =
                         i16::from_le_bytes([buffer_receiver[base + 2], buffer_receiver[base + 3]]);
-                    out_l = (rx_l as i32 + s_l as i32).clamp(-32768, 32767) as i16;
-                    out_r = (rx_r as i32 + s_r as i32).clamp(-32768, 32767) as i16;
+                    out_l = crate::audio_input::mix_sample(s_l, rx_l);
+                    out_r = crate::audio_input::mix_sample(s_r, rx_r);
                 }
 
                 // Encode to buffer
@@ -608,6 +655,16 @@ pub async fn synth_loop(storage: SharedFlash) {
             }
 
             let pushed = transfer.push(&buffer[..push_len]);
+            if let Some(id) = rx_stop_barrier
+                .as_mut()
+                .and_then(|barrier| barrier.advance(pushed))
+            {
+                rx_stop_barrier = None;
+                crate::audio_input::RX_RESPONSE.signal(crate::audio_input::RxResponse {
+                    id,
+                    success: true,
+                });
+            }
             if pushed > 0 {
                 last_dma_progress = Instant::now();
             }
@@ -623,48 +680,54 @@ pub async fn synth_loop(storage: SharedFlash) {
             }
             let elapsed = (Instant::now() - last_dma_progress).as_micros();
             let dma_result = match select(
-                PATCH_SAVE_DMA_PAUSE_CHANNEL.receive(),
+                crate::audio_input::RX_REQUEST.wait(),
                 select(
-                    Timer::after_micros(DMA_STALL_TIMEOUT_US.saturating_sub(elapsed)),
-                    async {
-                        match select(
-                            receiver.wait_for_available_async(),
-                            transfer.wait_for_available_async(),
-                        )
-                        .await
-                        {
-                            Either::First(result) => result.map_err(Either::First),
-                            Either::Second(result) => result.map_err(Either::Second),
+                    PATCH_SAVE_DMA_PAUSE_CHANNEL.receive(),
+                    select(
+                        Timer::after_micros(DMA_STALL_TIMEOUT_US.saturating_sub(elapsed)),
+                        async {
+                            if let Some(receiver) = receiver.as_mut() {
+                                match select(
+                                    receiver.wait_for_available_async(),
+                                    transfer.wait_for_available_async(),
+                                )
+                                .await
+                                {
+                                    Either::First(result) => result.map_err(Either::First),
+                                    Either::Second(result) => result.map_err(Either::Second),
+                                }
+                            } else {
+                                transfer.wait_for_available_async().await.map_err(Either::Second)
+                            }
                         }
-                    },
+                    ),
                 ),
             )
             .await
             {
-                Either::First(()) => {
+                Either::First(request) => {
+                    pending_rx_request = Some(request);
+                    continue;
+                }
+                Either::Second(Either::First(())) => {
                     pause_requested = true;
                     continue;
                 }
-                Either::Second(Either::Second(Ok(()))) => false,
-                Either::Second(Either::Second(Err(Either::First(error)))) => {
+                Either::Second(Either::Second(Either::Second(Ok(())))) => false,
+                Either::Second(Either::Second(Either::Second(Err(Either::First(error))))) => {
                     println!("I2S RX DMA error: {:?}; restarting RX", error);
-                    let (i2s_rx, rx_buffer) = receiver.stop();
-                    rx_pending = 0;
-                    receiver = match i2s_rx.read(rx_buffer) {
-                        Ok(receiver) => receiver,
-                        Err((error, _, _)) => {
-                            println!("I2S RX DMA recovery restart failed: {:?}", error);
-                            transfer.stop();
-                            return;
-                        }
-                    };
+                    stop_rx!();
+                    if crate::audio_input::RX_DESIRED.load(Ordering::Acquire) && !start_rx!() {
+                        crate::audio_input::RX_DESIRED.store(false, Ordering::Release);
+                        crate::audio_input::RX_FAULT.signal(());
+                    }
                     continue;
                 }
-                Either::Second(Either::Second(Err(Either::Second(error)))) => {
+                Either::Second(Either::Second(Either::Second(Err(Either::Second(error))))) => {
                     println!("I2S TX DMA error: {:?}", error);
                     true
                 }
-                Either::Second(Either::First(())) => {
+                Either::Second(Either::Second(Either::First(()))) => {
                     println!("I2S DMA stalled; restarting");
                     true
                 }
@@ -687,8 +750,7 @@ pub async fn synth_loop(storage: SharedFlash) {
                 }
                 println!("I2S DMA restarting");
                 let (i2s_tx, tx_buffer) = transfer.stop();
-                let (i2s_rx, rx_buffer) = receiver.stop();
-                rx_pending = 0;
+                stop_rx!();
                 transfer = match i2s_tx.write(tx_buffer) {
                     Ok(transfer) => transfer,
                     Err((error, _, _)) => {
@@ -696,14 +758,10 @@ pub async fn synth_loop(storage: SharedFlash) {
                         return;
                     }
                 };
-                receiver = match i2s_rx.read(rx_buffer) {
-                    Ok(receiver) => receiver,
-                    Err((error, _, _)) => {
-                        println!("I2S RX DMA recovery restart failed: {:?}", error);
-                        transfer.stop();
-                        return;
-                    }
-                };
+                if crate::audio_input::RX_DESIRED.load(Ordering::Acquire) && !start_rx!() {
+                    crate::audio_input::RX_DESIRED.store(false, Ordering::Release);
+                    crate::audio_input::RX_FAULT.signal(());
+                }
                 last_dma_recovery = Some(Instant::now());
                 last_dma_progress = Instant::now();
             }
