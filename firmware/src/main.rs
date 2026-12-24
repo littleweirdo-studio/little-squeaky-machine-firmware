@@ -187,7 +187,9 @@ async fn main(spawner: Spawner) {
         .start_app_core(unsafe { &mut *addr_of_mut!(APP_CORE_STACK) }, move || {
             // SAFETY: the only flash writes park this core before accessing flash.
             let storage = unsafe { esp_storage::FlashStorage::new(peripherals.FLASH).multicore_ignore() };
-            if storage.capacity() < 0x0042_0000 {
+            let required_flash_capacity = crate::soundbank_layout::SOUNDBANK_OFFSET as usize
+                + crate::soundbank_layout::SOUNDBANK_SIZE as usize;
+            if storage.capacity() < required_flash_capacity {
                 esp_println::println!("flash capacity too small: {} bytes", storage.capacity());
                 assert!(FLASH_READY.try_send(None).is_ok(), "flash status channel full");
                 return;

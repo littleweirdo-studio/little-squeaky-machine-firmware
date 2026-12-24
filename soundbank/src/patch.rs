@@ -132,9 +132,13 @@ mod tests {
     fn bundled_sample_patches_match_postcard_and_play() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
         let mut samples = BoxedSamples::new();
-        for index in 0..37 {
-            let path = root.join(format!("samples/{index:03}_sample.raw"));
-            samples.add(BoxedSample::new(fs::read(path).unwrap()));
+        for slot in 0..100u8 {
+            let path = root.join(format!("samples/{slot:03}_sample.raw"));
+            assert!(samples.insert(slot, BoxedSample::new(fs::read(path).unwrap())));
+        }
+        for slot in 0..44u8 {
+            let path = root.join(format!("samples/bank1/{slot:03}_sample.raw"));
+            assert!(samples.insert(100 + slot, BoxedSample::new(fs::read(path).unwrap())));
         }
         let samples = Arc::new(samples);
         let waveforms = Arc::new(load_waveforms(&root.join("waveforms")));
@@ -198,7 +202,7 @@ mod tests {
             ));
             tested += 1;
         }
-        assert_eq!(tested, 29);
+        assert_eq!(tested, 136);
     }
 
     #[test]

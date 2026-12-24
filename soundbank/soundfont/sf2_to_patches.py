@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Converts GM presets of a SoundFont 2 file into Little Weirdo sample patches.
+"""Converts all 128 GM presets of a SoundFont 2 file into Little Weirdo patches.
 
 Each preset becomes one patch using the sample nearest middle C (patches have no
 key zones). Samples are resampled to 44.1 kHz as 16-bit mono WAV files; loop
@@ -45,6 +45,140 @@ PRESETS = [  # (GM program, patch name)
     (110, "sf_fiddle"),
     (111, "sf_shanai"),
 ]
+LEGACY_PRESET_COUNT = len(PRESETS)
+
+GM_PRESETS = [  # (GM program, patch name), in General MIDI program order
+    (0, "sf_grand_piano"),
+    (1, "sf_bright_acoustic_piano"),
+    (2, "sf_electric_grand_piano"),
+    (3, "sf_honky_tonk_piano"),
+    (4, "sf_electric_piano"),
+    (5, "sf_electric_piano_2"),
+    (6, "sf_harpsichord"),
+    (7, "sf_clavinet"),
+    (8, "sf_celesta"),
+    (9, "sf_glockenspiel"),
+    (10, "sf_music_box"),
+    (11, "sf_vibraphone"),
+    (12, "sf_marimba"),
+    (13, "sf_xylophone"),
+    (14, "sf_tubular_bells"),
+    (15, "sf_dulcimer"),
+    (16, "sf_drawbar_organ"),
+    (17, "sf_percussive_organ"),
+    (18, "sf_rock_organ"),
+    (19, "sf_church_organ"),
+    (20, "sf_reed_organ"),
+    (21, "sf_accordion"),
+    (22, "sf_harmonica"),
+    (23, "sf_tango_accordion"),
+    (24, "sf_nylon_guitar"),
+    (25, "sf_steel_guitar"),
+    (26, "sf_jazz_guitar"),
+    (27, "sf_clean_guitar"),
+    (28, "sf_muted_guitar"),
+    (29, "sf_overdriven_guitar"),
+    (30, "sf_distortion_guitar"),
+    (31, "sf_guitar_harmonics"),
+    (32, "sf_acoustic_bass"),
+    (33, "sf_fingered_bass"),
+    (34, "sf_picked_bass"),
+    (35, "sf_fretless_bass"),
+    (36, "sf_slap_bass_1"),
+    (37, "sf_slap_bass_2"),
+    (38, "sf_synth_bass_1"),
+    (39, "sf_synth_bass_2"),
+    (40, "sf_violin"),
+    (41, "sf_viola"),
+    (42, "sf_cello"),
+    (43, "sf_contrabass"),
+    (44, "sf_tremolo_strings"),
+    (45, "sf_pizzicato_strings"),
+    (46, "sf_orchestral_harp"),
+    (47, "sf_timpani"),
+    (48, "sf_strings"),
+    (49, "sf_slow_strings"),
+    (50, "sf_synth_strings_1"),
+    (51, "sf_synth_strings_2"),
+    (52, "sf_choir_aahs"),
+    (53, "sf_voice_oohs"),
+    (54, "sf_synth_voice"),
+    (55, "sf_orchestra_hit"),
+    (56, "sf_trumpet"),
+    (57, "sf_trombone"),
+    (58, "sf_tuba"),
+    (59, "sf_muted_trumpet"),
+    (60, "sf_french_horn"),
+    (61, "sf_brass_section"),
+    (62, "sf_synth_brass_1"),
+    (63, "sf_synth_brass_2"),
+    (64, "sf_soprano_sax"),
+    (65, "sf_alto_sax"),
+    (66, "sf_tenor_sax"),
+    (67, "sf_baritone_sax"),
+    (68, "sf_oboe"),
+    (69, "sf_english_horn"),
+    (70, "sf_bassoon"),
+    (71, "sf_clarinet"),
+    (72, "sf_piccolo"),
+    (73, "sf_flute"),
+    (74, "sf_recorder"),
+    (75, "sf_pan_flute"),
+    (76, "sf_blown_bottle"),
+    (77, "sf_shakuhachi"),
+    (78, "sf_whistle"),
+    (79, "sf_ocarina"),
+    (80, "sf_square_lead"),
+    (81, "sf_saw_lead"),
+    (82, "sf_calliope_lead"),
+    (83, "sf_chiff_lead"),
+    (84, "sf_charang_lead"),
+    (85, "sf_voice_lead"),
+    (86, "sf_fifths_lead"),
+    (87, "sf_bass_lead"),
+    (88, "sf_new_age_pad"),
+    (89, "sf_warm_pad"),
+    (90, "sf_polysynth_pad"),
+    (91, "sf_choir_pad"),
+    (92, "sf_bowed_pad"),
+    (93, "sf_metallic_pad"),
+    (94, "sf_halo_pad"),
+    (95, "sf_sweep_pad"),
+    (96, "sf_rain"),
+    (97, "sf_soundtrack"),
+    (98, "sf_crystal"),
+    (99, "sf_atmosphere"),
+    (100, "sf_brightness"),
+    (101, "sf_goblins"),
+    (102, "sf_echoes"),
+    (103, "sf_sci_fi"),
+    (104, "sf_sitar"),
+    (105, "sf_banjo"),
+    (106, "sf_shamisen"),
+    (107, "sf_koto"),
+    (108, "sf_kalimba"),
+    (109, "sf_bagpipe"),
+    (110, "sf_fiddle"),
+    (111, "sf_shanai"),
+    (112, "sf_tinkle_bell"),
+    (113, "sf_agogo"),
+    (114, "sf_steel_drums"),
+    (115, "sf_woodblock"),
+    (116, "sf_taiko_drum"),
+    (117, "sf_melodic_tom"),
+    (118, "sf_synth_drum"),
+    (119, "sf_reverse_cymbal"),
+    (120, "sf_guitar_fret_noise"),
+    (121, "sf_breath_noise"),
+    (122, "sf_seashore"),
+    (123, "sf_bird_tweet"),
+    (124, "sf_telephone_ring"),
+    (125, "sf_helicopter"),
+    (126, "sf_applause"),
+    (127, "sf_gunshot"),
+]
+existing_programs = {program for program, _ in PRESETS}
+PRESETS.extend(preset for preset in GM_PRESETS if preset[0] not in existing_programs)
 
 GEN_ATTACK, GEN_HOLD, GEN_DECAY, GEN_SUSTAIN, GEN_RELEASE = 34, 35, 36, 37, 38
 GEN_KEYRANGE, GEN_INSTRUMENT, GEN_SAMPLEID = 43, 41, 53
@@ -108,11 +242,10 @@ def main():
     shdr = records(lists[(b"pdta", b"shdr")], "<20sIIIIIBbHH")
 
     template = json.loads(TEMPLATE.read_text())
-    samples_dir = SOUNDBANK / "samples" / "src" / "bank0"
     patches_dir = SOUNDBANK / "patches" / "src"
     next_id = first_id
 
-    for program, name in PRESETS:
+    for preset_index, (program, name) in enumerate(PRESETS):
         index = next(
             i for i, p in enumerate(phdr[:-1]) if p[1] == program and p[2] == 0
         )
@@ -155,6 +288,9 @@ def main():
                 out[len(out) - 1 - i] = out[len(out) - 1 - i] * i // fade
         if sys.byteorder == "big":
             out.byteswap()
+        sample_bank = next_id // 100
+        samples_dir = SOUNDBANK / "samples" / "src" / f"bank{sample_bank}"
+        samples_dir.mkdir(parents=True, exist_ok=True)
         with wave.open(str(samples_dir / f"96_sf_{next_id:03}.wav"), "wb") as wav:
             wav.setnchannels(1)
             wav.setsampwidth(2)
@@ -192,12 +328,14 @@ def main():
             }
         }
         # Keep each batch after the existing SoundFont patches.
-        if next_id < 24:
+        if preset_index < 8:
             filename = f"zz_{name}"
-        elif next_id < 29:
+        elif preset_index < 13:
             filename = f"zz_sf_z_{name.removeprefix('sf_')}"
-        else:
+        elif preset_index < LEGACY_PRESET_COUNT:
             filename = f"zz_sf_zz_{name.removeprefix('sf_')}"
+        else:
+            filename = f"zz_sf_zz_z{program:03}_{name.removeprefix('sf_')}"
         (patches_dir / f"{filename}.json").write_text(json.dumps(patch, indent=2) + "\n")
         print(f"{name}: sample {next_id} root {root} frames {len(out)} loop {ls}..{le} env {envelope}")
         next_id += 1

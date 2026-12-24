@@ -1,6 +1,6 @@
 # Soundbank flash layout
 
-The soundbank occupies 4 MiB at flash offset `0x00220000`. It uses 2048-byte
+The soundbank occupies 8 MiB at flash offset `0x00220000`. It uses 2048-byte
 filesystem blocks; larger values span multiple blocks. Waveforms contain 600
 16-bit samples. Samples are stored as 16-bit audio.
 
@@ -19,7 +19,7 @@ Put WAV sources in `soundbank/data/waveforms/src/bank0` through `bank4`, or
 sorted and assigned slots starting at zero. Adding, removing, or renaming a file
 can change later slot numbers, so update any affected patch references.
 Sample IDs are `bank * 100 + slot`. Patch waveform references store a separate
-bank and slot. The 4 MiB partition is shared: it cannot necessarily fit 200
+bank and slot. The 8 MiB partition is shared: it cannot necessarily fit 200
 arbitrarily long samples as well as every waveform. The generator rejects
 images that exceed available filesystem blocks.
 

@@ -10,7 +10,7 @@ pub const SAMPLE_BANKS: u8 = 2;
 pub const SOUNDBANK_SETTINGS_KEY: u32 = 998;
 pub const WAVEFORM_NAMES_KEY: u32 = 999;
 pub const SOUNDBANK_OFFSET: u32 = 0x0022_0000;
-pub const SOUNDBANK_SIZE: u32 = 0x0040_0000;
+pub const SOUNDBANK_SIZE: u32 = 0x0080_0000;
 pub const SOUNDBANK_FORMAT_VERSION: u8 = 1;
 
 /// Metadata stored at `SOUNDBANK_SETTINGS_KEY` in banked soundbank images.

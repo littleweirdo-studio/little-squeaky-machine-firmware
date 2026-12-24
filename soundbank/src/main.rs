@@ -296,11 +296,15 @@ mod tests {
 
     #[test]
     fn patch_bank_preserves_existing_programs_and_includes_sample_patches() {
-        let mut filesystem = WeirdoFileSystem::new(MemoryStorage::new(0x20_0000), 0, 0x20_0000);
+        let mut filesystem = WeirdoFileSystem::new(
+            MemoryStorage::new(SOUNDBANK_SIZE as usize),
+            0,
+            SOUNDBANK_SIZE,
+        );
         filesystem.format();
         let path = format!("{}/data/patches", env!("CARGO_MANIFEST_DIR"));
-        let count = store_items(&mut filesystem, path.clone(), "lwp".to_string(), 100);
-        assert_eq!(count, 38);
+        let count = store_items(&mut filesystem, path.clone(), "lwp".to_string(), 0);
+        assert_eq!(count, 145);
         let mut files: Vec<_> = read_dir(&path)
             .unwrap()
             .map(|entry| entry.unwrap().path())
@@ -310,7 +314,7 @@ mod tests {
         for index in 0..count {
             let mut buffer = [0; 512];
             let len = filesystem
-                .read_key_value(100 + u32::from(index), &mut buffer)
+                .read_key_value(u32::from(index), &mut buffer)
                 .unwrap();
             let patch = Patch::from_postcard(&buffer[..len as usize]).unwrap();
             let source = fs::read(
@@ -332,7 +336,7 @@ mod tests {
             if index == 16 {
                 assert_eq!(patch.name, "sampler_piano_c4");
             }
-            if index >= 17 {
+            if (17..38).contains(&index) {
                 let expected_names = [
                     "sf_acoustic_bass",
                     "sf_electric_piano",
@@ -358,7 +362,7 @@ mod tests {
                 ];
                 assert_eq!(patch.name, expected_names[usize::from(index - 17)]);
             }
-            if index >= 30 {
+            if (30..38).contains(&index) {
                 let expected_sample_ids = [34, 30, 35, 33, 32, 31, 36, 29];
                 match patch.source {
                     SoundSource::Samples(config) => {
@@ -366,6 +370,15 @@ mod tests {
                             config.sample_id,
                             expected_sample_ids[usize::from(index - 30)]
                         );
+                    }
+                    _ => panic!("{} is not a sample patch", patch.name),
+                }
+            }
+            if index >= 38 {
+                assert!(patch.name.starts_with("sf_"));
+                match patch.source {
+                    SoundSource::Samples(config) => {
+                        assert_eq!(config.sample_id, u8::try_from(index - 1).unwrap());
                     }
                     _ => panic!("{} is not a sample patch", patch.name),
                 }
@@ -380,14 +393,18 @@ mod tests {
 
     #[test]
     fn soundfont_samples_remain_readable_in_full_soundbank() {
-        let mut filesystem = WeirdoFileSystem::new(MemoryStorage::new(0x20_0000), 0, 0x20_0000);
+        let mut filesystem = WeirdoFileSystem::new(
+            MemoryStorage::new(SOUNDBANK_SIZE as usize),
+            0,
+            SOUNDBANK_SIZE,
+        );
         filesystem.format();
         let root = env!("CARGO_MANIFEST_DIR");
         store_items(
             &mut filesystem,
             format!("{root}/data/patches"),
             "lwp".into(),
-            100,
+            0,
         );
         store_items(
             &mut filesystem,
@@ -402,17 +419,34 @@ mod tests {
                 "raw".into(),
                 700
             ),
-            37
+            100
         );
-        assert!(filesystem.amount_of_used_blocks() > 0x10_0000 / u32::from(BLOCK_SIZE));
+        assert_eq!(
+            store_items(
+                &mut filesystem,
+                format!("{root}/data/samples/bank1"),
+                "raw".into(),
+                800
+            ),
+            44
+        );
+        assert!(filesystem.amount_of_used_blocks() * u32::from(BLOCK_SIZE) > 0x0040_0000);
         assert!(filesystem.amount_of_free_blocks() > 0);
-        let mut filesystem = WeirdoFileSystem::new(filesystem.storage, 0, 0x20_0000);
-        for index in 16..37 {
+        let mut filesystem = WeirdoFileSystem::new(filesystem.storage, 0, SOUNDBANK_SIZE);
+        for index in 16..100 {
             let expected = fs::read(format!("{root}/data/samples/{index:03}_sample.raw")).unwrap();
             let mut actual = vec![0; expected.len()];
             let len = filesystem.read_key_value(700 + index, &mut actual).unwrap();
             assert_eq!(len as usize, expected.len());
             assert_eq!(actual, expected, "sample {index}");
+        }
+        for slot in 0..44 {
+            let expected =
+                fs::read(format!("{root}/data/samples/bank1/{slot:03}_sample.raw")).unwrap();
+            let mut actual = vec![0; expected.len()];
+            let len = filesystem.read_key_value(800 + slot, &mut actual).unwrap();
+            assert_eq!(len as usize, expected.len());
+            assert_eq!(actual, expected, "bank 1 sample {slot}");
         }
     }
 }
