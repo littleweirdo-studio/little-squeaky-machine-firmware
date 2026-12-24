@@ -192,6 +192,10 @@ pub async fn synth_loop(storage: SharedFlash) {
         sound_bank.is_valid(),
         "invalid or unsupported soundbank; rebuild and reflash"
     );
+    crate::SOUNDBANK_SAMPLE_COUNT.store(
+        u32::from(sound_bank.amount_of_samples),
+        core::sync::atomic::Ordering::Release,
+    );
 
     println!("Soundbank Loaded = {}", sound_bank.name);
 
@@ -234,6 +238,7 @@ pub async fn synth_loop(storage: SharedFlash) {
                 .expect("failed to read sample");
             assert_eq!(size, size_of_value, "inconsistent sample length");
             assert!(samples_on_heap.insert(bank as u8 * 100 + slot, BoxedSample::new(sample)));
+            crate::SOUNDBANK_SAMPLES_LOADED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         }
     }
 
@@ -265,6 +270,7 @@ pub async fn synth_loop(storage: SharedFlash) {
     crate::routing_control::disable_balance_routing(&mut synth);
 
     let initial_patch = synth.control().get_current_patch();
+    crate::SOUNDBANK_READY.store(true, core::sync::atomic::Ordering::Release);
     crate::encoder_highlights::update_sample_source(initial_patch.source);
     let mut state = ControlChangeState {
         tilt_pitch_base_detune: core::array::from_fn(|index| initial_patch.voices[index].detune),

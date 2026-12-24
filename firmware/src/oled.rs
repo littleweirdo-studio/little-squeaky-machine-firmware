@@ -2104,6 +2104,48 @@ where
     draw_screen_border(display)
 }
 
+fn draw_loading_overlay<D>(display: &mut D, progress: u8) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let panel_style = PrimitiveStyle::with_fill(BinaryColor::On);
+    RoundedRectangle::with_equal_corners(
+        Rectangle::new(Point::new(0, 0), Size::new(128, 25)),
+        Size::new(5, 5),
+    )
+    .draw_styled(&panel_style, display)?;
+    let title_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::Off);
+    Text::new("LOADING SAMPLES", Point::new(19, 16), title_style).draw(display)?;
+
+    RoundedRectangle::with_equal_corners(
+        Rectangle::new(Point::new(2, 32), Size::new(124, 28)),
+        Size::new(5, 5),
+    )
+    .draw_styled(&panel_style, display)?;
+    let progress_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::Off);
+    Text::new("Please wait...", Point::new(8, 43), progress_style).draw(display)?;
+    let bar = percentage_bar(progress);
+    Text::new(&bar, Point::new(8, 56), progress_style).draw(display)?;
+    Text::new(
+        &format!("{progress:>3}%"),
+        Point::new(91, 56),
+        progress_style,
+    )
+    .draw(display)?;
+    draw_screen_border(display)
+}
+
+fn soundbank_load_percentage() -> u8 {
+    let total = crate::SOUNDBANK_SAMPLE_COUNT.load(core::sync::atomic::Ordering::Acquire);
+    if total == 0 {
+        return 0;
+    }
+    let loaded = crate::SOUNDBANK_SAMPLES_LOADED
+        .load(core::sync::atomic::Ordering::Relaxed)
+        .min(total);
+    (loaded * 100 / total) as u8
+}
+
 #[embassy_executor::task]
 pub async fn oled_task(i2c_bus: &'static I2c1Bus, storage: SharedFlash) {
     let i2c_dev = I2cDevice::new(i2c_bus);
@@ -2115,7 +2157,12 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus, storage: SharedFlash) {
     let _ = display
         .init_with_addr_mode(ssd1306::command::AddrMode::Horizontal)
         .await;
-
+    let _ = display.clear(BinaryColor::Off);
+    let _ = draw_welcome(&mut display);
+    if !crate::SOUNDBANK_READY.load(core::sync::atomic::Ordering::Acquire) {
+        let progress = soundbank_load_percentage();
+        let _ = draw_loading_overlay(&mut display, progress);
+    }
     let _ = display.flush().await;
 
     Timer::after(Duration::from_millis(1000)).await;
@@ -2204,12 +2251,19 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus, storage: SharedFlash) {
             &gui_menu
         };
         let _ = screen.clear(BinaryColor::Off);
-        draw_screen(
-            &mut screen,
-            welcome_visible,
-            menu_state.gui_open.then_some(visible_menu),
-            &state,
-        );
+        let soundbank_loading = !crate::SOUNDBANK_READY.load(core::sync::atomic::Ordering::Acquire);
+        if soundbank_loading {
+            let _ = draw_welcome(&mut screen);
+            let _ = draw_loading_overlay(&mut screen, soundbank_load_percentage());
+        } else {
+            draw_screen(
+                &mut screen,
+                welcome_visible,
+                menu_state.gui_open.then_some(visible_menu),
+                &state,
+            );
+        }
+
         if let Some(notice) = patch_notice.as_ref() {
             let _ = draw_patch_notice(&mut screen, notice);
         }
@@ -2232,7 +2286,11 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus, storage: SharedFlash) {
             }
         };
         let mut events: [Option<Event>; 50] = core::array::from_fn(|_| None);
-        let mut wait_deadline = welcome_visible.then_some(welcome_deadline);
+        let mut wait_deadline = if soundbank_loading {
+            Some(Instant::now() + Duration::from_millis(100))
+        } else {
+            welcome_visible.then_some(welcome_deadline)
+        };
         for deadline in [
             octave_overlay_deadline,
             chord_mode_overlay_deadline,

@@ -63,7 +63,7 @@ mod tilt;
 use crate::tilt::tilt_task;
 
 //
-use core::sync::atomic::AtomicBool;
+use core::sync::atomic::{AtomicBool, AtomicU32};
 use embassy_executor::Spawner;
 use embassy_sync::{
     blocking_mutex::raw::{CriticalSectionRawMutex, NoopRawMutex},
@@ -123,6 +123,9 @@ static PATCH_SAVE_DMA_PAUSED_CHANNEL: Channel<CriticalSectionRawMutex, (), 1> = 
 static PATCH_SAVE_DMA_RESUMED_CHANNEL: Channel<CriticalSectionRawMutex, bool, 1> = Channel::new();
 static PATCH_SAVE_PARK_READY: AtomicBool = AtomicBool::new(false);
 static PATCH_SAVE_RESUME: AtomicBool = AtomicBool::new(false);
+pub(crate) static SOUNDBANK_READY: AtomicBool = AtomicBool::new(false);
+pub(crate) static SOUNDBANK_SAMPLE_COUNT: AtomicU32 = AtomicU32::new(0);
+pub(crate) static SOUNDBANK_SAMPLES_LOADED: AtomicU32 = AtomicU32::new(0);
 static FLASH_READY: Channel<CriticalSectionRawMutex, Option<SharedFlash>, 1> = Channel::new();
 
 // Leave space for core 0's flash read-modify-write stack buffers.
@@ -221,8 +224,10 @@ async fn main(spawner: Spawner) {
 
     Timer::after(Duration::from_millis(10)).await;
     spawner.spawn(oled_task(i2c_bus, flash).unwrap());
-    Timer::after(Duration::from_millis(10)).await;
 
+    while !SOUNDBANK_READY.load(core::sync::atomic::Ordering::Acquire) {
+        Timer::after(Duration::from_millis(100)).await;
+    }
     spawner.spawn(codec_task(i2c_bus).unwrap());
 
     Timer::after(Duration::from_millis(10)).await;
