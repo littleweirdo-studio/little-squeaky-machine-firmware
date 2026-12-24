@@ -248,6 +248,93 @@ fn zero_effects_input_preserves_synth_output() {
 }
 
 #[test]
+fn input_and_synth_gates_use_independent_signal_levels() {
+    let mut synth = input_test_synth();
+    let mut config = synth.control().noise_gate_settings();
+    config.input_enabled = true;
+    config.synth_enabled = true;
+    config.threshold_db = 48;
+    synth.control().set_noise_gate_settings(config);
+
+    for _ in 0..20_000 {
+        synth.gate_input([20, -10]);
+        synth.clock_and_output();
+    }
+    assert_eq!(synth.gate_input([20, -10]), [0, 0]);
+    let mut gated = [0, 0];
+    for _ in 0..500 {
+        gated = synth.gate_input([1000, -500]);
+        synth.clock_and_output();
+    }
+    assert_eq!(gated, [1000, -500]);
+    config.synth_enabled = false;
+    synth.control().set_noise_gate_settings(config);
+    assert_eq!(synth.gate_input([1000, -500]), [1000, -500]);
+}
+
+#[test]
+fn synth_gate_does_not_gate_effects_input() {
+    let mut original = input_test_synth();
+    let mut gated = input_test_synth();
+    let mut config = gated.control().noise_gate_settings();
+    config.synth_enabled = true;
+    gated.control().set_noise_gate_settings(config);
+    for _ in 0..20_000 {
+        original.clock_and_output();
+        gated.clock_and_output();
+    }
+    for _ in 0..500 {
+        assert_eq!(
+            gated.clock_and_output_with_input(1000),
+            original.clock_and_output_with_input(1000)
+        );
+    }
+}
+
+#[test]
+fn synth_gate_at_full_scale_suppresses_quiet_voices() {
+    let mut original = input_test_synth();
+    let mut gated = input_test_synth();
+    let mut config = gated.control().noise_gate_settings();
+    config.synth_enabled = true;
+    config.threshold_db = 0;
+    gated.control().set_noise_gate_settings(config);
+    for _ in 0..20_000 {
+        gated.clock_and_output();
+        original.clock_and_output();
+    }
+    gated.note_on(60, 127);
+    original.note_on(60, 127);
+    let mut original_peak = 0_i32;
+    let mut gated_peak = 0_i32;
+    for _ in 0..4_000 {
+        original_peak = original_peak.max(i32::from(original.clock_and_output()[0]).abs());
+        gated_peak = gated_peak.max(i32::from(gated.clock_and_output()[0]).abs());
+    }
+    assert!(original_peak > 0);
+    assert_eq!(gated_peak, 0);
+}
+
+#[test]
+fn gate_settings_survive_live_patch_save_and_reload() {
+    let mut synth = input_test_synth();
+    let mut config = synth.control().noise_gate_settings();
+    config.input_enabled = true;
+    config.synth_enabled = true;
+    config.threshold_db = 60;
+    synth.control().set_noise_gate_settings(config);
+    let patch = synth.control().get_current_patch();
+    let mut buffer = [0; 512];
+    let encoded = postcard::to_slice(&patch, &mut buffer).unwrap();
+    let restored = little_weirdo::synth::patch::Patch::from_postcard(encoded).unwrap();
+    assert_eq!(restored.noise_gate, config);
+    assert!(synth.control().replace_stored_patch(0, restored));
+    synth.control().set_noise_gate_settings(Default::default());
+    synth.load_patch(0).unwrap();
+    assert_eq!(synth.control().noise_gate_settings(), config);
+}
+
+#[test]
 fn input_settings_remember_source_gains_and_clamp_at_native_limits() {
     let mut settings = InputSettings::default();
     assert_eq!(settings.mode, InputMix::Off);

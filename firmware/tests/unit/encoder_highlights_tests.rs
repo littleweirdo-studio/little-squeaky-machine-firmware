@@ -53,6 +53,7 @@ fn selected_menus_highlight_their_assigned_encoders() {
         (Envelope, [true, true, true, true]),
         (Mix, [true, true, true, true]),
         (InputMix, [true, true, true, true]),
+        (NoiseGate, [true, false, false, false]),
         (Distortion, [true, true, false, false]),
         (Delay, [true, true, true, false]),
         (Flanger, [true, true, true, true]),
@@ -199,7 +200,11 @@ fn action_keys_follow_menu_and_group_availability() {
         action_keys_active(menu(GuiMenuOption::Envelope), true),
         [true, true]
     );
-    for option in [GuiMenuOption::Filter, GuiMenuOption::Midi] {
+    for option in [
+        GuiMenuOption::Filter,
+        GuiMenuOption::Midi,
+        GuiMenuOption::NoiseGate,
+    ] {
         assert_eq!(action_keys_active(menu(option), false), [true, true]);
     }
     for option in [
@@ -251,10 +256,25 @@ fn toggle_keys_show_their_actual_states() {
         fm: false,
         touch_enabled: true,
         tilt_enabled: false,
+        noise_gate: [None, None],
     };
     let red = RGB8::new(255, 0, 0);
     let green = RGB8::new(0, 255, 0);
     let black = RGB8::new(0, 0, 0);
+    assert_eq!(
+        action_key_colors(17, menu(GuiMenuOption::NoiseGate), false, &switches),
+        [black, black]
+    );
+    switches.noise_gate = [Some(true), Some(false)];
+    assert_eq!(
+        action_key_colors(17, menu(GuiMenuOption::NoiseGate), false, &switches),
+        [green, red]
+    );
+    switches.noise_gate = [Some(false), Some(true)];
+    assert_eq!(
+        action_key_colors(17, menu(GuiMenuOption::NoiseGate), false, &switches),
+        [red, green]
+    );
     assert_eq!(
         action_key_colors(17, menu(GuiMenuOption::Sensors), false, &switches),
         [green, red]

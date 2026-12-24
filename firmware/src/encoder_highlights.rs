@@ -27,6 +27,7 @@ pub enum GuiMenuOption {
     Patches,
     Sensors,
     InputMix,
+    NoiseGate,
 }
 
 pub const LED_COLOR_NAMES: [&str; 22] = [
@@ -177,6 +178,7 @@ fn active_encoders(mode: EncoderMode) -> [bool; 4] {
             | GuiMenuOption::MachineMode
             | GuiMenuOption::Sensors => [true, true, false, false],
             GuiMenuOption::Delay => [true, true, true, false],
+            GuiMenuOption::NoiseGate => [true, false, false, false],
             GuiMenuOption::InputMix => [true, true, true, INPUT_MICROPHONE.load(Ordering::Acquire)],
             GuiMenuOption::About | GuiMenuOption::Midi | GuiMenuOption::Patches => [false; 4],
         },
@@ -314,7 +316,7 @@ pub(crate) fn action_keys_active(mode: EncoderMode, group_selection: bool) -> [b
         EncoderMode::Menu { option, .. } => match option {
             GuiMenuOption::Voices => [group_selection, true],
             GuiMenuOption::Envelope => [group_selection, true],
-            GuiMenuOption::Filter | GuiMenuOption::Midi => [true, true],
+            GuiMenuOption::Filter | GuiMenuOption::Midi | GuiMenuOption::NoiseGate => [true, true],
             GuiMenuOption::InputMix => [INPUT_MICROPHONE.load(Ordering::Acquire), false],
             GuiMenuOption::Distortion
             | GuiMenuOption::Delay
@@ -341,6 +343,7 @@ pub(crate) struct ActionSwitchStates {
     pub(crate) fm: bool,
     pub(crate) touch_enabled: bool,
     pub(crate) tilt_enabled: bool,
+    pub(crate) noise_gate: [Option<bool>; 2],
 }
 
 pub(crate) fn action_key_colors(
@@ -364,6 +367,7 @@ pub(crate) fn action_key_colors(
                 Some(Some(switches.touch_enabled)),
                 Some(Some(switches.tilt_enabled)),
             ],
+            GuiMenuOption::NoiseGate => switches.noise_gate.map(Some),
             _ => [None, None],
         },
         EncoderMode::FmMachineMode => [Some(Some(switches.surround)), Some(Some(switches.fm))],

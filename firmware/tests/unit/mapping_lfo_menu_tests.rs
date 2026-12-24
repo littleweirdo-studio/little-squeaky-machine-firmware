@@ -54,8 +54,13 @@ fn input_mix_encoders_send_steps_in_both_directions() {
 #[test]
 fn input_mix_is_a_separate_menu_option() {
     assert_ne!(INPUT_MIX_MENU_OPTION_INDEX, MIX_MENU_OPTION_INDEX);
+    assert_ne!(INPUT_MIX_MENU_OPTION_INDEX, NOISE_GATE_MENU_OPTION_INDEX);
     assert!(matches!(
         GUI_MENU_OPTIONS[INPUT_MIX_MENU_OPTION_INDEX],
         GuiMenuOption::InputMix
+    ));
+    assert!(matches!(
+        GUI_MENU_OPTIONS[NOISE_GATE_MENU_OPTION_INDEX],
+        GuiMenuOption::NoiseGate
     ));
 }

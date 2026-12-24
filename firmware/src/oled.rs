@@ -19,6 +19,7 @@ use embedded_graphics::text::Text;
 use embedded_graphics_unicodefonts::MONO_6X10;
 use embedded_graphics_unicodefonts::MONO_7X14_BOLD;
 use embedded_graphics_unicodefonts::MONO_8X13;
+use embedded_icon::mdi::size24px::AirFilter;
 use embedded_icon::mdi::size24px::GestureTap;
 use embedded_icon::mdi::size24px::MicrophoneVariant;
 use embedded_icon::{
@@ -78,8 +79,9 @@ use crate::mapping::{
     LED_SHOW_CHANGED_EVENT_IDENTIFIER, LED_SHOW_MENU_OPTION_INDEX, LFO_CHANGED_EVENT_IDENTIFIER,
     LFO1_MENU_OPTION_INDEX, LFO2_MENU_OPTION_INDEX, MACHINE_MODE_CHANGED_EVENT_IDENTIFIER,
     MACHINE_MODE_MENU_OPTION_INDEX, MIDI_CHANGED_EVENT_IDENTIFIER, MIDI_MENU_OPTION_INDEX,
-    MIX_CHANGED_EVENT_IDENTIFIER, MIX_MENU_OPTION_INDEX, OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
-    OVERDRIVE_MODE_EVENT_ID, PATCH_SAVE_EVENT_IDENTIFIER, PATCH_SAVE_STARTED_EVENT_IDENTIFIER,
+    MIX_CHANGED_EVENT_IDENTIFIER, MIX_MENU_OPTION_INDEX, NOISE_GATE_CHANGED_EVENT_IDENTIFIER,
+    NOISE_GATE_MENU_OPTION_INDEX, OVERDRIVE_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_MODE_EVENT_ID,
+    PATCH_SAVE_EVENT_IDENTIFIER, PATCH_SAVE_STARTED_EVENT_IDENTIFIER,
     PATCHES_MENU_OPTION_INDEX, ROUTING_CHANGED_EVENT_IDENTIFIER, ROUTING_MENU_OPTION_INDEX,
     SENSOR_CHORD_MODE_EVENT, SENSOR_MENU_OPTION_INDEX, SENSOR_ROUTE_EVENT,
     SENSOR_SETTINGS_CHANGED_EVENT_IDENTIFIER, SENSOR_TILT_STATE_EVENT,
@@ -115,6 +117,7 @@ enum GuiMenuIcon {
     Distortion,
     Mix,
     Input,
+    NoiseGate,
     Voices,
     Piano,
     Routing,
@@ -148,6 +151,7 @@ impl MenuIcon for GuiMenuIcon {
             Self::Input => {
                 Image::new(&MicrophoneVariant::new(BinaryColor::Off), position).draw(target)
             }
+            Self::NoiseGate =>  Image::new(&AirFilter::new(BinaryColor::Off), position).draw(target),
             Self::Voices => Image::new(&SawtoothWave::new(BinaryColor::Off), position).draw(target),
             Self::Piano => Image::new(&Piano::new(BinaryColor::Off), position).draw(target),
             Self::Lfo => Image::new(&SineWave::new(BinaryColor::Off), position).draw(target),
@@ -210,6 +214,7 @@ fn gui_menu_item(option: GuiMenuOption) -> (&'static str, GuiMenuIcon) {
         GuiMenuOption::Delay => ("FX DELAY", GuiMenuIcon::Delay),
         GuiMenuOption::Flanger => ("FX FLANGER", GuiMenuIcon::Flanger),
         GuiMenuOption::Bitcrunch => ("FX BITCRUNCH", GuiMenuIcon::Bitcrunch),
+        GuiMenuOption::NoiseGate => ("FX NOISE GATE", GuiMenuIcon::NoiseGate),
         GuiMenuOption::Lfo2 => ("LFO 3&4", GuiMenuIcon::Lfo),
         GuiMenuOption::Lfo1 => ("LFO 1&2", GuiMenuIcon::Lfo),
         GuiMenuOption::Routing => ("LFO ROUTING", GuiMenuIcon::Routing),
@@ -949,6 +954,26 @@ where
     draw_screen_border(display)
 }
 
+fn draw_noise_gate<D>(display: &mut D, config: Option<u16>) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = BinaryColor>,
+{
+    let style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    Text::new("■ NOISE GATE ■", Point::new(7, 16), style).draw(display)?;
+    let status = |bit| match config {
+        Some(value) if value & bit != 0 => "On",
+        Some(_) => "Off",
+        None => "--",
+    };
+    let threshold = config
+        .map(|value| format!("-{} dBFS", value >> 2))
+        .unwrap_or_else(|| "--".to_string());
+    EncoderDisplay::new(1, Some("Thresh"), Some(&threshold), Point::new(7, 27)).draw(display)?;
+    Text::new(&format!("[1] Input: {}", status(1)), Point::new(7, 40), style).draw(display)?;
+    Text::new(&format!("[2] Synth: {}", status(2)), Point::new(7, 51), style).draw(display)?;
+    draw_screen_border(display)
+}
+
 fn input_mix_bias_text(bias: Option<u16>) -> String {
     bias.map(|mv| format!("{}.{:02}V", mv / 1000, (mv % 1000) / 10))
         .unwrap_or_else(|| "--".to_string())
@@ -1106,6 +1131,7 @@ enum DisplaySetting {
     },
     Mix,
     InputMix,
+    NoiseGate,
     About(About),
     Envelope,
     Overdrive,
@@ -1206,6 +1232,7 @@ struct DisplayState {
     voice_tuning_page: bool,
     mix_parameters: MixParameters,
     input_mix_parameters: InputMixParameters,
+    noise_gate_config: Option<u16>,
     filter_parameters: FilterParameters,
     routing_values: [Option<u16>; 4],
     machine_mode: Option<SynthMode>,
@@ -1266,6 +1293,7 @@ impl DisplayState {
             voice_tuning_page: false,
             mix_parameters: MixParameters::default(),
             input_mix_parameters: InputMixParameters::default(),
+            noise_gate_config: None,
             filter_parameters: FilterParameters::default(),
             routing_values: [None; 4],
             machine_mode: None,
@@ -1311,6 +1339,7 @@ impl DisplayState {
 
     fn load_patch(&mut self, mut patch: Patch) {
         patch.normalize_filter_configs();
+        self.noise_gate_config = Some(crate::noise_gate_control::encode(patch.noise_gate));
         self.voice_parameters.fm_selection = Default::default();
         let voice = patch.voices[0];
         let group = crate::voice_selection::VoiceSelection::default().group(&patch);
@@ -1434,6 +1463,11 @@ impl DisplayState {
         let value = event.value;
 
         match event.event_identifier {
+            NOISE_GATE_CHANGED_EVENT_IDENTIFIER => {
+                patch.noise_gate.input_enabled = value & 1 != 0;
+                patch.noise_gate.synth_enabled = value & 2 != 0;
+                patch.noise_gate.threshold_db = (value >> 2).min(90) as u8;
+            }
             VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER => match event.id {
                 0 if !patch.fm_config.enabled && value < 500 => {
                     for (index, voice) in patch.voices.iter_mut().enumerate() {
@@ -1666,6 +1700,9 @@ fn draw_screen<D>(
         }
         Some(DisplaySetting::InputMix) => {
             let _ = draw_input_mix(display, state.input_mix_parameters);
+        }
+        Some(DisplaySetting::NoiseGate) => {
+            let _ = draw_noise_gate(display, state.noise_gate_config);
         }
         Some(DisplaySetting::About(about)) => {
             let _ = about.draw(display);
@@ -2312,6 +2349,9 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus, storage: SharedFlash) {
                             INPUT_MIX_MENU_OPTION_INDEX => {
                                 state.setting = Some(DisplaySetting::InputMix)
                             }
+                            NOISE_GATE_MENU_OPTION_INDEX => {
+                                state.setting = Some(DisplaySetting::NoiseGate)
+                            }
                             FILTER_MENU_OPTION_INDEX => {
                                 state.setting = Some(DisplaySetting::Filter)
                             }
@@ -2559,6 +2599,9 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus, storage: SharedFlash) {
                 },
                 INPUT_MIX_CHANGED_EVENT_IDENTIFIER => {
                     state.input_mix_parameters.update(event.id, event.value);
+                }
+                NOISE_GATE_CHANGED_EVENT_IDENTIFIER => {
+                    state.noise_gate_config = Some(event.value);
                 }
                 // Waveform events carry samples; draw them inline on the voice screen or as a preview.
                 WAVEFORM_CHANGED_EVENT_IDENTIFIER => {

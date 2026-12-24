@@ -58,6 +58,10 @@ before the synth effects, gain, and pan. RX DMA runs in both software modes.
 Microphone preamp gain starts at 20 dB; microphone and LINE-IN ADC gains
 start at 15 dB. Key 1 selects the microphone gain stage, and encoder 4 adjusts
 its bias voltage. Settings are retained for the session, not saved.
+Select **NOISE GATE** from the main menu. Keys 1 and 2 toggle the
+independent input and synth gates; encoder 1 adjusts their shared threshold.
+Gate settings are saved with patches. The input gate works in the software
+input modes, not Codec mode. The synth gate acts before the shared effects.
 Loud signals can clip when combined, and codec effects may affect the input differently
 between modes. See the [manual](design/docs/manual.md) for gain ranges and controls.
 

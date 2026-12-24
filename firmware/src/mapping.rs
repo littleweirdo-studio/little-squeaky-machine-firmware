@@ -43,6 +43,7 @@ pub const CHORD_CHANGED_EVENT_IDENTIFIER: u8 = 248;
 pub const SENSOR_SETTINGS_CHANGED_EVENT_IDENTIFIER: u8 = 220;
 /// Codec-reported input mix state and status; u16::MAX denotes an unknown value.
 pub const INPUT_MIX_CHANGED_EVENT_IDENTIFIER: u8 = 218;
+pub const NOISE_GATE_CHANGED_EVENT_IDENTIFIER: u8 = 217;
 pub const TILT_SENSOR_EVENT_IDENTIFIER: u8 = 221;
 pub const KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER: u8 = 243;
 pub const ENCODER_USED_EVENT_IDENTIFIER: u8 = 242;
@@ -203,6 +204,7 @@ pub const SENSOR_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption:
 pub const LED_SHOW_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::LedShow);
 pub const MIX_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Mix);
 pub const INPUT_MIX_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::InputMix);
+pub const NOISE_GATE_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::NoiseGate);
 pub const INITIAL_LED_COLOR_INDEX: u8 = 17;
 pub const ENVELOPE_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Envelope);
 pub const FLANGER_MENU_OPTION_INDEX: usize = gui_menu_option_index(GuiMenuOption::Flanger);
@@ -250,6 +252,7 @@ pub const GUI_MENU_OPTIONS: &[GuiMenuOption] = &[
     GuiMenuOption::Lfo1,
     GuiMenuOption::Mix,
     GuiMenuOption::InputMix,
+    GuiMenuOption::NoiseGate,
     GuiMenuOption::Filter,
     GuiMenuOption::Envelope,
 ];
@@ -284,6 +287,7 @@ pub async fn mapping_task(storage: SharedFlash) {
         .min(usize::from(u8::MAX) + 1);
     let mut patch_selection_mode = false;
     let mut suppress_key_release = None;
+    let mut suppress_gate_key_releases = [false; 2];
     let mut menu_option_selected = false;
     let mut voice_parameters_active = false;
     let mut voice_page = VoicePage::default();
@@ -305,6 +309,7 @@ pub async fn mapping_task(storage: SharedFlash) {
     let mut lfo_menu_pair: Option<u8> = None;
     let mut mix_menu_active = false;
     let mut input_mix_menu_active = false;
+    let mut noise_gate_menu_active = false;
     let mut led_show_menu_active = false;
     let mut midi_menu_active = false;
     let mut envelope_menu_active = false;
@@ -437,6 +442,7 @@ pub async fn mapping_task(storage: SharedFlash) {
                         envelope_menu_active = false;
                         mix_menu_active = false;
                         input_mix_menu_active = false;
+                        noise_gate_menu_active = false;
                         routing_menu_active = false;
                         machine_mode_menu_active = false;
                         lfo_menu_pair = None;
@@ -544,6 +550,7 @@ pub async fn mapping_task(storage: SharedFlash) {
                 voice_page = VoicePage::default();
                 mix_menu_active = selected_menu == GuiMenuOption::Mix;
                 input_mix_menu_active = selected_menu == GuiMenuOption::InputMix;
+                noise_gate_menu_active = selected_menu == GuiMenuOption::NoiseGate;
                 let selecting_envelope = selected_menu == GuiMenuOption::Envelope;
                 if envelope_edit_mode && !selecting_envelope {
                     envelope_edit_mode = false;
@@ -688,6 +695,11 @@ pub async fn mapping_task(storage: SharedFlash) {
                 }
                 if input_mix_menu_active {
                     CODEC_SIGNAL.send(CodecEvent::RefreshInput).await;
+                }
+                if noise_gate_menu_active {
+                    crate::noise_gate_control::GATE_COMMANDS
+                        .send(crate::noise_gate_control::GateCommand::Refresh)
+                        .await;
                 }
                 if routing_menu_active {
                     enter_routing_menu(&sender).await;
@@ -847,6 +859,13 @@ pub async fn mapping_task(storage: SharedFlash) {
                     {
                         CODEC_SIGNAL.send(command).await;
                     }
+                } else if noise_gate_menu_active {
+                    if let Some(command) = crate::noise_gate_control::rotation(
+                        event.id,
+                        event.value == encoder::ENCODER_CLOCKWISE,
+                    ) {
+                        crate::noise_gate_control::GATE_COMMANDS.send(command).await;
+                    }
                 } else if machine_mode_menu_active {
                     handle_machine_mode_rotation(&event, &mut surround_depth, &sender).await;
                 } else if let Some(pair) = lfo_menu_pair {
@@ -970,6 +989,20 @@ pub async fn mapping_task(storage: SharedFlash) {
             }
             // Key press: handles octave shifts, mode/effect toggles, and note-on actions.
             keyboard_input::KEYPAD_EVENT_DOWN => {
+                if noise_gate_menu_active && !gui_menu_open {
+                    let gate_key = match event.id {
+                        FM_KEY_ID => Some((0, crate::noise_gate_control::GateCommand::ToggleInput)),
+                        VOICE_PAGE_KEY_ID => {
+                            Some((1, crate::noise_gate_control::GateCommand::ToggleSynth))
+                        }
+                        _ => None,
+                    };
+                    if let Some((index, command)) = gate_key {
+                        crate::noise_gate_control::GATE_COMMANDS.send(command).await;
+                        suppress_gate_key_releases[index] = true;
+                        continue;
+                    }
+                }
                 if input_mix_menu_active && !gui_menu_open && event.id == FM_KEY_ID {
                     CODEC_SIGNAL
                         .send(CodecEvent::ToggleMicrophoneGainStage)
@@ -1603,6 +1636,17 @@ pub async fn mapping_task(storage: SharedFlash) {
 
             // Key release: sends note-off and clears the corresponding key/effect LED.
             keyboard_input::KEYPAD_EVENT_UP => {
+                let gate_key = match event.id {
+                    FM_KEY_ID => Some(0),
+                    VOICE_PAGE_KEY_ID => Some(1),
+                    _ => None,
+                };
+                if let Some(index) = gate_key {
+                    if suppress_gate_key_releases[index] {
+                        suppress_gate_key_releases[index] = false;
+                        continue;
+                    }
+                }
                 if event.id == VOICE_PAGE_KEY_ID && suppress_voice_page_release {
                     suppress_voice_page_release = false;
                     continue;
@@ -2127,6 +2171,7 @@ async fn set_action_key_led_colors(
         fm: FM_ENABLED.load(Ordering::Acquire),
         touch_enabled: TOUCH_SENSOR_ENABLED.load(Ordering::Acquire),
         tilt_enabled: TILT_SENSOR_ENABLED.load(Ordering::Acquire),
+        noise_gate: crate::noise_gate_control::switch_states(),
     };
     let key_colors = action_key_colors(
         color_index,

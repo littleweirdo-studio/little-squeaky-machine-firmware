@@ -345,6 +345,7 @@ pub async fn synth_loop(storage: SharedFlash) {
             if let Some(active) = receiver.take() {
                 rx_idle = Some(active.stop());
             }
+            synth.reset_input_gate();
             rx_pending = 0;
         };
     }
@@ -376,6 +377,24 @@ pub async fn synth_loop(storage: SharedFlash) {
     let mut pending_patch_notification = None;
 
     loop {
+        while let Ok(command) = crate::noise_gate_control::GATE_COMMANDS.try_receive() {
+            let mut config = synth.control().noise_gate_settings();
+            crate::noise_gate_control::apply(&mut config, command);
+            synth.control().set_noise_gate_settings(config);
+            crate::noise_gate_control::publish_switches(config);
+            if crate::synth_update_queue::SYNTH_UPDATES
+                .try_send(crate::synth_update_queue::SynthNotification::Display(
+                    little_weirdo_gui::Event {
+                        event_identifier: crate::mapping::NOISE_GATE_CHANGED_EVENT_IDENTIFIER,
+                        id: 0,
+                        value: crate::noise_gate_control::encode(config),
+                    },
+                ))
+                .is_err()
+            {
+                println!("noise gate display update dropped: queue full");
+            }
+        }
         if let Some(request) = pending_rx_request
             .take()
             .or_else(|| crate::audio_input::RX_REQUEST.try_take())
@@ -487,6 +506,7 @@ pub async fn synth_loop(storage: SharedFlash) {
                                 }
                                 state.tilt_pitch_offset = 0;
                                 let patch = synth.control().get_current_patch();
+                                crate::noise_gate_control::publish_switches(patch.noise_gate);
                                 crate::encoder_highlights::update_sample_source(patch.source);
                                 state.tilt_pitch_base_detune =
                                     core::array::from_fn(|index| patch.voices[index].detune);
@@ -658,6 +678,11 @@ pub async fn synth_loop(storage: SharedFlash) {
                     [rx_l, rx_r]
                 } else {
                     [0, 0]
+                };
+                let input = if i < input_frames {
+                    synth.gate_input(input)
+                } else {
+                    input
                 };
                 let [out_l, out_r] =
                     crate::audio_input::render_sample(&mut synth, input_mode, input, state.mix_pan);

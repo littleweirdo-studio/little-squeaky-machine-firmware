@@ -33,6 +33,7 @@ use midi_usb::midi_usb_task;
 mod midi_input;
 mod midi_output;
 mod mix_control;
+mod noise_gate_control;
 mod routing_control;
 mod voice_selection;
 

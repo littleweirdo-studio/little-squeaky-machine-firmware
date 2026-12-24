@@ -309,6 +309,19 @@ The microphone preamp and ADC gains both contribute to the signal; neither 0 dB 
 
 The display shows the applied settings, not pending changes. **ERROR** indicates an input routing or DMA failure; the firmware attempts to disable mixing and clears the indicator on a successful update. If safe shutdown cannot be confirmed, it attempts to mute outputs and a restart is required. **WAIT** means no status has been received yet.
 
+### Noise Gate
+
+Select **NOISE GATE** from the main menu. Key 1 toggles the
+input gate, key 2 toggles the independent synth gate, and encoder 1 adjusts
+their shared opening threshold from 0 to -90 dBFS in 3 dB steps
+(clockwise raises the threshold). The key lights show green when a gate is on
+and red when it is off. Both gates start off in older patches; their
+settings are saved with the current patch. The input gate works only in the two
+software input modes, before mixing and effects; Codec input bypasses it. The
+synth gate acts on the voices before the shared effects, leaving effect tails
+and input independent. Gates quiet low-level passages but do not remove noise
+while open. Adjust the threshold for the source to avoid cutting quiet notes.
+
 ## Effects
 
 ### Effect distortion

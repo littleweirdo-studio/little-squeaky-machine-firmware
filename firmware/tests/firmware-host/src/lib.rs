@@ -43,6 +43,9 @@ mod note_leds;
 #[path = "../../../src/mix_control.rs"]
 mod mix_control;
 
+#[path = "../../../src/noise_gate_control.rs"]
+mod noise_gate_control;
+
 #[path = "../../../src/routing_control.rs"]
 mod routing_control;
 
