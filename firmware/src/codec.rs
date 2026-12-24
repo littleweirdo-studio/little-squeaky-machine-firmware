@@ -51,11 +51,12 @@ fn interpolate_filter_control(start: u16, target: u16, step: u16) -> u16 {
     }
 }
 
-async fn request_rx(enabled: bool, sequence: &mut u32) -> bool {
+async fn request_rx(mode: InputMix, sequence: &mut u32) -> bool {
     *sequence = sequence.wrapping_add(1);
     let id = *sequence;
+    let enabled = mode.uses_rx();
     audio_input::RX_DESIRED.store(enabled, Ordering::Release);
-    audio_input::RX_REQUEST.signal(audio_input::RxRequest { id, enabled });
+    audio_input::RX_REQUEST.signal(audio_input::RxRequest { id, mode });
     match with_timeout(Duration::from_secs(5), async {
         loop {
             let response = audio_input::RX_RESPONSE.wait().await;
@@ -81,8 +82,9 @@ async fn notify_input(settings: InputSettings, error: bool, unknown_mode: bool) 
     } else {
         match settings.mode {
             InputMix::Off => 0,
-            InputMix::Software => 1,
+            InputMix::SoftwareNoEffects => 1,
             InputMix::Codec => 2,
+            InputMix::SoftwareEffects => 3,
         }
     };
     let source = if error {
@@ -130,7 +132,7 @@ async fn safe_input_off<I2C: embedded_hal_async::i2c::I2c>(
 where
     I2C::Error: core::fmt::Debug,
 {
-    let rx_stopped = request_rx(false, sequence).await;
+    let rx_stopped = request_rx(InputMix::Off, sequence).await;
     let mixer_disabled = match codec.set_dap_mixer_enabled(false).await {
         Ok(()) => true,
         Err(error) => {
@@ -160,7 +162,7 @@ async fn apply_input<I2C: embedded_hal_async::i2c::I2c>(
 where
     I2C::Error: core::fmt::Debug,
 {
-    if !request_rx(false, sequence).await {
+    if !request_rx(InputMix::Off, sequence).await {
         println!("failed to stop I2S RX before input transition");
         return false;
     }
@@ -182,7 +184,7 @@ where
         println!("failed to configure codec input route: {:?}", error);
         return false;
     }
-    if settings.mode == InputMix::Software && !request_rx(true, sequence).await {
+    if settings.mode.uses_rx() && !request_rx(settings.mode, sequence).await {
         println!("failed to start I2S RX for software input mixing");
         return false;
     }

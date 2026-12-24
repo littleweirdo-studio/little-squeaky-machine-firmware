@@ -286,11 +286,26 @@ Panning ranges from left to right with a center position. Currently, changes mad
 
 ### Input Mix
 
-Select **INPUT MIX** separately from Sound Mix. Encoder 1 selects Off, Software, or Codec input mixing; encoder 2 selects Mic or Line; encoder 3 adjusts the displayed gain. With Mic selected, key 1 switches encoder 3 between microphone preamp and ADC gain, and encoder 4 adjusts the microphone bias voltage. With Line selected, encoder 3 adjusts the line ADC gain; key 1 and encoder 4 have no effect.
+Select **INPUT MIX** separately from Sound Mix. Encoder 1 selects Off, SoftwareNoEffects (`SW No FX`), SoftwareEffects (`SW Effects`), or Codec input mixing; encoder 2 selects Mic or Line; encoder 3 adjusts the displayed gain. SoftwareNoEffects mixes the stereo input after the synth effects. SoftwareEffects averages the input channels to mono and mixes them before the synth effects, gain, and pan. Codec mixes input in the codec. With Mic selected, key 1 switches encoder 3 between microphone preamp and ADC gain, and encoder 4 adjusts the microphone bias voltage. With Line selected, encoder 3 adjusts the line ADC gain; key 1 and encoder 4 have no effect.
+
+
+
+```ruby
+               │ MIXING MODE     │ INPUT SELECT          │ GAIN            │ MIC BIAS
+               │                 │     ╭────────────╮    │                 │
+│              │                 │     │    MIX     │    │                 │                 │
+│             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
+│             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
+│             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
+│            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
+│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
+│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
+               │ GAIN MODES      │ X                     │ - 1 OCTAVE      │ + 1 OCTAVE
+```
 
 Microphone preamp gain can be 0, 20, 30, or 40 dB. Both microphone and line ADC gains range from 0 to 22.5 dB in 1.5 dB steps and are remembered separately. Microphone bias is nominally 1.25 to 3.00 V in 0.25 V steps, subject to the supply voltage. The defaults are Off, Mic, 20 dB microphone preamp, 15 dB ADC gains, and 1.75 V microphone bias. These settings are not saved with patches or across restarts.
 
-The microphone preamp and ADC gains both contribute to the signal; neither 0 dB setting is a mute. Use a bias voltage suitable for the microphone and start at low output volume. Loud input and synth signals may clip when mixed, and codec effects can sound different between Software and Codec modes.
+The microphone preamp and ADC gains both contribute to the signal; neither 0 dB setting is a mute. Use a bias voltage suitable for the microphone and start at low output volume. Loud input and synth signals may clip when mixed, and codec effects can sound different between software and codec modes.
 
 The display shows the applied settings, not pending changes. **ERROR** indicates an input routing or DMA failure; the firmware attempts to disable mixing and clears the indicator on a successful update. If safe shutdown cannot be confirmed, it attempts to mute outputs and a restart is required. **WAIT** means no status has been received yet.
 

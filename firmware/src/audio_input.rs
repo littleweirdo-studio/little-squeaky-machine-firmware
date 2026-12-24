@@ -5,11 +5,12 @@ use driver_sgtl5000::{
 };
 use embedded_hal_async::i2c::I2c;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
+use little_weirdo::{math, synth::Synth};
 
 #[derive(Clone, Copy)]
 pub(crate) struct RxRequest {
     pub id: u32,
-    pub enabled: bool,
+    pub mode: InputMix,
 }
 
 #[derive(Clone, Copy)]
@@ -45,8 +46,15 @@ impl RxStopBarrier {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum InputMix {
     Off,
-    Software,
+    SoftwareNoEffects,
+    SoftwareEffects,
     Codec,
+}
+
+impl InputMix {
+    pub fn uses_rx(self) -> bool {
+        matches!(self, Self::SoftwareNoEffects | Self::SoftwareEffects)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,9 +108,14 @@ impl Default for InputSettings {
 impl InputSettings {
     pub fn step_mode(&mut self, clockwise: bool) {
         self.mode = match (self.mode, clockwise) {
-            (InputMix::Off, true) | (InputMix::Codec, false) => InputMix::Software,
-            (InputMix::Software, true) | (InputMix::Off, false) => InputMix::Codec,
-            (InputMix::Codec, true) | (InputMix::Software, false) => InputMix::Off,
+            (InputMix::Off, true) | (InputMix::SoftwareEffects, false) => {
+                InputMix::SoftwareNoEffects
+            }
+            (InputMix::SoftwareNoEffects, true) | (InputMix::Codec, false) => {
+                InputMix::SoftwareEffects
+            }
+            (InputMix::SoftwareEffects, true) | (InputMix::Off, false) => InputMix::Codec,
+            (InputMix::Codec, true) | (InputMix::SoftwareNoEffects, false) => InputMix::Off,
         };
     }
 
@@ -246,6 +259,41 @@ pub(crate) async fn configure_route<I2C: I2c>(
 
 pub(crate) fn mix_sample(synth: i16, input: i16) -> i16 {
     synth.saturating_add(input)
+}
+
+pub(crate) fn mono_input(left: i16, right: i16) -> i16 {
+    ((i32::from(left) + i32::from(right)) / 2) as i16
+}
+
+pub(crate) fn render_sample(
+    synth: &mut Synth,
+    mode: InputMix,
+    input: [i16; 2],
+    pan: i8,
+) -> [i16; 2] {
+    let [left, right] = match mode {
+        InputMix::SoftwareEffects => {
+            synth.clock_and_output_with_input(mono_input(input[0], input[1]))
+        }
+        InputMix::Off | InputMix::SoftwareNoEffects | InputMix::Codec => synth.clock_and_output(),
+    };
+    // Replace the synth's balance stage using its full-level output channel.
+    let mono = if (left as i32).abs() >= (right as i32).abs() {
+        left
+    } else {
+        right
+    };
+    let output = [
+        math::percentage(mono, (100 - pan.max(0)) as i16),
+        math::percentage(mono, (100 + pan.min(0)) as i16),
+    ];
+    match mode {
+        InputMix::SoftwareNoEffects => [
+            mix_sample(output[0], input[0]),
+            mix_sample(output[1], input[1]),
+        ],
+        InputMix::Off | InputMix::SoftwareEffects | InputMix::Codec => output,
+    }
 }
 
 #[cfg(test)]

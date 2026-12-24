@@ -7,6 +7,13 @@ use core::{
 };
 use driver_sgtl5000::registers::*;
 use embedded_hal_async::i2c::{ErrorKind, ErrorType, Operation};
+use little_weirdo::synth::{
+    data::{
+        patches::{BoxedPatch, BoxedPatches},
+        waveforms::{BoxedWaveform, BoxedWaveforms},
+    },
+    patch::Patch,
+};
 use std::{
     cell::RefCell,
     collections::BTreeMap,
@@ -83,7 +90,12 @@ fn run<F: Future>(future: F) -> F::Output {
 
 #[test]
 fn each_mode_selects_adc_capture_and_only_codec_mode_enables_hardware_mix() {
-    for mode in [InputMix::Off, InputMix::Software, InputMix::Codec] {
+    for mode in [
+        InputMix::Off,
+        InputMix::SoftwareNoEffects,
+        InputMix::SoftwareEffects,
+        InputMix::Codec,
+    ] {
         let state = Rc::new(RefCell::new(State::default()));
         {
             let mut state = state.borrow_mut();
@@ -136,6 +148,103 @@ fn software_mix_preserves_signed_samples_and_saturates() {
     assert_eq!(mix_sample(-2000, 0), -2000);
     assert_eq!(mix_sample(30_000, 10_000), i16::MAX);
     assert_eq!(mix_sample(-30_000, -10_000), i16::MIN);
+}
+
+#[test]
+fn effects_input_downmixes_stereo_without_overflow() {
+    assert_eq!(mono_input(1000, -500), 250);
+    assert_eq!(mono_input(i16::MAX, i16::MAX), i16::MAX);
+    assert_eq!(mono_input(i16::MIN, i16::MIN), i16::MIN);
+    assert_eq!(mono_input(i16::MIN, i16::MAX), 0);
+}
+
+fn input_test_synth() -> Synth {
+    let mut patch: Patch = serde_json::from_slice(include_bytes!(
+        "../../../../little-weirdo/examples/soundbank/synth/patches/original/bass.json"
+    ))
+    .unwrap();
+    for voice in &mut patch.voices {
+        voice.soundbank_index = 0;
+    }
+    for lfo in &mut patch.lfos {
+        lfo.soundbank_index = 0;
+    }
+    patch.routering_config.lfo_to_balance = -1;
+    patch.filter_config.enabled = false;
+    patch.bitcrunch_config.enabled = false;
+    patch.flanger_config.enabled = false;
+    patch.overdrive_config.enabled = true;
+    patch.delay_config.enabled = true;
+    patch.delay_config.delay_time = 1;
+    patch.delay_config.mix_percentage = 100;
+    patch.delay_config.feedback = false;
+    patch.mixer_config.gain_main = 100;
+    patch.digital_gain = 100;
+    let mut patches = BoxedPatches::new();
+    patches.add(BoxedPatch::new(patch));
+    let mut waveforms = BoxedWaveforms::new();
+    waveforms.add(BoxedWaveform::new(include_bytes!(
+        "../../../../little-weirdo/examples/soundbank/synth/waveforms/src/000_sample.raw"
+    )));
+    Synth::new(44_100, 0, Arc::new(patches), Arc::new(waveforms))
+}
+
+#[test]
+fn software_effects_routes_input_through_distortion_and_delay() {
+    let mut dry = input_test_synth();
+    let mut wet = input_test_synth();
+    assert_eq!(
+        render_sample(&mut dry, InputMix::SoftwareNoEffects, [10_000, 6_000], 0),
+        [10_000, 6_000]
+    );
+    assert_eq!(
+        render_sample(&mut wet, InputMix::SoftwareEffects, [10_000, 6_000], 0),
+        [2_000, 2_000]
+    );
+
+    let mut heard_echo = false;
+    for _ in 0..50 {
+        assert_eq!(
+            render_sample(&mut dry, InputMix::SoftwareNoEffects, [0, 0], 0),
+            [0, 0]
+        );
+        heard_echo |= render_sample(&mut wet, InputMix::SoftwareEffects, [0, 0], 0) != [0, 0];
+    }
+    assert!(heard_echo);
+}
+
+#[test]
+fn input_modes_apply_output_pan_only_to_effects_route() {
+    let mut dry = input_test_synth();
+    let mut wet = input_test_synth();
+    assert_eq!(
+        render_sample(&mut dry, InputMix::SoftwareNoEffects, [10_000, 6_000], 100),
+        [10_000, 6_000]
+    );
+    assert_eq!(
+        render_sample(&mut wet, InputMix::SoftwareEffects, [10_000, 6_000], 100),
+        [0, 2_000]
+    );
+    for mode in [InputMix::Off, InputMix::Codec] {
+        assert_eq!(
+            render_sample(&mut input_test_synth(), mode, [10_000, 6_000], 0),
+            [0, 0]
+        );
+    }
+}
+
+#[test]
+fn zero_effects_input_preserves_synth_output() {
+    let mut original = input_test_synth();
+    let mut with_input = input_test_synth();
+    original.note_on(60, 127);
+    with_input.note_on(60, 127);
+    for _ in 0..1000 {
+        assert_eq!(
+            original.clock_and_output(),
+            with_input.clock_and_output_with_input(0)
+        );
+    }
 }
 
 #[test]
@@ -250,7 +359,12 @@ fn configuring_microphone_reports_bias_register_failures() {
 
 #[test]
 fn every_mode_transition_disables_the_mixer_before_rerouting() {
-    let modes = [InputMix::Off, InputMix::Software, InputMix::Codec];
+    let modes = [
+        InputMix::Off,
+        InputMix::SoftwareNoEffects,
+        InputMix::SoftwareEffects,
+        InputMix::Codec,
+    ];
     for from in modes {
         for to in modes {
             if from == to {
@@ -297,7 +411,9 @@ fn mixer_can_be_disabled_after_each_partial_codec_route_failure() {
 fn mode_encoder_cycles_in_both_directions() {
     let mut settings = InputSettings::default();
     settings.step_mode(true);
-    assert_eq!(settings.mode, InputMix::Software);
+    assert_eq!(settings.mode, InputMix::SoftwareNoEffects);
+    settings.step_mode(true);
+    assert_eq!(settings.mode, InputMix::SoftwareEffects);
     settings.step_mode(true);
     assert_eq!(settings.mode, InputMix::Codec);
     settings.step_mode(true);
@@ -305,9 +421,19 @@ fn mode_encoder_cycles_in_both_directions() {
     settings.step_mode(false);
     assert_eq!(settings.mode, InputMix::Codec);
     settings.step_mode(false);
-    assert_eq!(settings.mode, InputMix::Software);
+    assert_eq!(settings.mode, InputMix::SoftwareEffects);
+    settings.step_mode(false);
+    assert_eq!(settings.mode, InputMix::SoftwareNoEffects);
     settings.step_mode(false);
     assert_eq!(settings.mode, InputMix::Off);
+}
+
+#[test]
+fn only_software_modes_enable_rx() {
+    assert!(!InputMix::Off.uses_rx());
+    assert!(InputMix::SoftwareNoEffects.uses_rx());
+    assert!(InputMix::SoftwareEffects.uses_rx());
+    assert!(!InputMix::Codec.uses_rx());
 }
 
 #[test]

@@ -19,6 +19,7 @@ use embedded_graphics_unicodefonts::MONO_6X10;
 use embedded_graphics_unicodefonts::MONO_7X14_BOLD;
 use embedded_graphics_unicodefonts::MONO_8X13;
 use embedded_icon::mdi::size24px::GestureTap;
+use embedded_icon::mdi::size24px::MicrophoneVariant;
 use embedded_icon::{
     NewIcon,
     mdi::size24px::{
@@ -114,6 +115,7 @@ enum GuiMenuIcon {
     Filter,
     Distortion,
     Mix,
+    Input,
     Voices,
     Piano,
     Routing,
@@ -146,6 +148,7 @@ impl MenuIcon for GuiMenuIcon {
             Self::Delay => Image::new(&AccessPoint::new(BinaryColor::Off), position).draw(target),
             Self::Distortion => Image::new(&HeatWave::new(BinaryColor::Off), position).draw(target),
             Self::Mix => Image::new(&TuneVertical::new(BinaryColor::Off), position).draw(target),
+            Self::Input => Image::new(&MicrophoneVariant::new(BinaryColor::Off), position).draw(target),
             Self::Voices => Image::new(&SawtoothWave::new(BinaryColor::Off), position).draw(target),
             Self::Piano => Image::new(&Piano::new(BinaryColor::Off), position).draw(target),
             Self::Lfo => Image::new(&SineWave::new(BinaryColor::Off), position).draw(target),
@@ -212,7 +215,7 @@ fn gui_menu_item(option: GuiMenuOption) -> (&'static str, GuiMenuIcon) {
         GuiMenuOption::Lfo1 => ("LFO 1&2", GuiMenuIcon::Lfo),
         GuiMenuOption::Routing => ("LFO ROUTING", GuiMenuIcon::Routing),
         GuiMenuOption::Mix => ("SOUND MIX", GuiMenuIcon::Mix),
-        GuiMenuOption::InputMix => ("INPUT MIX", GuiMenuIcon::Mix),
+        GuiMenuOption::InputMix => ("INPUT MIX", GuiMenuIcon::Input),
         GuiMenuOption::Envelope => ("ENVELOPES", GuiMenuIcon::Envelope),
    
     }
@@ -929,8 +932,9 @@ where
     Text::new(title, Point::new(7, 16), style).draw(display)?;
     let mode = match parameters.mode {
         Some(0) => "Off",
-        Some(1) => "Software",
+        Some(1) => "SW No FX",
         Some(2) => "Codec",
+        Some(3) => "SW Effects",
         _ => "--",
     };
     let source = match parameters.source {

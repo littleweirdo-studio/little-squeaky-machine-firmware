@@ -18,7 +18,6 @@ use esp_hal::{
 use esp_println::println;
 use little_weirdo::synth::noise::NoiseKind;
 use little_weirdo::{
-    math,
     synth::{
         self, Synth,
         data::{
@@ -321,6 +320,7 @@ pub async fn synth_loop(storage: SharedFlash) {
     };
     let mut rx_idle = Some((i2s_rx, rx_buffer));
     let mut receiver = None;
+    let mut input_mode = crate::audio_input::InputMix::Off;
     let mut pending_rx_request = None;
     let mut rx_stop_barrier: Option<crate::audio_input::RxStopBarrier> = None;
 
@@ -364,13 +364,13 @@ pub async fn synth_loop(storage: SharedFlash) {
             .take()
             .or_else(|| crate::audio_input::RX_REQUEST.try_take())
         {
-            let enabled = request.enabled
+            let enabled = request.mode.uses_rx()
                 && crate::audio_input::RX_DESIRED.load(Ordering::Acquire);
             let success = if enabled && rx_stop_barrier.is_none() {
                 start_rx!()
             } else {
                 stop_rx!();
-                if !request.enabled {
+                if !request.mode.uses_rx() {
                     // Flush previously mixed samples from the TX ring before acknowledging.
                     rx_stop_barrier = Some(crate::audio_input::RxStopBarrier::new(
                         request.id,
@@ -378,8 +378,11 @@ pub async fn synth_loop(storage: SharedFlash) {
                     ));
                     continue;
                 }
-                !request.enabled
+                !request.mode.uses_rx()
             };
+            if success && enabled {
+                input_mode = request.mode;
+            }
             if !success && enabled {
                 crate::audio_input::RX_DESIRED.store(false, Ordering::Release);
             }
@@ -621,20 +624,17 @@ pub async fn synth_loop(storage: SharedFlash) {
             let input_frames = (rx_pending / 4).min(frames_to_push);
             for i in 0..frames_to_push {
                 let base = i * 4;
-                let [s_l, s_r] = synth.clock_and_output();
-                let [s_l, s_r] = apply_mix_pan(s_l, s_r, state.mix_pan);
-
-                let mut out_l = s_l;
-                let mut out_r = s_r;
-
-                if i < input_frames {
+                let input = if i < input_frames {
                     let rx_l =
                         i16::from_le_bytes([buffer_receiver[base], buffer_receiver[base + 1]]);
                     let rx_r =
                         i16::from_le_bytes([buffer_receiver[base + 2], buffer_receiver[base + 3]]);
-                    out_l = crate::audio_input::mix_sample(s_l, rx_l);
-                    out_r = crate::audio_input::mix_sample(s_r, rx_r);
-                }
+                    [rx_l, rx_r]
+                } else {
+                    [0, 0]
+                };
+                let [out_l, out_r] =
+                    crate::audio_input::render_sample(&mut synth, input_mode, input, state.mix_pan);
 
                 // Encode to buffer
                 buffer[base..base + 2].copy_from_slice(&out_l.to_le_bytes());
@@ -1351,19 +1351,4 @@ fn apply_tilt_pitch_offset(synth: &mut Synth, base_detune: &[i8; 8], offset: i8)
 fn notify_codec_filter(synth: &mut Synth, cutoff: u16) {
     let config = synth.control().filter_config(true);
     signal_filter(codec_filter_configuration(config, cutoff));
-}
-
-fn apply_mix_pan(left: i16, right: i16, pan: i8) -> [i16; 2] {
-    // Replace the synth's balance stage using its full-level output channel.
-    let mono = if (left as i32).abs() >= (right as i32).abs() {
-        left
-    } else {
-        right
-    };
-    let left_percentage = (100 - pan.max(0)) as i16;
-    let right_percentage = (100 + pan.min(0)) as i16;
-    [
-        math::percentage(mono, left_percentage),
-        math::percentage(mono, right_percentage),
-    ]
 }
