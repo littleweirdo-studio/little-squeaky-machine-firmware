@@ -81,12 +81,11 @@ use crate::mapping::{
     MACHINE_MODE_MENU_OPTION_INDEX, MIDI_CHANGED_EVENT_IDENTIFIER, MIDI_MENU_OPTION_INDEX,
     MIX_CHANGED_EVENT_IDENTIFIER, MIX_MENU_OPTION_INDEX, NOISE_GATE_CHANGED_EVENT_IDENTIFIER,
     NOISE_GATE_MENU_OPTION_INDEX, OVERDRIVE_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_MODE_EVENT_ID,
-    PATCH_SAVE_EVENT_IDENTIFIER, PATCH_SAVE_STARTED_EVENT_IDENTIFIER,
-    PATCHES_MENU_OPTION_INDEX, ROUTING_CHANGED_EVENT_IDENTIFIER, ROUTING_MENU_OPTION_INDEX,
-    SENSOR_CHORD_MODE_EVENT, SENSOR_MENU_OPTION_INDEX, SENSOR_ROUTE_EVENT,
-    SENSOR_SETTINGS_CHANGED_EVENT_IDENTIFIER, SENSOR_TILT_STATE_EVENT,
-    SENSOR_TILT_UNAVAILABLE_EVENT, SENSOR_TILT_X_EVENT, SENSOR_TILT_Y_EVENT,
-    SENSOR_TOUCH_STATE_EVENT, SURROUND_CHANGED_EVENT_IDENTIFIER,
+    PATCH_SAVE_EVENT_IDENTIFIER, PATCH_SAVE_STARTED_EVENT_IDENTIFIER, PATCHES_MENU_OPTION_INDEX,
+    ROUTING_CHANGED_EVENT_IDENTIFIER, ROUTING_MENU_OPTION_INDEX, SENSOR_CHORD_MODE_EVENT,
+    SENSOR_MENU_OPTION_INDEX, SENSOR_ROUTE_EVENT, SENSOR_SETTINGS_CHANGED_EVENT_IDENTIFIER,
+    SENSOR_TILT_STATE_EVENT, SENSOR_TILT_UNAVAILABLE_EVENT, SENSOR_TILT_X_EVENT,
+    SENSOR_TILT_Y_EVENT, SENSOR_TOUCH_STATE_EVENT, SURROUND_CHANGED_EVENT_IDENTIFIER,
     VOICE_PAGE_CHANGED_EVENT_IDENTIFIER, VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
     VOICE_TUNING_CHANGED_EVENT_IDENTIFIER, VOLUME_CHANGED_EVENT_IDENTIFIER,
     WAVEFORM_CHANGED_EVENT_IDENTIFIER, envelope_time_ms,
@@ -151,7 +150,7 @@ impl MenuIcon for GuiMenuIcon {
             Self::Input => {
                 Image::new(&MicrophoneVariant::new(BinaryColor::Off), position).draw(target)
             }
-            Self::NoiseGate =>  Image::new(&AirFilter::new(BinaryColor::Off), position).draw(target),
+            Self::NoiseGate => Image::new(&AirFilter::new(BinaryColor::Off), position).draw(target),
             Self::Voices => Image::new(&SawtoothWave::new(BinaryColor::Off), position).draw(target),
             Self::Piano => Image::new(&Piano::new(BinaryColor::Off), position).draw(target),
             Self::Lfo => Image::new(&SineWave::new(BinaryColor::Off), position).draw(target),
@@ -969,8 +968,18 @@ where
         .map(|value| format!("-{} dBFS", value >> 2))
         .unwrap_or_else(|| "--".to_string());
     EncoderDisplay::new(1, Some("Thresh"), Some(&threshold), Point::new(7, 27)).draw(display)?;
-    Text::new(&format!("[1] Input: {}", status(1)), Point::new(7, 40), style).draw(display)?;
-    Text::new(&format!("[2] Synth: {}", status(2)), Point::new(7, 51), style).draw(display)?;
+    Text::new(
+        &format!("[1] Input: {}", status(1)),
+        Point::new(7, 40),
+        style,
+    )
+    .draw(display)?;
+    Text::new(
+        &format!("[2] Synth: {}", status(2)),
+        Point::new(7, 51),
+        style,
+    )
+    .draw(display)?;
     draw_screen_border(display)
 }
 
@@ -2104,35 +2113,13 @@ where
     draw_screen_border(display)
 }
 
-fn draw_loading_overlay<D>(display: &mut D, progress: u8) -> Result<(), D::Error>
+fn draw_loading_percentage<D>(display: &mut D, progress: u8) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
 {
-    let panel_style = PrimitiveStyle::with_fill(BinaryColor::On);
-    RoundedRectangle::with_equal_corners(
-        Rectangle::new(Point::new(0, 0), Size::new(128, 25)),
-        Size::new(5, 5),
-    )
-    .draw_styled(&panel_style, display)?;
-    let title_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::Off);
-    Text::new("LOADING SAMPLES", Point::new(19, 16), title_style).draw(display)?;
-
-    RoundedRectangle::with_equal_corners(
-        Rectangle::new(Point::new(2, 32), Size::new(124, 28)),
-        Size::new(5, 5),
-    )
-    .draw_styled(&panel_style, display)?;
-    let progress_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::Off);
-    Text::new("Please wait...", Point::new(8, 43), progress_style).draw(display)?;
-    let bar = percentage_bar(progress);
-    Text::new(&bar, Point::new(8, 56), progress_style).draw(display)?;
-    Text::new(
-        &format!("{progress:>3}%"),
-        Point::new(91, 56),
-        progress_style,
-    )
-    .draw(display)?;
-    draw_screen_border(display)
+    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+    Text::new(&format!("{progress:>3}%"), Point::new(98, 55), text_style).draw(display)?;
+    Ok(())
 }
 
 fn soundbank_load_percentage() -> u8 {
@@ -2161,7 +2148,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus, storage: SharedFlash) {
     let _ = draw_welcome(&mut display);
     if !crate::SOUNDBANK_READY.load(core::sync::atomic::Ordering::Acquire) {
         let progress = soundbank_load_percentage();
-        let _ = draw_loading_overlay(&mut display, progress);
+        let _ = draw_loading_percentage(&mut display, progress);
     }
     let _ = display.flush().await;
 
@@ -2254,7 +2241,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus, storage: SharedFlash) {
         let soundbank_loading = !crate::SOUNDBANK_READY.load(core::sync::atomic::Ordering::Acquire);
         if soundbank_loading {
             let _ = draw_welcome(&mut screen);
-            let _ = draw_loading_overlay(&mut screen, soundbank_load_percentage());
+            let _ = draw_loading_percentage(&mut screen, soundbank_load_percentage());
         } else {
             draw_screen(
                 &mut screen,

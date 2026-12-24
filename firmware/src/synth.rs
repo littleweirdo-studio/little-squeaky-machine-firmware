@@ -23,7 +23,7 @@ use little_weirdo::synth::{
         patches::{BoxedPatch, BoxedPatches},
         waveforms::{BoxedWaveform, BoxedWaveforms},
     },
-    patch::{Patch, SynthMode},
+    patch::{Patch, SoundSource, SynthMode},
     sample_voice::{BoxedSample, BoxedSamples},
 };
 
@@ -152,6 +152,83 @@ pub struct PatchSaveResult {
 
 const BITCRUNCH_QUANTIZE_STEPS: [u16; 8] = [8, 16, 32, 64, 128, 256, 512, 1024];
 
+/// Drum patches use the first slots of their bank, other sample patches one slot.
+const DRUM_SAMPLE_SLOTS: u8 = 16;
+
+#[derive(Debug)]
+#[expect(dead_code, reason = "the patch error is only reported through Debug")]
+enum SampleLoadError {
+    Flash,
+    Patch(little_weirdo::synth::patch::PatchError),
+}
+
+/// Bank/slot pairs that a patch source needs resident in memory.
+fn sample_slots(source: SoundSource, sound_bank: &SoundBank) -> impl Iterator<Item = (u8, u8)> {
+    let (bank, first, amount) = match source {
+        SoundSource::Oscillators => (0, 0, 0),
+        SoundSource::Samples(config) if config.is_drums => (
+            config.sample_id / 100,
+            config.sample_id % 100,
+            DRUM_SAMPLE_SLOTS,
+        ),
+        SoundSource::Samples(config) => (config.sample_id / 100, config.sample_id % 100, 1),
+    };
+    let available = sound_bank
+        .sample_counts
+        .get(usize::from(bank))
+        .copied()
+        .unwrap_or(0);
+    (first..first.saturating_add(amount).min(available)).map(move |slot| (bank, slot))
+}
+
+/// Reads only the samples a patch source plays from flash.
+fn read_samples(
+    filesystem: &mut WeirdoFileSystem<SharedFlash>,
+    source: SoundSource,
+    sound_bank: &SoundBank,
+) -> Result<Arc<BoxedSamples>, SampleLoadError> {
+    let mut samples = BoxedSamples::new();
+    for (bank, slot) in sample_slots(source, sound_bank) {
+        let key = crate::soundbank_layout::sample_key(bank, slot).ok_or(SampleLoadError::Flash)?;
+        let length = filesystem
+            .size_of_key_value(key)
+            .map_err(|_| SampleLoadError::Flash)?;
+        let mut sample = vec![0u8; length as usize];
+        let read = filesystem
+            .read_key_value(key, sample.as_mut_slice())
+            .map_err(|_| SampleLoadError::Flash)?;
+        if read != length {
+            return Err(SampleLoadError::Flash);
+        }
+        samples.insert(bank * 100 + slot, BoxedSample::new(sample));
+        crate::SOUNDBANK_SAMPLES_LOADED.fetch_add(1, Ordering::Relaxed);
+    }
+    Ok(Arc::new(samples))
+}
+
+/// Loads the samples a patch needs, then switches to it. The previous
+/// sample set is replaced so only the active patch's samples stay in PSRAM.
+fn switch_patch(
+    synth: &mut Synth,
+    filesystem: &mut WeirdoFileSystem<SharedFlash>,
+    patches: &BoxedPatches,
+    sound_bank: &SoundBank,
+    program: u8,
+) -> Result<(), SampleLoadError> {
+    let source = patches
+        .data
+        .get(usize::from(program))
+        .ok_or(SampleLoadError::Patch(
+            little_weirdo::synth::patch::PatchError::UnknownPatch(program),
+        ))?
+        .data
+        .source;
+    if source != synth.control().source() || matches!(source, SoundSource::Samples(_)) {
+        synth.set_samples(read_samples(filesystem, source, sound_bank)?);
+    }
+    crate::patch_load::load_patch(synth, program).map_err(SampleLoadError::Patch)
+}
+
 #[embassy_executor::task]
 pub async fn synth_loop(storage: SharedFlash) {
     const SAMPLE_RATE: u32 = 44100;
@@ -192,11 +269,6 @@ pub async fn synth_loop(storage: SharedFlash) {
         sound_bank.is_valid(),
         "invalid or unsupported soundbank; rebuild and reflash"
     );
-    crate::SOUNDBANK_SAMPLE_COUNT.store(
-        u32::from(sound_bank.amount_of_samples),
-        core::sync::atomic::Ordering::Release,
-    );
-
     println!("Soundbank Loaded = {}", sound_bank.name);
 
     let mut wt_on_heap = BoxedWaveforms::new();
@@ -222,28 +294,6 @@ pub async fn synth_loop(storage: SharedFlash) {
     }
     let wt = Arc::new(wt_on_heap);
 
-    let mut samples_on_heap = BoxedSamples::new();
-
-    for (bank, count) in sound_bank.sample_counts.iter().copied().enumerate() {
-        assert!(count <= 100, "invalid sample bank size");
-        for slot in 0..count {
-            let key = crate::soundbank_layout::sample_key(bank as u8, slot)
-                .expect("valid sample bank and slot");
-            let size_of_value = filesystem
-                .size_of_key_value(key)
-                .expect("failed to locate sample");
-            let mut sample = vec![0u8; size_of_value as usize];
-            let size = filesystem
-                .read_key_value(key, sample.as_mut_slice())
-                .expect("failed to read sample");
-            assert_eq!(size, size_of_value, "inconsistent sample length");
-            assert!(samples_on_heap.insert(bank as u8 * 100 + slot, BoxedSample::new(sample)));
-            crate::SOUNDBANK_SAMPLES_LOADED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-        }
-    }
-
-    let samples = Arc::new(samples_on_heap);
-
     let mut patches_on_heap = BoxedPatches::new();
     let mut patch_read_buffer = vec![0u8; 512];
     for pt in 0..sound_bank.amount_of_patches as u32 {
@@ -256,16 +306,32 @@ pub async fn synth_loop(storage: SharedFlash) {
 
     let patches = Arc::new(patches_on_heap);
 
-    //
+    let initial_source = patches
+        .data
+        .first()
+        .expect("soundbank has no patches")
+        .data
+        .source;
+    crate::SOUNDBANK_SAMPLE_COUNT.store(
+        sample_slots(initial_source, &sound_bank).count() as u32,
+        core::sync::atomic::Ordering::Release,
+    );
+    let samples = read_samples(&mut filesystem, initial_source, &sound_bank)
+        .expect("failed to read samples of the first patch");
 
     println!(
-        "Soundbank: {} waveforms and {} samples loaded",
+        "Soundbank: {} waveforms and {} samples available",
         sound_bank.amount_of_waveforms, sound_bank.amount_of_samples
     );
 
-    let mut synth: synth::Synth =
-        Synth::with_samples(SAMPLE_RATE as u16, 0, patches, Arc::clone(&wt), samples)
-            .expect("failed to initialize synth with soundbank");
+    let mut synth: synth::Synth = Synth::with_samples(
+        SAMPLE_RATE as u16,
+        0,
+        Arc::clone(&patches),
+        Arc::clone(&wt),
+        samples,
+    )
+    .expect("failed to initialize synth with soundbank");
     synth.set_filter_cache_capacity(512).unwrap();
     crate::routing_control::disable_balance_routing(&mut synth);
 
@@ -501,9 +567,13 @@ pub async fn synth_loop(storage: SharedFlash) {
                                     continue;
                                 }
 
-                                if let Err(error) =
-                                    crate::patch_load::load_patch(&mut synth, program)
-                                {
+                                if let Err(error) = switch_patch(
+                                    &mut synth,
+                                    &mut filesystem,
+                                    &patches,
+                                    &sound_bank,
+                                    program,
+                                ) {
                                     println!(
                                         "program change rejected: patch {}: {:?}",
                                         program, error

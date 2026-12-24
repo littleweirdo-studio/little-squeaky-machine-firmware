@@ -23,6 +23,10 @@ bank and slot. The 8 MiB partition is shared: it cannot necessarily fit 200
 arbitrarily long samples as well as every waveform. The generator rejects
 images that exceed available filesystem blocks.
 
+The firmware loads samples on demand. At boot only the first patch's sample is
+read, and each patch change replaces the resident sample set with the one the new
+patch needs (drum patches load the first 16 slots of their bank).
+
 **Rebuild and reflash the soundbank when updating to this layout. Flashing
 overwrites device-saved patches.** Old soundbank images use conflicting keys
 and cannot be used with this firmware.
