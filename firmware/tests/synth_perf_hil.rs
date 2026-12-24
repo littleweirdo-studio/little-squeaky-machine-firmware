@@ -2,15 +2,18 @@
 #![no_main]
 
 extern crate alloc;
+#[path = "../../soundbank/src/layout.rs"]
+mod soundbank_layout;
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
 #[cfg(test)]
 #[embedded_test::tests]
 mod tests {
-    use alloc::{format, string::String, sync::Arc, vec, vec::Vec};
+    use alloc::{format, sync::Arc, vec, vec::Vec};
     use core::{fmt, hint::black_box};
 
+    use crate::soundbank_layout::{self, SoundBank};
     use esp_alloc::heap_allocator;
     use esp_hal::{clock::CpuClock, ram, rtc_cntl::Rtc, timer::timg::TimerGroup};
     use esp_storage::FlashStorage;
@@ -39,25 +42,15 @@ mod tests {
     };
     use little_weirdo_filesystem::WeirdoFileSystem;
     use semihosting::io::Write;
-    use serde::Deserialize;
 
     const SAMPLE_RATE: u32 = 44_100;
     const BLOCK_FRAMES: usize = 1_100;
     const MEASURED_BLOCKS: usize = 64;
     const WARMUP_FRAMES: usize = SAMPLE_RATE as usize;
-    const SOUNDBANK_OFFSET: u32 = 0x0022_0000;
-    const SOUNDBANK_SIZE: u32 = 0x20_0000;
+    const SOUNDBANK_OFFSET: u32 = soundbank_layout::SOUNDBANK_OFFSET;
+    const SOUNDBANK_SIZE: u32 = soundbank_layout::SOUNDBANK_SIZE;
     const WAVEFORM_BYTES: usize = 1_200;
     const COMPONENT_WORKLOADS: usize = 20;
-
-    #[derive(Deserialize)]
-    struct SoundBank {
-        name: String,
-        amount_of_patches: u16,
-        amount_of_waveforms: u16,
-        amount_of_samples: u16,
-        amound_of_sampler_patches: u16,
-    }
 
     #[derive(Clone, Copy)]
     struct BenchmarkResult {
@@ -204,13 +197,19 @@ mod tests {
                 continue;
             }
             let mut voice = SampleVoice::new(config, Arc::clone(samples)).unwrap_or_else(|error| {
-                fail!("Failed to initialize wavetable oscillator {}: {error:?}", patch.name)
+                fail!(
+                    "Failed to initialize wavetable oscillator {}: {error:?}",
+                    patch.name
+                )
             });
             assert!(voice.set_note(60));
             voice.open_gate();
-            benchmark_component(rtc, &mut completed, "component oscillator wavetable / SoundFont", |_| {
-                voice.clock(None)
-            });
+            benchmark_component(
+                rtc,
+                &mut completed,
+                "component oscillator wavetable / SoundFont",
+                |_| voice.clock(None),
+            );
             break;
         }
 
@@ -437,14 +436,15 @@ mod tests {
         report!("Loading soundbank from 0x{SOUNDBANK_OFFSET:08x}");
         let storage = FlashStorage::new(peripherals.FLASH);
         let mut filesystem = WeirdoFileSystem::new(storage, SOUNDBANK_OFFSET, SOUNDBANK_SIZE);
-        let bytes = read_soundbank_value(&mut filesystem, 0);
+        let bytes = read_soundbank_value(&mut filesystem, soundbank_layout::SOUNDBANK_SETTINGS_KEY);
         let soundbank: SoundBank = postcard::from_bytes(&bytes)
             .unwrap_or_else(|error| fail!("Failed to decode soundbank metadata: {error:?}"));
-        if !(1..=256).contains(&soundbank.amount_of_patches)
-            || !(1..=256).contains(&soundbank.amount_of_waveforms)
+        if !soundbank.is_valid()
+            || soundbank.amount_of_patches == 0
+            || soundbank.amount_of_waveforms == 0
         {
             fail!(
-                "Soundbank must contain 1-256 patches and waveforms; found {} and {}",
+                "Soundbank must be valid and contain patches and waveforms; found {} and {}",
                 soundbank.amount_of_patches,
                 soundbank.amount_of_waveforms
             );
@@ -459,22 +459,34 @@ mod tests {
         );
 
         let mut waveforms = BoxedWaveforms::new();
-        for index in 0..u32::from(soundbank.amount_of_waveforms) {
-            let bytes = read_soundbank_value(&mut filesystem, 700 + index);
-            if bytes.len() < WAVEFORM_BYTES {
-                fail!("Waveform {index} is too short: {} bytes", bytes.len());
+        for (bank, count) in soundbank.waveform_counts.iter().copied().enumerate() {
+            for slot in 0..count {
+                let index = bank as u16 * 100 + u16::from(slot);
+                let bytes = read_soundbank_value(&mut filesystem, 200 + u32::from(index));
+                if bytes.len() < WAVEFORM_BYTES {
+                    fail!("Waveform {index} is too short: {} bytes", bytes.len());
+                }
+                assert!(waveforms.insert(index, BoxedWaveform::new(&bytes[..WAVEFORM_BYTES])));
             }
-            waveforms.add(BoxedWaveform::new(&bytes[..WAVEFORM_BYTES]));
         }
         let waveforms = Arc::new(waveforms);
         let mut samples = BoxedSamples::new();
-        for index in 0..u32::from(soundbank.amount_of_samples) {
-            samples.add(BoxedSample::new(read_soundbank_value(&mut filesystem, 900 + index)));
+        for (bank, count) in soundbank.sample_counts.iter().copied().enumerate() {
+            for slot in 0..count {
+                let index = bank as u8 * 100 + slot;
+                assert!(samples.insert(
+                    index,
+                    BoxedSample::new(read_soundbank_value(
+                        &mut filesystem,
+                        700 + u32::from(index)
+                    ))
+                ));
+            }
         }
         let samples = Arc::new(samples);
         let mut patches = BoxedPatches::new();
         for index in 0..u32::from(soundbank.amount_of_patches) {
-            let bytes = read_soundbank_value(&mut filesystem, 100 + index);
+            let bytes = read_soundbank_value(&mut filesystem, index);
             let patch = Patch::from_postcard(&bytes)
                 .unwrap_or_else(|error| fail!("Failed to decode patch {index}: {error:?}"));
             patches.add(BoxedPatch::new(patch));
@@ -507,7 +519,8 @@ mod tests {
                 Arc::clone(&patches),
                 Arc::clone(&waveforms),
                 Arc::clone(&samples),
-            ).unwrap_or_else(|error| fail!("Failed to initialize patch {index}: {error:?}"));
+            )
+            .unwrap_or_else(|error| fail!("Failed to initialize patch {index}: {error:?}"));
             synth
                 .set_filter_cache_capacity(512)
                 .unwrap_or_else(|error| {
@@ -516,7 +529,8 @@ mod tests {
             let mut reload_us = 0;
             for _ in 0..10 {
                 let start = rtc.current_time_us();
-                synth.load_patch(patch_index)
+                synth
+                    .load_patch(patch_index)
                     .unwrap_or_else(|error| fail!("Failed to reload patch {index}: {error:?}"));
                 reload_us += rtc.current_time_us() - start;
             }
@@ -551,13 +565,7 @@ mod tests {
         }
 
         report!("Component workloads:");
-        benchmark_components(
-            &rtc,
-            &patches.data[0].data,
-            &patches,
-            &waveforms,
-            &samples,
-        );
+        benchmark_components(&rtc, &patches.data[0].data, &patches, &waveforms, &samples);
         report!(
             "Synth filter workloads (patch 0 '{}'):",
             patches.data[0].data.name

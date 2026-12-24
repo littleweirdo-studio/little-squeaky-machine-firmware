@@ -1,6 +1,6 @@
 extern crate alloc;
 
-use alloc::{string::String, sync::Arc, vec};
+use alloc::{sync::Arc, vec};
 
 use core::sync::atomic::Ordering;
 use embassy_futures::select::{Either, select};
@@ -17,22 +17,18 @@ use esp_hal::{
 };
 use esp_println::println;
 use little_weirdo::synth::noise::NoiseKind;
-use little_weirdo::{
-    synth::{
-        self, Synth,
-        data::{
-            patches::{BoxedPatch, BoxedPatches},
-            waveforms::{BoxedWaveform, BoxedWaveforms},
-        },
-        patch::{Patch, SynthMode},
-        sample_voice::{BoxedSample, BoxedSamples},
+use little_weirdo::synth::{
+    self, Synth,
+    data::{
+        patches::{BoxedPatch, BoxedPatches},
+        waveforms::{BoxedWaveform, BoxedWaveforms},
     },
+    patch::{Patch, SynthMode},
+    sample_voice::{BoxedSample, BoxedSamples},
 };
 
 use little_weirdo_filesystem::WeirdoFileSystem;
 use midi_msg::Channel;
-use serde::Deserialize;
-use serde::Serialize;
 
 use crate::notifications::{
     notify_bitcrunch_settings, notify_delay_setting, notify_delay_settings,
@@ -49,7 +45,6 @@ use crate::{
     PATCH_SAVE_DMA_RESUMED_CHANNEL, PATCH_SAVE_PARK_READY, PATCH_SAVE_REQUEST_CHANNEL,
     PATCH_SAVE_RESULT_CHANNEL, PATCH_SAVE_RESUME,
     codec_filter_updates::{codec_filter_configuration, signal_filter},
-    shared_flash::SharedFlash,
     mapping::{
         BITCRUNCH_ENABLE_CONTROL, BITCRUNCH_QUANTIZE_STEP_CONTROL,
         BITCRUNCH_SAMPLE_HOLD_INTERVAL_CONTROL, BITCRUNCH_STATUS_CONTROL, DELAY_ENABLE_CONTROL,
@@ -71,6 +66,7 @@ use crate::{
         VOICE_WAVEFORM_CONTROL, envelope_time_ms,
     },
     sensor_control::pitch_offset,
+    shared_flash::SharedFlash,
     voice_selection::{
         EnvelopeCommand, FmWaveformSelection, VoiceSelection, envelope_values, routed_envelope,
         step_envelope_value, step_tuning,
@@ -108,6 +104,7 @@ fn step_lfo_time(time: u16, clockwise: bool) -> u16 {
     }
 }
 
+#[cfg(test)]
 fn step_lfo_waveform(waveform: u8, count: usize, clockwise: bool) -> Option<u8> {
     let count = count.min(u8::MAX as usize + 1);
     if count == 0 {
@@ -141,14 +138,7 @@ fn step_lfo_amount(amount: u16, clockwise: bool) -> u16 {
     }
 }
 
-#[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
-pub struct SoundBank {
-    pub name: String,
-    pub amount_of_patches: u16,
-    pub amount_of_waveforms: u16,
-    pub amount_of_samples: u16,
-    pub amound_of_sampler_patches: u16,
-}
+pub use crate::soundbank_layout::SoundBank;
 
 pub struct PatchSaveRequest {
     pub patch_index: u16,
@@ -180,42 +170,71 @@ pub async fn synth_loop(storage: SharedFlash) {
     // SAFETY: main starts this loop once, and peripheral access follows the above.
     let peripherals = unsafe { Peripherals::steal() };
 
-    let mut filesystem: WeirdoFileSystem<SharedFlash> =
-        WeirdoFileSystem::new(storage, 0x00220000, 0x200000);
+    let mut filesystem: WeirdoFileSystem<SharedFlash> = WeirdoFileSystem::new(
+        storage,
+        crate::soundbank_layout::SOUNDBANK_OFFSET,
+        crate::soundbank_layout::SOUNDBANK_SIZE,
+    );
 
-    // Soundbank images store the settings in a 512-byte padded record.
     let mut settings_buffer = vec![0u8; 512];
     let settings_len = filesystem
-        .read_key_value(0, &mut settings_buffer)
+        .read_key_value(
+            crate::soundbank_layout::SOUNDBANK_SETTINGS_KEY,
+            &mut settings_buffer,
+        )
         .expect("failed to read soundbank settings") as usize;
     let settings = settings_buffer
         .get(..settings_len)
         .expect("soundbank settings exceed read buffer");
     let sound_bank: SoundBank =
         postcard::from_bytes(settings).expect("failed to decode soundbank settings");
+    assert!(
+        sound_bank.is_valid(),
+        "invalid or unsupported soundbank; rebuild and reflash"
+    );
 
     println!("Soundbank Loaded = {}", sound_bank.name);
 
     let mut wt_on_heap = BoxedWaveforms::new();
     let mut wt_read_buffer = vec![0u8; 1200];
-    for wt in 0..sound_bank.amount_of_waveforms as u32 {
-        let _ = filesystem
-            .read_key_value(700 + wt, wt_read_buffer.as_mut_slice())
-            .unwrap();
-        wt_on_heap.add(BoxedWaveform::new(&wt_read_buffer));
+    for (bank, count) in sound_bank.waveform_counts.iter().copied().enumerate() {
+        assert!(count <= 100, "invalid waveform bank size");
+        for slot in 0..count {
+            let key = crate::soundbank_layout::waveform_key(bank as u8, slot)
+                .expect("valid waveform bank and slot");
+            let size = filesystem
+                .read_key_value(key, wt_read_buffer.as_mut_slice())
+                .expect("failed to read waveform");
+            assert_eq!(
+                size as usize,
+                wt_read_buffer.len(),
+                "invalid waveform length"
+            );
+            assert!(wt_on_heap.insert(
+                (bank as u16) * 100 + u16::from(slot),
+                BoxedWaveform::new(&wt_read_buffer)
+            ));
+        }
     }
     let wt = Arc::new(wt_on_heap);
 
     let mut samples_on_heap = BoxedSamples::new();
 
-    for wt in 0..sound_bank.amount_of_samples as u32 {
-        let size_of_value = filesystem.size_of_key_value(900 + wt).unwrap();
-        let mut sample: vec::Vec<u8> = vec![0u8; size_of_value as usize]; //vec::Vec::with_capacity(size_of_value as usize);
-
-        let _length_of_sample = filesystem
-            .read_key_value(900 + wt, sample.as_mut_slice())
-            .unwrap();
-        samples_on_heap.add(BoxedSample::new(sample));
+    for (bank, count) in sound_bank.sample_counts.iter().copied().enumerate() {
+        assert!(count <= 100, "invalid sample bank size");
+        for slot in 0..count {
+            let key = crate::soundbank_layout::sample_key(bank as u8, slot)
+                .expect("valid sample bank and slot");
+            let size_of_value = filesystem
+                .size_of_key_value(key)
+                .expect("failed to locate sample");
+            let mut sample = vec![0u8; size_of_value as usize];
+            let size = filesystem
+                .read_key_value(key, sample.as_mut_slice())
+                .expect("failed to read sample");
+            assert_eq!(size, size_of_value, "inconsistent sample length");
+            assert!(samples_on_heap.insert(bank as u8 * 100 + slot, BoxedSample::new(sample)));
+        }
     }
 
     let samples = Arc::new(samples_on_heap);
@@ -224,7 +243,7 @@ pub async fn synth_loop(storage: SharedFlash) {
     let mut patch_read_buffer = vec![0u8; 512];
     for pt in 0..sound_bank.amount_of_patches as u32 {
         let length_of_patch = filesystem
-            .read_key_value(100 + pt, &mut patch_read_buffer)
+            .read_key_value(pt, &mut patch_read_buffer)
             .unwrap();
         let patch = Patch::from_postcard(&patch_read_buffer[..length_of_patch as usize]).unwrap();
         patches_on_heap.add(BoxedPatch::new(patch));
@@ -295,10 +314,7 @@ pub async fn synth_loop(storage: SharedFlash) {
         .with_dout(peripherals.GPIO38)
         .build();
 
-    let i2s_rx = i2s
-        .i2s_rx
-        .with_din(peripherals.GPIO39)
-        .build();
+    let i2s_rx = i2s.i2s_rx.with_din(peripherals.GPIO39).build();
 
     esp_println::println!(
         "-:= > Starting LttL Weirdɵ DMA transfer with a {} ms buffer",
@@ -364,8 +380,8 @@ pub async fn synth_loop(storage: SharedFlash) {
             .take()
             .or_else(|| crate::audio_input::RX_REQUEST.try_take())
         {
-            let enabled = request.mode.uses_rx()
-                && crate::audio_input::RX_DESIRED.load(Ordering::Acquire);
+            let enabled =
+                request.mode.uses_rx() && crate::audio_input::RX_DESIRED.load(Ordering::Acquire);
             let success = if enabled && rx_stop_barrier.is_none() {
                 start_rx!()
             } else {
@@ -460,8 +476,13 @@ pub async fn synth_loop(storage: SharedFlash) {
                                     continue;
                                 }
 
-                                if let Err(error) = crate::patch_load::load_patch(&mut synth, program) {
-                                    println!("program change rejected: patch {}: {:?}", program, error);
+                                if let Err(error) =
+                                    crate::patch_load::load_patch(&mut synth, program)
+                                {
+                                    println!(
+                                        "program change rejected: patch {}: {:?}",
+                                        program, error
+                                    );
                                     continue;
                                 }
                                 state.tilt_pitch_offset = 0;
@@ -526,7 +547,13 @@ pub async fn synth_loop(storage: SharedFlash) {
                                         }
                                     }
                                     midi_msg::ControlChange::SoundControl2(value) => {
-                                        synth.control().change_all_voices(value);
+                                        if !synth.control().change_voices_banked(
+                                            little_weirdo::synth::control::VoiceGroup::All,
+                                            value / 100,
+                                            value % 100,
+                                        ) {
+                                            println!("waveform {} is unavailable", value);
+                                        }
                                     }
                                     midi_msg::ControlChange::AttackTime(value) => {
                                         synth.control().change_all_envelopes(
@@ -588,7 +615,6 @@ pub async fn synth_loop(storage: SharedFlash) {
                                             value,
                                             event.local,
                                             channel,
-                                            sound_bank.amount_of_waveforms,
                                         );
                                     }
                                     _ => {}
@@ -660,10 +686,8 @@ pub async fn synth_loop(storage: SharedFlash) {
                 .and_then(|barrier| barrier.advance(pushed))
             {
                 rx_stop_barrier = None;
-                crate::audio_input::RX_RESPONSE.signal(crate::audio_input::RxResponse {
-                    id,
-                    success: true,
-                });
+                crate::audio_input::RX_RESPONSE
+                    .signal(crate::audio_input::RxResponse { id, success: true });
             }
             if pushed > 0 {
                 last_dma_progress = Instant::now();
@@ -697,9 +721,12 @@ pub async fn synth_loop(storage: SharedFlash) {
                                     Either::Second(result) => result.map_err(Either::Second),
                                 }
                             } else {
-                                transfer.wait_for_available_async().await.map_err(Either::Second)
+                                transfer
+                                    .wait_for_available_async()
+                                    .await
+                                    .map_err(Either::Second)
                             }
-                        }
+                        },
                     ),
                 ),
             )
@@ -789,7 +816,6 @@ fn handle_control_change(
     value: u8,
     local: bool,
     channel: Channel,
-    waveform_count: u16,
 ) {
     match control {
         ENVELOPE_CONTROL if local => {
@@ -888,25 +914,33 @@ fn handle_control_change(
                 unreachable!("matched LFO control must have an index");
             };
             let lfo_index = id / 2;
-            let mut config = synth.control().get_current_patch().lfos[lfo_index as usize];
+            let patch = synth.control().get_current_patch();
+            let mut config = patch.lfos[lfo_index as usize];
+            let mut bank = patch.waveform_banks.lfos[lfo_index as usize];
             let previous = config;
             if id % 2 == 0 {
-                if let Some(waveform) =
-                    step_lfo_waveform(config.soundbank_index, waveform_count as usize, value != 0)
-                {
-                    config.soundbank_index = waveform;
+                let current = u16::from(bank) * 100 + u16::from(config.soundbank_index);
+                if let Some(waveform) = synth.control().step_waveform(current, value != 0) {
+                    bank = (waveform / 100) as u8;
+                    config.soundbank_index = (waveform % 100) as u8;
                 } else {
                     println!("LFO waveform selection unavailable: no waveforms");
                 }
             } else {
                 config.time = step_lfo_time(config.time, value != 0);
             }
-            if config.soundbank_index != previous.soundbank_index || config.time != previous.time {
-                synth
-                    .control()
-                    .change_lfo(lfo_index, config.soundbank_index, config.time);
+            if bank != patch.waveform_banks.lfos[lfo_index as usize]
+                || config.soundbank_index != previous.soundbank_index
+                || config.time != previous.time
+            {
+                synth.control().change_lfo_banked(
+                    lfo_index,
+                    bank,
+                    config.soundbank_index,
+                    config.time,
+                );
             }
-            notify_lfo_setting(config, id);
+            notify_lfo_setting(config, bank, id);
         }
         LFO_STATUS_CONTROL => {
             if value <= 1 {
@@ -1151,17 +1185,17 @@ fn handle_control_change(
                 state.fm_waveform_selection.adjust(synth, value != 0);
                 notify_fm_setting(synth, state.fm_waveform_selection as u8);
             } else {
-                let waveform_count = (waveform_count as usize).min(u8::MAX as usize + 1);
-                if waveform_count > 0 {
-                    let current = patch.voices[group.representative_index()].soundbank_index
-                        as usize
-                        % waveform_count;
-                    let next = if value != 0 {
-                        (current + 1) % waveform_count
-                    } else {
-                        (current + waveform_count - 1) % waveform_count
-                    };
-                    synth.control().change_voices(group, next as u8);
+                let index = group.representative_index();
+                let current = u16::from(patch.waveform_banks.voices[index]) * 100
+                    + u16::from(patch.voices[index].soundbank_index);
+                if let Some(next) = synth.control().step_waveform(current, value != 0) {
+                    synth.control().change_voices_banked(
+                        group,
+                        (next / 100) as u8,
+                        (next % 100) as u8,
+                    );
+                } else {
+                    println!("voice waveform selection unavailable: no waveforms");
                 }
             }
             notify_voice_parameters(synth, group, state.fm_waveform_selection);

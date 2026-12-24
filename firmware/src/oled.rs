@@ -1,4 +1,5 @@
 extern crate alloc;
+use crate::shared_flash::SharedFlash;
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::string::ToString;
@@ -31,7 +32,6 @@ use embedded_icon::{
 };
 use esp_alloc as _;
 use esp_backtrace as _;
-use crate::shared_flash::SharedFlash;
 use little_weirdo::{
     effects::{
         filter::{FilterSlope, KindOfFilter, shelf_gain_db},
@@ -65,25 +65,24 @@ use crate::mapping::{
     BITCRUNCH_MODE_EVENT_ID, CHORD_CHANGED_EVENT_IDENTIFIER, CUTOFF_CHANGED_EVENT_IDENTIFIER,
     DELAY_CHANGED_EVENT_IDENTIFIER, DELAY_MODE_EVENT_ID, ENCODER_USED_EVENT_IDENTIFIER,
     ENVELOPE_CHANGED_EVENT_IDENTIFIER, ENVELOPE_MENU_OPTION_INDEX, ENVELOPE_MODE_EVENT_ID,
-    ENVELOPE_SHAPE_EVENT_ID,
-    FILTER_CHANGED_EVENT_IDENTIFIER, FILTER_MENU_OPTION_INDEX, FILTER_MODE_EVENT_ID,
-    FLANGER_CHANGED_EVENT_IDENTIFIER, FLANGER_MENU_OPTION_INDEX, FLANGER_MODE_EVENT_ID,
-    FM_CHANGED_EVENT_IDENTIFIER, FM_MODE_EVENT_ID, FM_WAVEFORM_SELECTION_EVENT_ID,
-    GUI_MENU_BUTTON_EVENT_IDENTIFIER, GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER, GUI_MENU_OPTIONS,
+    ENVELOPE_SHAPE_EVENT_ID, FILTER_CHANGED_EVENT_IDENTIFIER, FILTER_MENU_OPTION_INDEX,
+    FILTER_MODE_EVENT_ID, FLANGER_CHANGED_EVENT_IDENTIFIER, FLANGER_MENU_OPTION_INDEX,
+    FLANGER_MODE_EVENT_ID, FM_CHANGED_EVENT_IDENTIFIER, FM_MODE_EVENT_ID,
+    FM_WAVEFORM_SELECTION_EVENT_ID, GUI_MENU_BUTTON_EVENT_IDENTIFIER,
+    GUI_MENU_OPTION_SELECTED_EVENT_IDENTIFIER, GUI_MENU_OPTIONS,
     GUI_MENU_ROTATION_EVENT_IDENTIFIER, GuiMenuOption, INITIAL_ENVELOPE_VALUES,
-    INITIAL_KEYPAD_OCTAVE_SHIFT, INITIAL_LED_COLOR_INDEX, INITIAL_VOLUME,
-    INPUT_MIX_BIAS_EVENT_ID, INPUT_MIX_CHANGED_EVENT_IDENTIFIER, INPUT_MIX_GAIN_EVENT_ID,
-    INPUT_MIX_GAIN_STAGE_EVENT_ID, INPUT_MIX_MENU_OPTION_INDEX, INPUT_MIX_MODE_EVENT_ID,
-    INPUT_MIX_SOURCE_EVENT_ID, INPUT_MIX_STATUS_EVENT_ID,
-    KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER, LED_COLOR_NAMES, LED_SHOW_CHANGED_EVENT_IDENTIFIER,
-    LED_SHOW_MENU_OPTION_INDEX, LFO_CHANGED_EVENT_IDENTIFIER, LFO1_MENU_OPTION_INDEX,
-    LFO2_MENU_OPTION_INDEX, MACHINE_MODE_CHANGED_EVENT_IDENTIFIER, MACHINE_MODE_MENU_OPTION_INDEX,
-    MIDI_CHANGED_EVENT_IDENTIFIER, MIDI_MENU_OPTION_INDEX, MIX_CHANGED_EVENT_IDENTIFIER,
-    MIX_MENU_OPTION_INDEX, OVERDRIVE_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_MODE_EVENT_ID,
-    PATCH_SAVE_EVENT_IDENTIFIER, PATCH_SAVE_STARTED_EVENT_IDENTIFIER,
-    PATCHES_MENU_OPTION_INDEX, ROUTING_CHANGED_EVENT_IDENTIFIER,
-    ROUTING_MENU_OPTION_INDEX, SENSOR_CHORD_MODE_EVENT, SENSOR_MENU_OPTION_INDEX,
-    SENSOR_ROUTE_EVENT, SENSOR_SETTINGS_CHANGED_EVENT_IDENTIFIER, SENSOR_TILT_STATE_EVENT,
+    INITIAL_KEYPAD_OCTAVE_SHIFT, INITIAL_LED_COLOR_INDEX, INITIAL_VOLUME, INPUT_MIX_BIAS_EVENT_ID,
+    INPUT_MIX_CHANGED_EVENT_IDENTIFIER, INPUT_MIX_GAIN_EVENT_ID, INPUT_MIX_GAIN_STAGE_EVENT_ID,
+    INPUT_MIX_MENU_OPTION_INDEX, INPUT_MIX_MODE_EVENT_ID, INPUT_MIX_SOURCE_EVENT_ID,
+    INPUT_MIX_STATUS_EVENT_ID, KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER, LED_COLOR_NAMES,
+    LED_SHOW_CHANGED_EVENT_IDENTIFIER, LED_SHOW_MENU_OPTION_INDEX, LFO_CHANGED_EVENT_IDENTIFIER,
+    LFO1_MENU_OPTION_INDEX, LFO2_MENU_OPTION_INDEX, MACHINE_MODE_CHANGED_EVENT_IDENTIFIER,
+    MACHINE_MODE_MENU_OPTION_INDEX, MIDI_CHANGED_EVENT_IDENTIFIER, MIDI_MENU_OPTION_INDEX,
+    MIX_CHANGED_EVENT_IDENTIFIER, MIX_MENU_OPTION_INDEX, OVERDRIVE_CHANGED_EVENT_IDENTIFIER,
+    OVERDRIVE_MODE_EVENT_ID, PATCH_SAVE_EVENT_IDENTIFIER, PATCH_SAVE_STARTED_EVENT_IDENTIFIER,
+    PATCHES_MENU_OPTION_INDEX, ROUTING_CHANGED_EVENT_IDENTIFIER, ROUTING_MENU_OPTION_INDEX,
+    SENSOR_CHORD_MODE_EVENT, SENSOR_MENU_OPTION_INDEX, SENSOR_ROUTE_EVENT,
+    SENSOR_SETTINGS_CHANGED_EVENT_IDENTIFIER, SENSOR_TILT_STATE_EVENT,
     SENSOR_TILT_UNAVAILABLE_EVENT, SENSOR_TILT_X_EVENT, SENSOR_TILT_Y_EVENT,
     SENSOR_TOUCH_STATE_EVENT, SURROUND_CHANGED_EVENT_IDENTIFIER,
     VOICE_PAGE_CHANGED_EVENT_IDENTIFIER, VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
@@ -99,7 +98,7 @@ use crate::voice_selection::EnvelopeMode;
 
 const WAVEFORM_SAMPLE_COUNT: usize = 600;
 const WAVEFORM_BYTE_COUNT: usize = WAVEFORM_SAMPLE_COUNT * 2;
-const WAVEFORM_NAMES_KEY: u32 = 600;
+const WAVEFORM_NAMES_KEY: u32 = crate::soundbank_layout::WAVEFORM_NAMES_KEY;
 const WELCOME_SCREEN_DURATION: Duration = Duration::from_secs(3);
 const OCTAVE_OVERLAY_DURATION: Duration = Duration::from_millis(800);
 const CHORD_MODE_OVERLAY_DURATION: Duration = Duration::from_millis(800);
@@ -138,9 +137,7 @@ impl MenuIcon for GuiMenuIcon {
             Self::Envelope => {
                 Image::new(&ChartBoxOutline::new(BinaryColor::Off), position).draw(target)
             }
-            Self::Sensor => {
-                 Image::new(&GestureTap::new(BinaryColor::Off), position).draw(target)
-            }
+            Self::Sensor => Image::new(&GestureTap::new(BinaryColor::Off), position).draw(target),
             Self::Bitcrunch | Self::Filter => {
                 Image::new(&Wave::new(BinaryColor::Off), position).draw(target)
             }
@@ -148,7 +145,9 @@ impl MenuIcon for GuiMenuIcon {
             Self::Delay => Image::new(&AccessPoint::new(BinaryColor::Off), position).draw(target),
             Self::Distortion => Image::new(&HeatWave::new(BinaryColor::Off), position).draw(target),
             Self::Mix => Image::new(&TuneVertical::new(BinaryColor::Off), position).draw(target),
-            Self::Input => Image::new(&MicrophoneVariant::new(BinaryColor::Off), position).draw(target),
+            Self::Input => {
+                Image::new(&MicrophoneVariant::new(BinaryColor::Off), position).draw(target)
+            }
             Self::Voices => Image::new(&SawtoothWave::new(BinaryColor::Off), position).draw(target),
             Self::Piano => Image::new(&Piano::new(BinaryColor::Off), position).draw(target),
             Self::Lfo => Image::new(&SineWave::new(BinaryColor::Off), position).draw(target),
@@ -217,7 +216,6 @@ fn gui_menu_item(option: GuiMenuOption) -> (&'static str, GuiMenuIcon) {
         GuiMenuOption::Mix => ("SOUND MIX", GuiMenuIcon::Mix),
         GuiMenuOption::InputMix => ("INPUT MIX", GuiMenuIcon::Input),
         GuiMenuOption::Envelope => ("ENVELOPES", GuiMenuIcon::Envelope),
-   
     }
 }
 
@@ -268,7 +266,7 @@ fn create_patch_menu(
 }
 
 fn read_patch(filesystem: &mut WeirdoFileSystem<SharedFlash>, index: u8) -> Option<Patch> {
-    let key = 100 + index as u32;
+    let key = index as u32;
     let size = match filesystem.size_of_key_value(key) {
         Ok(size) if size > 0 => size as usize,
         Ok(_) => {
@@ -303,10 +301,10 @@ fn read_patch_name(filesystem: &mut WeirdoFileSystem<SharedFlash>, index: u8) ->
 
 fn read_waveform_samples(
     filesystem: &mut WeirdoFileSystem<SharedFlash>,
-    index: u8,
+    index: u16,
     waveform_bytes: &mut [u8; WAVEFORM_BYTE_COUNT],
 ) -> Option<[i16; WAVEFORM_SAMPLE_COUNT]> {
-    match filesystem.read_key_value(700 + index as u32, waveform_bytes) {
+    match filesystem.read_key_value(200 + u32::from(index), waveform_bytes) {
         Ok(bytes_read) if bytes_read as usize >= WAVEFORM_BYTE_COUNT => {
             let mut samples = [0i16; WAVEFORM_SAMPLE_COUNT];
             for (sample, bytes) in samples.iter_mut().zip(waveform_bytes.chunks_exact(2)) {
@@ -470,7 +468,8 @@ where
     .draw(display)?;
     EncoderDisplay::new(1, Some("TImE"), Some(&time_text), Point::new(7, 27)).draw(display)?;
     EncoderDisplay::new(2, Some("MiX"), Some(&mix_text), Point::new(7, 37)).draw(display)?;
-    EncoderDisplay::new(3, Some("FeedBacK"), Some(&feedback_text), Point::new(7, 47)).draw(display)?;
+    EncoderDisplay::new(3, Some("FeedBacK"), Some(&feedback_text), Point::new(7, 47))
+        .draw(display)?;
     EncoderDisplay::new(4, Some("■x■"), None, Point::new(7, 57)).draw(display)?;
     draw_screen_border(display)
 }
@@ -582,29 +581,12 @@ where
         text_style,
     )
     .draw(display)?;
-    EncoderDisplay::new(
-        1,
-        None,
-        Some(&format_time(attack_ms)),
-        Point::new(7, 49),
-    )
-    .draw(display)?;
-    EncoderDisplay::new(2, None, Some(&format_time(decay_ms)), Point::new(70, 49))
+    EncoderDisplay::new(1, None, Some(&format_time(attack_ms)), Point::new(7, 49)).draw(display)?;
+    EncoderDisplay::new(2, None, Some(&format_time(decay_ms)), Point::new(70, 49)).draw(display)?;
+    EncoderDisplay::new(3, None, Some(&percentage_bar(values[2])), Point::new(7, 59))
         .draw(display)?;
-    EncoderDisplay::new(
-        3,
-        None,
-        Some(&percentage_bar(values[2])),
-        Point::new(7, 59),
-    )
-    .draw(display)?;
-    EncoderDisplay::new(
-        4,
-        None,
-        Some(&format_time(release_ms)),
-        Point::new(70, 59),
-    )
-    .draw(display)?;
+    EncoderDisplay::new(4, None, Some(&format_time(release_ms)), Point::new(70, 59))
+        .draw(display)?;
     draw_screen_border(display)
 }
 
@@ -687,7 +669,10 @@ where
 {
     let style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
     Text::new("■ ~ LFO ROUTING ■", Point::new(7, 16), style).draw(display)?;
-    for (index, label) in [" ⇒ FilTR", " ⇒ FreQ", "FreQ AmT", "FilTR AmT"].iter().enumerate() {
+    for (index, label) in [" ⇒ FilTR", " ⇒ FreQ", "FreQ AmT", "FilTR AmT"]
+        .iter()
+        .enumerate()
+    {
         let value = match (index, values[index]) {
             (_, None) => "--".to_string(),
             (2, Some(amount)) => routing_amount_bar(amount),
@@ -767,8 +752,10 @@ where
     Text::new("■ TOUCH & TILT ■", Point::new(7, 10), style).draw(display)?;
     let touch = if touch_enabled { "●" } else { "○" };
     let tilt = if tilt_enabled { "●" } else { "○" };
-    EncoderDisplay::new(1, Some("Chord"), Some(chord_mode.name()), Point::new(7, 22)).draw(display)?;
-    EncoderDisplay::new(2, Some("Route"), Some(tilt_route.name()), Point::new(7, 32)).draw(display)?;
+    EncoderDisplay::new(1, Some("Chord"), Some(chord_mode.name()), Point::new(7, 22))
+        .draw(display)?;
+    EncoderDisplay::new(2, Some("Route"), Some(tilt_route.name()), Point::new(7, 32))
+        .draw(display)?;
     Text::new(
         &format!("Touch:{touch}   Tilt:{tilt}"),
         Point::new(7, 43),
@@ -814,7 +801,8 @@ where
         text_style,
     )
     .draw(display)?;
-    EncoderDisplay::new(1, Some("Delay"), Some(&base_delay_text), Point::new(7, 27)).draw(display)?;
+    EncoderDisplay::new(1, Some("Delay"), Some(&base_delay_text), Point::new(7, 27))
+        .draw(display)?;
     EncoderDisplay::new(2, Some("Depth"), Some(&depth_text), Point::new(7, 37)).draw(display)?;
     EncoderDisplay::new(3, Some("Rate"), Some(&rate_text), Point::new(7, 47)).draw(display)?;
     EncoderDisplay::new(4, Some("Mix"), Some(&mix_text), Point::new(7, 57)).draw(display)?;
@@ -975,7 +963,7 @@ fn draw_octave_overlay<D>(display: &mut D, octave_shift: i8) -> Result<(), D::Er
 where
     D: DrawTarget<Color = BinaryColor>,
 {
-     let line_style = PrimitiveStyle::with_fill(BinaryColor::On);
+    let line_style = PrimitiveStyle::with_fill(BinaryColor::On);
     RoundedRectangle::with_equal_corners(
         Rectangle::new(Point::new(0, 0), Size::new(128, 25)),
         Size::new(5, 5),
@@ -991,7 +979,7 @@ fn draw_chord_mode_overlay<D>(display: &mut D, chord_mode: ChordMode) -> Result<
 where
     D: DrawTarget<Color = BinaryColor>,
 {
-     let line_style = PrimitiveStyle::with_fill(BinaryColor::On);
+    let line_style = PrimitiveStyle::with_fill(BinaryColor::On);
     RoundedRectangle::with_equal_corners(
         Rectangle::new(Point::new(0, 0), Size::new(128, 25)),
         Size::new(5, 5),
@@ -999,9 +987,13 @@ where
     .draw_styled(&line_style, display)?;
 
     let text_style = MonoTextStyle::new(&MONO_8X13, BinaryColor::Off);
-    Text::new(&chord_mode.name().to_uppercase(), Point::new(7, 16), text_style)
-        .draw(display)
-        .map(|_| ())
+    Text::new(
+        &chord_mode.name().to_uppercase(),
+        Point::new(7, 16),
+        text_style,
+    )
+    .draw(display)
+    .map(|_| ())
 }
 
 #[derive(Clone, Copy)]
@@ -1050,7 +1042,13 @@ where
     )
     .draw(display)?;
     EncoderDisplay::new(1, Some("Kind"), Some(kind_text), Point::new(7, 27)).draw(display)?;
-    EncoderDisplay::new(2, Some("Threshold"), Some(&threshold_text), Point::new(7, 37)).draw(display)?;
+    EncoderDisplay::new(
+        2,
+        Some("Threshold"),
+        Some(&threshold_text),
+        Point::new(7, 37),
+    )
+    .draw(display)?;
     EncoderDisplay::new(3, Some("■x■"), None, Point::new(7, 47)).draw(display)?;
     EncoderDisplay::new(4, Some("■x■"), None, Point::new(7, 57)).draw(display)?;
 
@@ -1134,7 +1132,7 @@ enum DisplaySetting {
 struct VoiceParameters {
     selected: Option<VoiceGroup>,
     fm_selection: crate::voice_selection::FmWaveformSelection,
-    waveform: Option<u8>,
+    waveform: Option<u16>,
     glide_time: Option<u8>,
     noise: Option<u8>,
     gain: Option<u8>,
@@ -1213,7 +1211,7 @@ struct DisplayState {
     machine_mode: Option<SynthMode>,
     surround_enabled: bool,
     surround_depth: u8,
-    lfo_waveforms: [Option<u8>; 4],
+    lfo_waveforms: [Option<u16>; 4],
     lfo_times: [Option<u16>; 4],
     lfo_waveform_samples: [Option<[i16; WAVEFORM_SAMPLE_COUNT]>; 2],
     envelope_values: [u8; 4],
@@ -1242,8 +1240,8 @@ struct DisplayState {
     bitcrunch_sample_hold_interval: Option<u8>,
     fm_edit_mode: bool,
     fm_enabled: bool,
-    fm_carrier_waveform: Option<u8>,
-    fm_modulator_waveform: Option<u8>,
+    fm_carrier_waveform: Option<u16>,
+    fm_modulator_waveform: Option<u16>,
     fm_ratio: Option<u8>,
     fm_depth_hz: Option<u16>,
     voice_waveform_samples: Option<[i16; WAVEFORM_SAMPLE_COUNT]>,
@@ -1318,9 +1316,10 @@ impl DisplayState {
         let group = crate::voice_selection::VoiceSelection::default().group(&patch);
         self.voice_parameters.selected = (group != VoiceGroup::All).then_some(group);
         self.voice_parameters.waveform = Some(if patch.fm_config.enabled {
-            patch.fm_config.carrier_waveform
+            u16::from(patch.waveform_banks.fm_carrier) * 100
+                + u16::from(patch.fm_config.carrier_waveform)
         } else {
-            voice.soundbank_index
+            u16::from(patch.waveform_banks.voices[0]) * 100 + u16::from(voice.soundbank_index)
         });
         self.voice_parameters.glide_time = Some(if voice.glide { voice.glide_rate } else { 0 });
         self.voice_parameters.noise = Some(match voice.noise {
@@ -1382,7 +1381,10 @@ impl DisplayState {
             patch.synth_config.mode
         });
         for index in 0..4 {
-            self.lfo_waveforms[index] = Some(patch.lfos[index].soundbank_index);
+            self.lfo_waveforms[index] = Some(
+                u16::from(patch.waveform_banks.lfos[index]) * 100
+                    + u16::from(patch.lfos[index].soundbank_index),
+            );
             self.lfo_times[index] = Some(patch.lfos[index].time);
         }
         self.lfo_waveform_samples = [None; 2];
@@ -1412,8 +1414,14 @@ impl DisplayState {
         self.bitcrunch_enabled = Some(patch.bitcrunch_config.enabled);
         self.bitcrunch_quantize_step = Some(patch.bitcrunch_config.quantize_step);
         self.bitcrunch_sample_hold_interval = Some(patch.bitcrunch_config.sample_hold_interval);
-        self.fm_carrier_waveform = Some(patch.fm_config.carrier_waveform);
-        self.fm_modulator_waveform = Some(patch.fm_config.modulator_waveform);
+        self.fm_carrier_waveform = Some(
+            u16::from(patch.waveform_banks.fm_carrier) * 100
+                + u16::from(patch.fm_config.carrier_waveform),
+        );
+        self.fm_modulator_waveform = Some(
+            u16::from(patch.waveform_banks.fm_modulator) * 100
+                + u16::from(patch.fm_config.modulator_waveform),
+        );
         self.fm_ratio = Some(patch.fm_config.modulator_ratio);
         self.fm_depth_hz = Some(patch.fm_config.modulation_depth_hz);
         self.patch = Some(patch);
@@ -1427,9 +1435,10 @@ impl DisplayState {
 
         match event.event_identifier {
             VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER => match event.id {
-                0 if !patch.fm_config.enabled => {
-                    for voice in &mut patch.voices {
-                        voice.soundbank_index = value.min(u8::MAX as u16) as u8;
+                0 if !patch.fm_config.enabled && value < 500 => {
+                    for (index, voice) in patch.voices.iter_mut().enumerate() {
+                        voice.soundbank_index = (value % 100) as u8;
+                        patch.waveform_banks.voices[index] = (value / 100) as u8;
                     }
                 }
                 1 => {
@@ -1470,8 +1479,10 @@ impl DisplayState {
                 _ => {}
             },
             LFO_CHANGED_EVENT_IDENTIFIER => match event.id {
-                0 | 2 | 4 | 6 if value <= u8::MAX as u16 => {
-                    patch.lfos[(event.id / 2) as usize].soundbank_index = value as u8;
+                0 | 2 | 4 | 6 if value < 500 => {
+                    let index = (event.id / 2) as usize;
+                    patch.lfos[index].soundbank_index = (value % 100) as u8;
+                    patch.waveform_banks.lfos[index] = (value / 100) as u8;
                 }
                 1 | 3 | 5 | 7 => patch.lfos[(event.id / 2) as usize].time = value,
                 _ => {}
@@ -1566,8 +1577,14 @@ impl DisplayState {
                 _ => {}
             },
             FM_CHANGED_EVENT_IDENTIFIER => match event.id {
-                0 => patch.fm_config.carrier_waveform = value.min(u8::MAX as u16) as u8,
-                1 => patch.fm_config.modulator_waveform = value.min(u8::MAX as u16) as u8,
+                0 if value < 500 => {
+                    patch.fm_config.carrier_waveform = (value % 100) as u8;
+                    patch.waveform_banks.fm_carrier = (value / 100) as u8;
+                }
+                1 if value < 500 => {
+                    patch.fm_config.modulator_waveform = (value % 100) as u8;
+                    patch.waveform_banks.fm_modulator = (value / 100) as u8;
+                }
                 2 => patch.fm_config.modulator_ratio = value.min(u8::MAX as u16) as u8,
                 3 => patch.fm_config.modulation_depth_hz = value,
                 _ => {}
@@ -1737,11 +1754,11 @@ fn draw_screen<D>(
         Some(DisplaySetting::Fm) => {
             let carrier_waveform_text = state
                 .fm_carrier_waveform
-                .map(|value| format!("{}", value))
+                .map(|value| format!("{}:{:02}", value / 100, value % 100))
                 .unwrap_or_else(|| "--".to_string());
             let modulator_waveform_text = state
                 .fm_modulator_waveform
-                .map(|value| format!("{}", value))
+                .map(|value| format!("{}:{:02}", value / 100, value % 100))
                 .unwrap_or_else(|| "--".to_string());
             let ratio_text = state
                 .fm_ratio
@@ -1767,10 +1784,10 @@ fn draw_screen<D>(
                 Point::new(7, 37),
             )
             .draw(display);
-            let _ =
-                EncoderDisplay::new(2, Some("Ratio"), Some(&ratio_text), Point::new(7, 47)).draw(display);
-            let _ =
-                EncoderDisplay::new(3, Some("Depth"), Some(&depth_text), Point::new(7, 57)).draw(display);
+            let _ = EncoderDisplay::new(2, Some("Ratio"), Some(&ratio_text), Point::new(7, 47))
+                .draw(display);
+            let _ = EncoderDisplay::new(3, Some("Depth"), Some(&depth_text), Point::new(7, 57))
+                .draw(display);
             let _ = draw_screen_border(display);
         }
         None => {
@@ -1830,7 +1847,7 @@ where
     let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
     let waveform_label = parameters
         .waveform
-        .map(|index| format!("#{index}"))
+        .map(|index| format!("{}:{:02}", index / 100, index % 100))
         .unwrap_or_else(|| "".to_string());
     let title = if fm_enabled {
         match parameters.fm_selection {
@@ -1931,7 +1948,8 @@ where
     Text::new("Detune", Point::new(7, 25), style).draw(display)?;
     EncoderDisplay::new(1, Some("Detune"), Some(&detune), Point::new(7, 36)).draw(display)?;
     Text::new("Freq detune", Point::new(7, 47), style).draw(display)?;
-    EncoderDisplay::new(2, Some("Freq detune"), Some(&frequency), Point::new(7, 58)).draw(display)?;
+    EncoderDisplay::new(2, Some("Freq detune"), Some(&frequency), Point::new(7, 58))
+        .draw(display)?;
     draw_screen_border(display)
 }
 
@@ -1976,7 +1994,7 @@ where
         .draw(display)?;
         let waveform_encoder = if index == 0 { "⠁" } else { "⠇" };
         let waveform = state.lfo_waveforms[first + index]
-            .map(|value| format!("#{value}"))
+            .map(|value| format!("{}:{:02}", value / 100, value % 100))
             .unwrap_or_else(|| "--".to_string());
         Text::new(
             &format!("{waveform_encoder}⇒ ■{waveform}╸"),
@@ -2065,13 +2083,26 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus, storage: SharedFlash) {
 
     Timer::after(Duration::from_millis(1000)).await;
 
-    let mut filesystem: WeirdoFileSystem<SharedFlash> =
-        WeirdoFileSystem::new(storage, 0x00220000, 0x200000);
+    let mut filesystem: WeirdoFileSystem<SharedFlash> = WeirdoFileSystem::new(
+        storage,
+        crate::soundbank_layout::SOUNDBANK_OFFSET,
+        crate::soundbank_layout::SOUNDBANK_SIZE,
+    );
 
     let mut buf = vec![0u8; 256];
 
-    let _ = filesystem.read_key_value(000, buf.as_mut_slice());
-    let sound_bank: SoundBank = postcard::from_bytes(&buf).unwrap();
+    let len = filesystem
+        .read_key_value(
+            crate::soundbank_layout::SOUNDBANK_SETTINGS_KEY,
+            buf.as_mut_slice(),
+        )
+        .expect("failed to read soundbank settings") as usize;
+    let sound_bank: SoundBank =
+        postcard::from_bytes(&buf[..len]).expect("invalid soundbank settings");
+    assert!(
+        sound_bank.is_valid(),
+        "invalid or unsupported soundbank; rebuild and reflash"
+    );
     let waveform_names = match filesystem.size_of_key_value(WAVEFORM_NAMES_KEY) {
         Ok(size) if size > 0 => {
             let mut names_buffer = vec![0u8; size as usize];
@@ -2378,9 +2409,9 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus, storage: SharedFlash) {
                     ),
                 },
                 LFO_CHANGED_EVENT_IDENTIFIER => match event.id {
-                    0 | 2 | 4 | 6 if event.value <= u8::MAX as u16 => {
+                    0 | 2 | 4 | 6 if event.value < 500 => {
                         let index = (event.id / 2) as usize;
-                        let waveform = event.value as u8;
+                        let waveform = event.value;
                         state.lfo_waveforms[index] = Some(waveform);
                         if let Some(DisplaySetting::LfoPair { first }) = &state.setting {
                             if index >= *first && index < *first + 2 {
@@ -2501,9 +2532,12 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus, storage: SharedFlash) {
                     };
                     match parameter {
                         0 => {
-                            state.voice_parameters.waveform = Some(value);
-                            state.voice_waveform_samples =
-                                read_waveform_samples(&mut filesystem, value, &mut waveform_bytes);
+                            state.voice_parameters.waveform = Some(event.value);
+                            state.voice_waveform_samples = read_waveform_samples(
+                                &mut filesystem,
+                                event.value,
+                                &mut waveform_bytes,
+                            );
                         }
                         1 => state.voice_parameters.glide_time = Some(value),
                         2 => state.voice_parameters.noise = Some(value),
@@ -2529,14 +2563,14 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus, storage: SharedFlash) {
                 // Waveform events carry samples; draw them inline on the voice screen or as a preview.
                 WAVEFORM_CHANGED_EVENT_IDENTIFIER => {
                     if let Some(samples) =
-                        read_waveform_samples(&mut filesystem, event.id, &mut waveform_bytes)
+                        read_waveform_samples(&mut filesystem, event.value, &mut waveform_bytes)
                     {
                         if matches!(state.setting, Some(DisplaySetting::Voices)) {
                             state.voice_waveform_samples = Some(samples);
                         } else {
                             let name = waveform_names
                                 .as_ref()
-                                .and_then(|names| names.get(event.id as usize))
+                                .and_then(|names| names.get(event.value as usize))
                                 .cloned()
                                 .unwrap_or_else(|| format!("Wave {}", event.id));
                             state.setting = Some(DisplaySetting::Waveform {
@@ -2880,13 +2914,13 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus, storage: SharedFlash) {
                         };
                     }
                     0 => {
-                        state.fm_carrier_waveform = Some(event.value.min(u8::MAX as u16) as u8);
+                        state.fm_carrier_waveform = Some(event.value);
                         if state.fm_edit_mode {
                             state.setting = Some(DisplaySetting::Fm);
                         }
                     }
                     1 => {
-                        state.fm_modulator_waveform = Some(event.value.min(u8::MAX as u16) as u8);
+                        state.fm_modulator_waveform = Some(event.value);
                         if state.fm_edit_mode {
                             state.setting = Some(DisplaySetting::Fm);
                         }

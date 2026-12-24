@@ -5,6 +5,23 @@
     "name" : {
        "type": "string"
     },
+    "waveform_banks": {
+      "type": "object",
+      "description": "Optional waveform bank selections; omitted means bank 0 for every oscillator",
+      "properties": {
+        "voices": {
+          "type": "array", "minItems": 8, "maxItems": 8,
+          "items": { "type": "integer", "minimum": 0, "maximum": 4 }
+        },
+        "lfos": {
+          "type": "array", "minItems": 4, "maxItems": 4,
+          "items": { "type": "integer", "minimum": 0, "maximum": 4 }
+        },
+        "fm_carrier": { "type": "integer", "minimum": 0, "maximum": 4 },
+        "fm_modulator": { "type": "integer", "minimum": 0, "maximum": 4 }
+      },
+      "required": ["voices", "lfos", "fm_carrier", "fm_modulator"]
+    },
     "digital_gain": {
       "type": "integer",
       "minimum": 0,
@@ -18,21 +35,11 @@
         "type": "object",
         "properties": {
           "soundbank_index": {
-            "type": "integer",
-            "enum": [
-              0,
-              1,
-              2,
-              3,
-              4,
-              5,
-              6,
-              7,
-              8,
-              9,
-              255
+            "anyOf": [
+              { "type": "integer", "minimum": 0, "maximum": 99 },
+              { "const": 255 }
             ],
-            "description": "Index of the wavetable to use for this voice (0-9) / 255 = legacy white noise"
+            "description": "Waveform slot 0-99, or 255 for legacy white noise"
           },
           "noise": {
             "type": "string",
@@ -119,7 +126,9 @@
         "properties": {
           "soundbank_index": {
             "type": "integer",
-            "description": "Index of the wavetable to use for LFO waveform (0-9)"
+            "minimum": 0,
+            "maximum": 99,
+            "description": "Waveform slot within the LFO's selected bank"
           },
           "time": {
             "type": "integer",
@@ -146,14 +155,14 @@
         "carrier_waveform": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 254,
+          "maximum": 99,
           "default": 0,
           "description": "Wavetable index used by each FM carrier"
         },
         "modulator_waveform": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 254,
+          "maximum": 99,
           "default": 0,
           "description": "Wavetable index used by each FM modulator"
         },

@@ -19,14 +19,13 @@ use crate::{
     encoder,
     encoder_highlights::{
         ActionSwitchStates, EFFECT_SWITCH_CHANGED, EFFECT_SWITCH_STATES, EncoderMode, FM_ENABLED,
-        SAMPLE_SOURCE_ACTIVE,
-        action_key_colors, action_keys_active, effect_for_mode, encoder_led_updates, led_color,
-        octave_color,
+        SAMPLE_SOURCE_ACTIVE, action_key_colors, action_keys_active, effect_for_mode,
+        encoder_led_updates, led_color, octave_color,
     },
     keyboard_input,
     led::{
-        INITIAL_BRIGHTNESS, LED_BRIGHTNESS_CHANNEL, LED_MESSAGE_CHANNEL, LED_POWER_CHANNEL,
-        LED_NOTE_COLOR_CHANNEL, LedMessage,
+        INITIAL_BRIGHTNESS, LED_BRIGHTNESS_CHANNEL, LED_MESSAGE_CHANNEL, LED_NOTE_COLOR_CHANNEL,
+        LED_POWER_CHANNEL, LedMessage,
     },
     note_leds::{REMAP_MIDI, REMAP_MIDI_LED},
     sensor_control::{TiltRoute, normalize_tilt, step_chord_mode},
@@ -255,14 +254,16 @@ pub const GUI_MENU_OPTIONS: &[GuiMenuOption] = &[
     GuiMenuOption::Envelope,
 ];
 
-
 #[embassy_executor::task]
 pub async fn mapping_task(storage: SharedFlash) {
     let sender = crate::LocalMidiPublisher(MIDI_MESSAGE_CHANNEL.publisher().unwrap());
     let peripherals = unsafe { Peripherals::steal() };
     let mut cpu_control = CpuControl::new(peripherals.CPU_CTRL);
-    let mut filesystem: WeirdoFileSystem<SharedFlash> =
-        WeirdoFileSystem::new(storage, 0x00220000, 0x200000);
+    let mut filesystem: WeirdoFileSystem<SharedFlash> = WeirdoFileSystem::new(
+        storage,
+        crate::soundbank_layout::SOUNDBANK_OFFSET,
+        crate::soundbank_layout::SOUNDBANK_SIZE,
+    );
     let mut patch_save_buffer = [0u8; 512];
     //C4
     let base = 36;
@@ -970,7 +971,9 @@ pub async fn mapping_task(storage: SharedFlash) {
             // Key press: handles octave shifts, mode/effect toggles, and note-on actions.
             keyboard_input::KEYPAD_EVENT_DOWN => {
                 if input_mix_menu_active && !gui_menu_open && event.id == FM_KEY_ID {
-                    CODEC_SIGNAL.send(CodecEvent::ToggleMicrophoneGainStage).await;
+                    CODEC_SIGNAL
+                        .send(CodecEvent::ToggleMicrophoneGainStage)
+                        .await;
                     suppress_key_release = Some(event.id);
                     continue;
                 }
@@ -1733,7 +1736,6 @@ pub async fn mapping_task(storage: SharedFlash) {
     }
 }
 
-
 const fn gui_menu_option_index(option: GuiMenuOption) -> usize {
     let mut index = 0;
     while index < GUI_MENU_OPTIONS.len() {
@@ -2149,7 +2151,10 @@ async fn set_octave_led_colors(color_index: u8, octave: i8) {
 
 fn load_patch_count(filesystem: &mut WeirdoFileSystem<SharedFlash>) -> Option<u16> {
     let mut settings_buffer = [0u8; 512];
-    let bytes_read = match filesystem.read_key_value(0, &mut settings_buffer) {
+    let bytes_read = match filesystem.read_key_value(
+        crate::soundbank_layout::SOUNDBANK_SETTINGS_KEY,
+        &mut settings_buffer,
+    ) {
         Ok(bytes_read) => bytes_read as usize,
         Err(error) => {
             println!(
@@ -2161,7 +2166,11 @@ fn load_patch_count(filesystem: &mut WeirdoFileSystem<SharedFlash>) -> Option<u1
     };
 
     match postcard::from_bytes::<SoundBank>(&settings_buffer[..bytes_read]) {
-        Ok(sound_bank) => Some(sound_bank.amount_of_patches),
+        Ok(sound_bank) if sound_bank.is_valid() => Some(sound_bank.amount_of_patches),
+        Ok(_) => {
+            println!("invalid or unsupported soundbank settings");
+            None
+        }
         Err(error) => {
             println!(
                 "failed to decode soundbank settings for patch selection: {:?}",
@@ -2185,7 +2194,7 @@ fn save_patch_to_flash(
         return None;
     }
 
-    let key = 100 + u32::from(patch_index);
+    let key = u32::from(patch_index);
     let patch_size = match filesystem.size_of_key_value(key) {
         Ok(size) if size > 0 => size as usize,
         Ok(_) => {

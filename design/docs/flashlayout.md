@@ -1,27 +1,28 @@
-# Flash storage Key assignment
+# Soundbank flash layout
 
-Data Format:
+The soundbank occupies 4 MiB at flash offset `0x00220000`. It uses 2048-byte
+filesystem blocks; larger values span multiple blocks. Waveforms contain 600
+16-bit samples. Samples are stored as 16-bit audio.
 
-- All wavetable forms and samples are in 16-bit resolution.
-- Each wavetable form consists of 600 cycles.
+| Keys | Contents |
+| --- | --- |
+| `000`–`099` | Patch bank 0 |
+| `100`–`199` | Patch bank 1 |
+| `200`–`699` | Waveform banks 0–4, 100 slots per bank |
+| `700`–`899` | Sampler banks 0–1, 100 slots per bank |
+| `900`–`997` | Reserved for future recordings |
+| `998` | Soundbank format version and counts |
+| `999` | Waveform names |
 
-## Key layout
+Put WAV sources in `soundbank/data/waveforms/src/bank0` through `bank4`, or
+`soundbank/data/samples/src/bank0` and `bank1`. Within each bank, filenames are
+sorted and assigned slots starting at zero. Adding, removing, or renaming a file
+can change later slot numbers, so update any affected patch references.
+Sample IDs are `bank * 100 + slot`. Patch waveform references store a separate
+bank and slot. The 4 MiB partition is shared: it cannot necessarily fit 200
+arbitrarily long samples as well as every waveform. The generator rejects
+images that exceed available filesystem blocks.
 
-Key = NN_ACCu16
-
-- NN = id of block = 0..64 (max!)
-- A = 0..6 = patch
-- A = 7..8 = wavetable forms
-- A = 9 = sampler samples
-- CC = 0..99 = slot 0 ... 99
-
-## Example layout 
-
-| Key | Description | Key Example | Key Description |
-|----------|----------|----------|----------|
-| 0XX | Patches bank 0 | 000 | Patch bank 0 - patch 0 |
-| 1XX | Patches bank 1 | 150 | Patch bank 1 - patch 50 |
-| 6XX | Patches bank 6 | 699 | Patch bank 6 - patch 99 |
-| 7XX | Wavetable Synthesizer samples| 700 | Wavetable Synthesizer samples bank 0 - waveform 0 |
-| 8XX | Wavetable Synthesizer samples| 899 | Wavetable Synthesizer samples bank 1 - waveform 99 |
-| 9XX | Sampler samples | 910 | Sampler samples bank 0 - sample 10 |
+**Rebuild and reflash the soundbank when updating to this layout. Flashing
+overwrites device-saved patches.** Old soundbank images use conflicting keys
+and cannot be used with this firmware.

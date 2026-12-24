@@ -5,6 +5,8 @@ mod display_text;
 mod encoder_navigation;
 #[path = "../../firmware/src/progress_bar.rs"]
 mod progress_bar;
+#[path = "../../soundbank/src/layout.rs"]
+mod soundbank_layout;
 
 use alloc::{format, string::String, sync::Arc, vec, vec::Vec};
 use core::hint::black_box;
@@ -60,22 +62,12 @@ use esp_hal::timer::timg::TimerGroup;
 extern crate alloc;
 use esp_alloc as _;
 
-use serde::Deserialize;
-use serde::Serialize;
-#[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
-pub struct SoundBank {
-    pub name: String,
-    pub amount_of_patches: u16,
-    pub amount_of_waveforms: u16,
-    pub amount_of_samples: u16,
-    pub amound_of_sampler_patches: u16,
-}
+use soundbank_layout::{SOUNDBANK_SIZE, SoundBank};
 
 const SAMPLE_RATE: u32 = 44_100;
 const BLOCK_FRAMES: usize = 1_100;
 const MEASURED_BLOCKS: usize = 64;
 const WARMUP_FRAMES: usize = SAMPLE_RATE as usize;
-const SOUNDBANK_SIZE: u32 = 0x200000;
 const WAVEFORM_BYTES: usize = 1200;
 const COMPONENT_WORKLOADS: usize = 18;
 
@@ -515,15 +507,19 @@ async fn main(_spawner: Spawner) {
         storage = FlashStorage::new(peripherals.FLASH);
     }
 
-    let mut filesystem: WeirdoFileSystem<FlashStorage> =
-        WeirdoFileSystem::new(storage, 0x00220000, SOUNDBANK_SIZE);
+    let mut filesystem: WeirdoFileSystem<FlashStorage> = WeirdoFileSystem::new(
+        storage,
+        soundbank_layout::SOUNDBANK_OFFSET,
+        soundbank_layout::SOUNDBANK_SIZE,
+    );
 
-    let buf = read_soundbank_value(&mut filesystem, 0);
+    let buf = read_soundbank_value(&mut filesystem, soundbank_layout::SOUNDBANK_SETTINGS_KEY);
     let sound_bank: SoundBank = postcard::from_bytes(&buf).expect("invalid soundbank metadata");
+    assert!(sound_bank.is_valid(), "invalid or unsupported soundbank");
     assert!(sound_bank.amount_of_patches > 0, "soundbank has no patches");
     assert!(
-        (1..=256).contains(&sound_bank.amount_of_waveforms),
-        "soundbank must contain 1 to 256 waveforms"
+        sound_bank.amount_of_waveforms > 0,
+        "soundbank must contain waveforms"
     );
     let patch_count = sound_bank.amount_of_patches;
     assert!(patch_count <= 256, "synth supports at most 256 patches");
@@ -533,32 +529,44 @@ async fn main(_spawner: Spawner) {
     );
 
     let mut wt_on_heap = BoxedWaveforms::new();
-    for wt in 0..u32::from(sound_bank.amount_of_waveforms) {
-        let waveform = read_soundbank_value(&mut filesystem, 700 + wt);
-        assert!(
-            waveform.len() >= WAVEFORM_BYTES,
-            "waveform {wt} is too short: {} bytes",
-            waveform.len()
-        );
-        if waveform.len() > WAVEFORM_BYTES {
-            println!(
-                "> Waveform {wt} has {} bytes; using first {WAVEFORM_BYTES} as in production",
+    for (bank, count) in sound_bank.waveform_counts.iter().copied().enumerate() {
+        for slot in 0..count {
+            let wt = bank as u16 * 100 + u16::from(slot);
+            let waveform = read_soundbank_value(&mut filesystem, 200 + u32::from(wt));
+            assert!(
+                waveform.len() >= WAVEFORM_BYTES,
+                "waveform {wt} is too short: {} bytes",
                 waveform.len()
             );
+            if waveform.len() > WAVEFORM_BYTES {
+                println!(
+                    "> Waveform {wt} has {} bytes; using first {WAVEFORM_BYTES} as in production",
+                    waveform.len()
+                );
+            }
+            assert!(wt_on_heap.insert(wt, BoxedWaveform::new(&waveform[..WAVEFORM_BYTES])));
         }
-        wt_on_heap.add(BoxedWaveform::new(&waveform[..WAVEFORM_BYTES]));
     }
     let wt = Arc::new(wt_on_heap);
 
     let mut samples = BoxedSamples::new();
-    for index in 0..u32::from(sound_bank.amount_of_samples) {
-        samples.add(BoxedSample::new(read_soundbank_value(&mut filesystem, 900 + index)));
+    for (bank, count) in sound_bank.sample_counts.iter().copied().enumerate() {
+        for slot in 0..count {
+            let index = bank as u8 * 100 + slot;
+            assert!(samples.insert(
+                index,
+                BoxedSample::new(read_soundbank_value(
+                    &mut filesystem,
+                    700 + u32::from(index)
+                ))
+            ));
+        }
     }
     let samples = Arc::new(samples);
 
     let mut patches_on_heap = BoxedPatches::new();
     for pt in 0..u32::from(patch_count) {
-        let patch_data = read_soundbank_value(&mut filesystem, 100 + pt);
+        let patch_data = read_soundbank_value(&mut filesystem, pt);
         let patch = Patch::from_postcard(&patch_data).expect("failed to decode soundbank patch");
         patches_on_heap.add(BoxedPatch::new(patch));
     }
@@ -616,14 +624,16 @@ async fn main(_spawner: Spawner) {
             Arc::clone(&patches),
             Arc::clone(&wt),
             Arc::clone(&samples),
-        ).expect("failed to initialize synth patch");
+        )
+        .expect("failed to initialize synth patch");
         synth
             .set_filter_cache_capacity(512)
             .expect("failed to allocate synth filter cache");
         let mut patch_load_us = 0u64;
         for _ in 0..10 {
             let start = rtc.current_time_us();
-            synth.load_patch(u8::try_from(index).expect("patch index exceeds synth limit"))
+            synth
+                .load_patch(u8::try_from(index).expect("patch index exceeds synth limit"))
                 .expect("failed to reload synth patch");
             patch_load_us += rtc.current_time_us() - start;
         }

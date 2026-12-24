@@ -108,7 +108,7 @@ def main():
     shdr = records(lists[(b"pdta", b"shdr")], "<20sIIIIIBbHH")
 
     template = json.loads(TEMPLATE.read_text())
-    samples_dir = SOUNDBANK / "samples" / "src"
+    samples_dir = SOUNDBANK / "samples" / "src" / "bank0"
     patches_dir = SOUNDBANK / "patches" / "src"
     next_id = first_id
 

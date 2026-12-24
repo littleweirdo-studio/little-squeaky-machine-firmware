@@ -132,9 +132,9 @@ pub(super) fn notify_machine_mode(synth: &mut Synth) {
     }
 }
 
-pub(super) fn notify_lfo_setting(config: WaveformLFOConfig, id: u8) {
+pub(super) fn notify_lfo_setting(config: WaveformLFOConfig, bank: u8, id: u8) {
     let value = match id {
-        0 | 2 | 4 | 6 => config.soundbank_index as u16,
+        0 | 2 | 4 | 6 => u16::from(bank) * 100 + u16::from(config.soundbank_index),
         1 | 3 | 5 | 7 => config.time,
         _ => return,
     };
@@ -150,10 +150,16 @@ pub(super) fn notify_lfo_setting(config: WaveformLFOConfig, id: u8) {
 }
 
 pub(super) fn notify_lfo_settings(synth: &mut Synth, pair: u8) {
-    let lfos = synth.control().get_current_patch().lfos;
-    for (id, config) in lfos.iter().enumerate().skip(pair as usize * 2).take(2) {
-        notify_lfo_setting(*config, id as u8 * 2);
-        notify_lfo_setting(*config, id as u8 * 2 + 1);
+    let patch = synth.control().get_current_patch();
+    for (id, config) in patch
+        .lfos
+        .iter()
+        .enumerate()
+        .skip(pair as usize * 2)
+        .take(2)
+    {
+        notify_lfo_setting(*config, patch.waveform_banks.lfos[id], id as u8 * 2);
+        notify_lfo_setting(*config, patch.waveform_banks.lfos[id], id as u8 * 2 + 1);
     }
 }
 
@@ -431,10 +437,17 @@ pub(super) fn notify_patch_save_result(patch_index: u16, succeeded: bool) {
 }
 
 pub(super) fn notify_fm_settings(synth: &mut Synth) {
-    let (_, waveform, ratio, depth) = synth.control().fm_settings();
+    let (_, _, ratio, depth) = synth.control().fm_settings();
+    let patch = synth.control().get_current_patch();
     for (id, value) in [
-        (0, synth.control().fm_carrier_waveform() as u16),
-        (1, waveform as u16),
+        (
+            0,
+            crate::voice_selection::FmWaveformSelection::Carrier.waveform(&patch),
+        ),
+        (
+            1,
+            crate::voice_selection::FmWaveformSelection::Modulator.waveform(&patch),
+        ),
         (2, ratio as u16),
         (3, depth),
     ] {
@@ -451,10 +464,11 @@ pub(super) fn notify_fm_settings(synth: &mut Synth) {
 }
 
 pub(super) fn notify_fm_setting(synth: &mut Synth, id: u8) {
-    let (_, waveform, ratio, depth) = synth.control().fm_settings();
+    let (_, _, ratio, depth) = synth.control().fm_settings();
+    let patch = synth.control().get_current_patch();
     let value = match id {
-        0 => synth.control().fm_carrier_waveform() as u16,
-        1 => waveform as u16,
+        0 => crate::voice_selection::FmWaveformSelection::Carrier.waveform(&patch),
+        1 => crate::voice_selection::FmWaveformSelection::Modulator.waveform(&patch),
         2 => ratio as u16,
         3 => depth,
         _ => return,
@@ -501,12 +515,13 @@ pub(super) fn notify_voice_parameters(
             if patch.fm_config.enabled {
                 fm_selection.waveform(&patch)
             } else {
-                voice.soundbank_index
+                u16::from(patch.waveform_banks.voices[index]) * 100
+                    + u16::from(voice.soundbank_index)
             },
         ),
-        (1, glide_time),
+        (1, u16::from(glide_time)),
         (2, noise),
-        (3, patch.mixer_config.gain_voices[index]),
+        (3, u16::from(patch.mixer_config.gain_voices[index])),
     ];
 
     for (id, value) in values {
@@ -514,7 +529,7 @@ pub(super) fn notify_voice_parameters(
         if send_display_event(Event {
             event_identifier: VOICE_PARAMETERS_CHANGED_EVENT_IDENTIFIER,
             id,
-            value: value as u16,
+            value,
         })
         .is_err()
         {

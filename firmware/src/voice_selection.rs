@@ -21,10 +21,16 @@ impl FmWaveformSelection {
         };
     }
 
-    pub(crate) fn waveform(self, patch: &Patch) -> u8 {
+    pub(crate) fn waveform(self, patch: &Patch) -> u16 {
         match self {
-            Self::Carrier => patch.fm_config.carrier_waveform,
-            Self::Modulator => patch.fm_config.modulator_waveform,
+            Self::Carrier => {
+                u16::from(patch.waveform_banks.fm_carrier) * 100
+                    + u16::from(patch.fm_config.carrier_waveform)
+            }
+            Self::Modulator => {
+                u16::from(patch.waveform_banks.fm_modulator) * 100
+                    + u16::from(patch.fm_config.modulator_waveform)
+            }
         }
     }
 

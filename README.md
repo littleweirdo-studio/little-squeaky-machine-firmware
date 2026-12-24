@@ -13,6 +13,9 @@
 
 To build the firmware, just run `./build_run_app.sh`. Make sure you load the [`soundbank/`](soundbank/)  first: `.\build_and_upload_soundbank.sh`
 
+**The banked layout requires rebuilding and reflashing the soundbank; this overwrites
+device-saved patches.** See the [flash layout](design/docs/flashlayout.md).
+
 Rebuild and upload the soundbank after updating Little Weirdo or its patches. Sample-based
 instruments are available in the patch selector; their oscillator voice-parameter menu is disabled.
 The twenty-one `sf_` instruments use GPL-2.0 SoundFont samples; see

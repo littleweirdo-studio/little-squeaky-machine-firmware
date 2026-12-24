@@ -25,30 +25,56 @@ fn load_waveforms(directory: &Path) -> BoxedWaveforms {
     waveforms
 }
 
-pub fn generate_patches() {
+pub fn generate_patches(waveform_counts: &[u8; 5], sample_counts: &[u8; 2]) {
     println!(":: Generate patches.");
 
     // Load a synth patch from a JSON file
     let patch_dir = "data/patches/src";
     let patch_dir_dst = "data/patches";
-    let mut sample_paths: Vec<_> = read_dir("data/samples")
-        .expect("Failed to read samples directory")
-        .map(|entry| entry.expect("Failed to read sample directory entry").path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "raw"))
-        .collect();
-    sample_paths.sort();
     let mut samples = BoxedSamples::new();
-    for path in sample_paths {
-        samples.add(BoxedSample::new(fs::read(&path).unwrap_or_else(|error| {
-            panic!("Failed to read {}: {error}", path.display())
-        })));
+    for (bank, count) in sample_counts.iter().copied().enumerate() {
+        let directory = if bank == 0 {
+            "data/samples".to_owned()
+        } else {
+            format!("data/samples/bank{bank}")
+        };
+        for slot in 0..count {
+            let path = Path::new(&directory).join(format!("{slot:03}_sample.raw"));
+            let sample = BoxedSample::new(
+                fs::read(&path)
+                    .unwrap_or_else(|error| panic!("Failed to read {}: {error}", path.display())),
+            );
+            assert!(samples.insert(bank as u8 * 100 + slot, sample));
+        }
     }
-    let waveforms = load_waveforms(Path::new("data/waveforms"));
+    let mut waveforms = BoxedWaveforms::new();
+    for (bank, count) in waveform_counts.iter().copied().enumerate() {
+        let directory = if bank == 0 {
+            "data/waveforms".to_owned()
+        } else {
+            format!("data/waveforms/bank{bank}")
+        };
+        for slot in 0..count {
+            let path = Path::new(&directory).join(format!("{slot:03}_sample.raw"));
+            let data = fs::read(&path)
+                .unwrap_or_else(|error| panic!("Failed to read {}: {error}", path.display()));
+            assert_eq!(
+                data.len(),
+                1200,
+                "Waveform {} must have exactly 600 samples",
+                path.display()
+            );
+            assert!(waveforms.insert(
+                bank as u16 * 100 + u16::from(slot),
+                BoxedWaveform::new(&data)
+            ));
+        }
+    }
 
     // Read all files from the patches directory
     let mut paths: Vec<_> = read_dir(patch_dir)
         .unwrap()
-        .filter_map(Result::ok)
+        .map(|entry| entry.expect("Failed to read patch source entry"))
         .collect();
 
     // Sort directory entries by filename for consistent processing

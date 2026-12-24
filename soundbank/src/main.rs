@@ -8,33 +8,42 @@ use little_weirdo_filesystem::{BLOCK_SIZE, WeirdoFileSystem};
 mod patch;
 mod wav_to_raw;
 
-use serde::Deserialize;
-use serde::Serialize;
-
-const WAVEFORM_NAMES_KEY: u32 = 600;
-
-#[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
-pub struct SoundBank {
-    pub name: String,
-    pub amount_of_patches: u16,
-    pub amount_of_waveforms: u16,
-    pub amount_of_samples: u16,
-    pub amound_of_sampler_patches: u16,
-}
+use soundbank::layout::{
+    SAMPLE_BANKS, SOUNDBANK_FORMAT_VERSION, SOUNDBANK_SETTINGS_KEY, SOUNDBANK_SIZE, SoundBank,
+    WAVEFORM_BANKS, WAVEFORM_NAMES_KEY, sample_key, waveform_key,
+};
 
 fn main() {
     //generating optimized files for Little Weirdo
     println!("Generate optimized data for Little Weirdo using original sources.\n");
     validate_soundfont_sample_order();
-    let waveform_names = wav_to_raw::generate_waveforms("data/waveforms/src", "data/waveforms");
-    wav_to_raw::generate_waveforms("data/samples/src", "data/samples");
-    patch::generate_patches();
+    let mut waveform_counts = [0; WAVEFORM_BANKS as usize];
+    let mut sample_counts = [0; SAMPLE_BANKS as usize];
+    let mut waveform_names = vec![String::new(); WAVEFORM_BANKS as usize * 100];
+    for bank in 0..WAVEFORM_BANKS {
+        let source = format!("data/waveforms/src/bank{bank}");
+        let destination = bank_directory("data/waveforms", bank);
+        fs::create_dir_all(&destination).expect("Failed to create waveform output directory");
+        let names = wav_to_raw::generate_waveforms(&source, &destination);
+        waveform_counts[bank as usize] = names.len() as u8;
+        for (slot, name) in names.into_iter().enumerate() {
+            waveform_names[bank as usize * 100 + slot] = name;
+        }
+    }
+    for bank in 0..SAMPLE_BANKS {
+        let source = format!("data/samples/src/bank{bank}");
+        let destination = bank_directory("data/samples", bank);
+        fs::create_dir_all(&destination).expect("Failed to create sample output directory");
+        sample_counts[bank as usize] =
+            wav_to_raw::generate_waveforms(&source, &destination).len() as u8;
+    }
+    patch::generate_patches(&waveform_counts, &sample_counts);
 
     println!("\nCreate filesystem en store generated optimized data. \n");
 
-    let storage = MemoryStorage::new(0x200000);
+    let storage = MemoryStorage::new(SOUNDBANK_SIZE as usize);
     let mut filesystem: WeirdoFileSystem<MemoryStorage> =
-        WeirdoFileSystem::new(storage, 0, 0x200000);
+        WeirdoFileSystem::new(storage, 0, SOUNDBANK_SIZE);
     filesystem.format();
 
     println!(
@@ -47,40 +56,51 @@ fn main() {
         &mut filesystem,
         "data/patches".to_string(),
         "lwp".to_string(),
-        100,
+        0,
     );
-    let waveforms_count = store_items(
-        &mut filesystem,
-        "data/waveforms".to_string(),
-        "raw".to_string(),
-        700,
-    );
-    let mut waveform_names_buffer = vec![0u8; 4096];
+    assert!(patches_count <= 200, "More than 200 patches");
+    for (bank, count) in waveform_counts.iter().copied().enumerate() {
+        store_generated_bank(
+            &mut filesystem,
+            &bank_directory("data/waveforms", bank as u8),
+            count,
+            |slot| waveform_key(bank as u8, slot).expect("valid waveform bank and slot"),
+        );
+    }
+    let mut waveform_names_buffer = vec![
+        0u8;
+        10 + waveform_names
+            .iter()
+            .map(|name| name.len() + 5)
+            .sum::<usize>()
+    ];
     let waveform_names_bytes = postcard::to_slice(&waveform_names, &mut waveform_names_buffer)
         .expect("Failed to serialize waveform names");
-    filesystem
-        .write_key_value(WAVEFORM_NAMES_KEY, waveform_names_bytes)
-        .expect("Failed to store waveform names");
-    let samples_count = store_items(
-        &mut filesystem,
-        "data/samples".to_string(),
-        "raw".to_string(),
-        900,
-    );
+    store_value(&mut filesystem, WAVEFORM_NAMES_KEY, waveform_names_bytes);
+    for (bank, count) in sample_counts.iter().copied().enumerate() {
+        store_generated_bank(
+            &mut filesystem,
+            &bank_directory("data/samples", bank as u8),
+            count,
+            |slot| sample_key(bank as u8, slot).expect("valid sample bank and slot"),
+        );
+    }
 
     let soundbank = SoundBank {
-        name: "LttL Weirdo Soundbank V0.1".to_string(),
+        version: SOUNDBANK_FORMAT_VERSION,
+        name: "LttL Weirdo Soundbank V1".to_string(),
         amount_of_patches: patches_count,
-        amount_of_waveforms: waveforms_count,
-        amount_of_samples: samples_count,
+        amount_of_waveforms: waveform_counts.iter().map(|&count| u16::from(count)).sum(),
+        amount_of_samples: sample_counts.iter().map(|&count| u16::from(count)).sum(),
         amound_of_sampler_patches: 0,
+        waveform_counts,
+        sample_counts,
     };
 
     let mut buf = [0u8; 512];
-    let _serialized =
+    let serialized =
         postcard::to_slice(&soundbank, &mut buf).expect("Failed to serialize to postcard");
-
-    let _ = filesystem.write_key_value(000, &buf);
+    store_value(&mut filesystem, SOUNDBANK_SETTINGS_KEY, serialized);
 
     println!(
         ":: Image blocks free ({}) = {} B, used ({}) = {} B",
@@ -92,8 +112,11 @@ fn main() {
 
     let mut buf = [0u8; 256];
 
-    let _ = filesystem.read_key_value(000, &mut buf);
-    let patch: SoundBank = postcard::from_bytes(&buf).unwrap();
+    let len = filesystem
+        .read_key_value(SOUNDBANK_SETTINGS_KEY, &mut buf)
+        .expect("Failed to read soundbank metadata");
+    let patch: SoundBank =
+        postcard::from_bytes(&buf[..len as usize]).expect("Invalid soundbank metadata");
 
     println!("name = {}", patch.name);
 
@@ -105,7 +128,7 @@ fn main() {
 }
 
 fn validate_soundfont_sample_order() {
-    let mut files: Vec<_> = read_dir("data/samples/src")
+    let mut files: Vec<_> = read_dir("data/samples/src/bank0")
         .expect("Failed to read sample sources")
         .map(|entry| {
             entry
@@ -124,6 +147,39 @@ fn validate_soundfont_sample_order() {
     }
 }
 
+fn bank_directory(root: &str, bank: u8) -> String {
+    if bank == 0 {
+        root.to_owned()
+    } else {
+        format!("{root}/bank{bank}")
+    }
+}
+
+fn store_value(filesystem: &mut WeirdoFileSystem<MemoryStorage>, key: u32, data: &[u8]) {
+    assert!(!data.is_empty(), "Cannot store empty value at key {key}");
+    assert_eq!(
+        filesystem.size_of_key_value(key).expect("Invalid key"),
+        0,
+        "Duplicate key {key}"
+    );
+    filesystem
+        .write_key_value(key, data)
+        .expect("Failed to store soundbank item");
+}
+
+fn store_generated_bank(
+    filesystem: &mut WeirdoFileSystem<MemoryStorage>,
+    directory: &str,
+    count: u8,
+    key_for_slot: impl Fn(u8) -> u32,
+) {
+    for slot in 0..count {
+        let path = format!("{directory}/{slot:03}_sample.raw");
+        let data = fs::read(&path).unwrap_or_else(|error| panic!("Failed to read {path}: {error}"));
+        store_value(filesystem, key_for_slot(slot), &data);
+    }
+}
+
 fn store_items(
     filesystem: &mut WeirdoFileSystem<MemoryStorage>,
     path: String,
@@ -131,10 +187,32 @@ fn store_items(
     key: u16,
 ) -> u16 {
     // Read directory entries and collect them into a vector
-    let mut paths: Vec<_> = read_dir(path).unwrap().filter_map(Result::ok).collect();
+    let mut paths: Vec<_> = read_dir(&path)
+        .expect("Failed to read soundbank directory")
+        .map(|entry| entry.expect("Failed to read soundbank entry"))
+        .filter(|entry| {
+            let file = entry.path();
+            if file.extension().is_none_or(|ext| ext != extension.as_str()) {
+                return false;
+            }
+            extension != "lwp"
+                || std::path::Path::new(&path)
+                    .join("src")
+                    .join(file.file_stem().expect("patch file stem"))
+                    .with_extension("json")
+                    .is_file()
+        })
+        .collect();
 
     // Sort directory entries by filename for consistent processing
     paths.sort_by_key(|dir| dir.file_name());
+    let item_count = paths.len();
+    if extension == "lwp" {
+        assert!(
+            usize::from(key) + item_count <= 200,
+            "More than 200 patch slots"
+        );
+    }
 
     let mut key: u16 = key;
     println!("");
@@ -155,9 +233,7 @@ fn store_items(
                         panic!("Failed to read {}: {error}", path.display())
                     });
                     println!(", file size = {:?}", buffer.len());
-                    filesystem
-                        .write_key_value(key as u32, &buffer)
-                        .expect("Failed to store soundbank item");
+                    store_value(filesystem, key as u32, &buffer);
                     key = key + 1;
                     amount_of_keys += 1;
                 }
@@ -171,6 +247,52 @@ fn store_items(
 mod tests {
     use super::*;
     use little_weirdo::synth::patch::{Patch, SoundSource};
+
+    #[test]
+    fn full_waveform_range_and_long_names_round_trip_in_image() {
+        let mut filesystem = WeirdoFileSystem::new(
+            MemoryStorage::new(SOUNDBANK_SIZE as usize),
+            0,
+            SOUNDBANK_SIZE,
+        );
+        filesystem.format();
+        let mut expected = [0u8; 1200];
+        for bank in 0..5 {
+            for slot in 0..100 {
+                expected[0] = bank;
+                expected[1] = slot;
+                store_value(
+                    &mut filesystem,
+                    waveform_key(bank, slot).unwrap(),
+                    &expected,
+                );
+            }
+        }
+        store_value(&mut filesystem, sample_key(1, 99).unwrap(), &[1, 2]);
+        let names = vec!["long waveform name".to_string(); 500];
+        let mut buffer = vec![0; 20_000];
+        let encoded = postcard::to_slice(&names, &mut buffer).unwrap();
+        assert!(encoded.len() > 4096);
+        store_value(&mut filesystem, WAVEFORM_NAMES_KEY, encoded);
+        for (bank, slot) in [(0, 99), (1, 0), (4, 99)] {
+            let mut waveform = [0; 1200];
+            assert_eq!(
+                filesystem
+                    .read_key_value(waveform_key(bank, slot).unwrap(), &mut waveform)
+                    .unwrap(),
+                1200
+            );
+            assert_eq!(&waveform[..2], &[bank, slot]);
+        }
+        let mut readback = vec![0; encoded.len()];
+        let len = filesystem
+            .read_key_value(WAVEFORM_NAMES_KEY, &mut readback)
+            .unwrap() as usize;
+        assert_eq!(
+            postcard::from_bytes::<Vec<String>>(&readback[..len]).unwrap(),
+            names
+        );
+    }
 
     #[test]
     fn patch_bank_preserves_existing_programs_and_includes_sample_patches() {
@@ -271,14 +393,14 @@ mod tests {
             &mut filesystem,
             format!("{root}/data/waveforms"),
             "raw".into(),
-            700,
+            200,
         );
         assert_eq!(
             store_items(
                 &mut filesystem,
                 format!("{root}/data/samples"),
                 "raw".into(),
-                900
+                700
             ),
             37
         );
@@ -288,7 +410,7 @@ mod tests {
         for index in 16..37 {
             let expected = fs::read(format!("{root}/data/samples/{index:03}_sample.raw")).unwrap();
             let mut actual = vec![0; expected.len()];
-            let len = filesystem.read_key_value(900 + index, &mut actual).unwrap();
+            let len = filesystem.read_key_value(700 + index, &mut actual).unwrap();
             assert_eq!(len as usize, expected.len());
             assert_eq!(actual, expected, "sample {index}");
         }

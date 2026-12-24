@@ -46,6 +46,8 @@ mod keyboard_input;
 mod sensor_control;
 mod sensor_display;
 mod shared_flash;
+#[path = "../../soundbank/src/layout.rs"]
+mod soundbank_layout;
 mod patch_load;
 mod touch_matrix;
 use crate::keyboard_input::keyboard_input_task;

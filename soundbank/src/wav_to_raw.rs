@@ -24,11 +24,24 @@ pub fn generate_waveforms(source: &str, destination: &str) -> Vec<String> {
     // Read directory entries and collect them into a vector
     let mut paths: Vec<_> = read_dir(soundbank_original_source_path)
         .unwrap()
-        .filter_map(Result::ok)
+        .map(|entry| entry.expect("Failed to read WAV source entry"))
+        .filter(|entry| {
+            entry
+                .path()
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("wav"))
+        })
         .collect();
 
     // Sort directory entries by filename for consistent processing
     paths.sort_by_key(|dir| dir.file_name());
+    assert!(
+        paths.len() <= 100,
+        "Bank {source} has more than 100 WAV files"
+    );
+    if paths.is_empty() {
+        return Vec::new();
+    }
 
     // Get current timestamp for documentation
     let now = SystemTime::now();
@@ -83,10 +96,16 @@ pub fn generate_waveforms(source: &str, destination: &str) -> Vec<String> {
                     .write_all(&output.to_le_bytes())
                     .expect("Failed to write sample");
             }
-            soundbank_source_file.flush().expect("Failed to flush sample");
+            soundbank_source_file
+                .flush()
+                .expect("Failed to flush sample");
             counter = counter + 1;
         } else {
-            panic!("Unsupported WAV format {:?}: {:?}", entry.path(), open.spec());
+            panic!(
+                "Unsupported WAV format {:?}: {:?}",
+                entry.path(),
+                open.spec()
+            );
         }
     }
 
@@ -102,6 +121,8 @@ pub fn generate_waveforms(source: &str, destination: &str) -> Vec<String> {
         .expect("Failed to render template");
 
     let mut readme_file = File::create(soundbank_reference_file_name).expect("Failed to open file");
-    let _ = readme_file.write(rendered.as_bytes());
+    readme_file
+        .write_all(rendered.as_bytes())
+        .expect("Failed to write bank README");
     waveform_names
 }

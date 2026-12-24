@@ -85,7 +85,7 @@ Select **VOICES** in the main menu. Encoders 1–4 adjust waveform, glide, noise
                │ SELECT VOICE*   │ TOGGLE VOICE PAGE     │ - 1 OCTAVE      │ + 1 OCTAVE
 ```
 
-The selected waveform appears on the display. Glide Off disables glide. Noise can be Off, White, Pink, or Brown. When noise is selected, waveform and glide do not affect the resulting sound. Gain ranges from 0 to 100%, and oscillator groups are mixed with these gain settings.
+The selected waveform appears as bank:slot on the display. Turning the waveform encoder moves across populated slots in all five banks, skipping empty slots and wrapping at either end. FM and LFO waveform controls behave the same way. Glide Off disables glide. Noise can be Off, White, Pink, or Brown. When noise is selected, waveform and glide do not affect the resulting sound. Gain ranges from 0 to 100%, and oscillator groups are mixed with these gain settings.
 
 The Voices pages are unavailable for sample patches; the display shows a message instead.
 

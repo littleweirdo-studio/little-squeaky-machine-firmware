@@ -18,7 +18,7 @@ use little_weirdo::synth::patch::Patch;
 use postcard;
 
 let patch_bytes: &[u8] = include_bytes!("patch.lpw");
-let patch: Patch = postcard::from_bytes(patch_bytes).unwrap();
+let patch: Patch = Patch::from_postcard(patch_bytes).unwrap();
 ```
 
 # Synthesizer Patch Configuration
@@ -26,8 +26,9 @@ let patch: Patch = postcard::from_bytes(patch_bytes).unwrap();
 Patches define the complete configuration of the synthesizer, including voice settings, envelopes, LFOs, filters, mixer, effects, and routing. The patch structure is defined by the `schema/patch_schema.json` schema.
 
 The `source` field selects oscillators (the default) or a `Samples` configuration.
-Sample IDs refer to the sorted files in `data/samples/src`; drum notes from MIDI 36
-select consecutive sample IDs. Sample patches do not support FM or oscillator voice
+Sample IDs are `bank * 100 + slot`, with slots assigned by sorted filename in
+`data/samples/src/bank0` and `bank1`; drum notes from MIDI 36 select consecutive
+slots in the configured sample's bank. Sample patches do not support FM or oscillator voice
 parameters. The soundbank generator validates each patch against its samples.
 Patch files are sorted by filename for program numbers; `zz_sampler_` and `zz_sf_`
 keep sample instruments after the existing oscillator patches. The SoundFont sources,
@@ -37,7 +38,7 @@ patches use the `zz_sf_z_` and `zz_sf_zz_` prefixes to preserve existing program
 ## Voice Configuration
 
 Each patch contains 8 voices, each with:
-- `soundbank_index`: Selects wavetable (0-9) or noise (255)
+- `soundbank_index`: Selects waveform slot 0–99 or legacy noise (255)
 - `glide`: Enables pitch glide
 - `glide_rate`: Controls glide speed
 - `detune`: Semitone detuning
@@ -54,8 +55,20 @@ Eight ADSR envelopes control sound shaping:
 ## Low Frequency Oscillators (LFOs)
 
 Four LFOs provide modulation:
-- `soundbank_index`: Wavetable selection (0-9)
+- `soundbank_index`: Waveform slot 0–99
 - `time`: Modulation rate/frequency
+
+The optional `waveform_banks` object selects a bank 0–4 separately for each
+voice, LFO, FM carrier and FM modulator. Omit it for bank 0 everywhere:
+
+```json
+"waveform_banks": {
+  "voices": [0, 0, 0, 0, 0, 0, 0, 0],
+  "lfos": [0, 0, 0, 0],
+  "fm_carrier": 0,
+  "fm_modulator": 0
+}
+```
 
 ## Filter Configuration
 
