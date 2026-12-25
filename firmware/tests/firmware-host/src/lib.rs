@@ -34,6 +34,12 @@ mod wifi_credentials;
 #[path = "../../../../wifi_app/src/key_input.rs"]
 mod wifi_key_input;
 
+#[path = "../../../../wifi_app/src/patch_upload.rs"]
+mod patch_upload;
+
+#[path = "../../../../soundbank/src/layout.rs"]
+mod soundbank_layout;
+
 #[path = "../../../src/launcher_menu.rs"]
 mod launcher_menu;
 

@@ -11,7 +11,10 @@ mod credentials;
 mod http;
 mod image;
 mod key_input;
+mod patch_upload;
 mod soundbank;
+#[path = "../../soundbank/src/layout.rs"]
+mod soundbank_layout;
 mod upload;
 mod wps;
 
@@ -450,6 +453,42 @@ async fn handle_connection(socket: &mut TcpSocket<'_>, stack: Stack<'_>, flash: 
                 }
                 Err(error) => {
                     esp_println::println!("soundbank upload failed: {error}");
+                    respond(socket, "400 Bad Request", "text/plain", error).await
+                }
+            }
+        }
+        http::Request::UploadPatch { slot, length } => {
+            let mut json = alloc::vec![0u8; length];
+            let buffered = &buffer[header_end..received];
+            let outcome = if buffered.len() > length {
+                Err("unexpected upload data")
+            } else {
+                let mut position = 0;
+                match upload::read_body(socket, buffered, &mut position, &mut json).await {
+                    Ok(()) => {
+                        let mut guard = flash.lock().await;
+                        match soundbank::target(&mut guard, true) {
+                            Ok(partition) => {
+                                patch_upload::insert(&mut guard, partition, slot, &json).await
+                            }
+                            Err(error) => Err(error),
+                        }
+                    }
+                    Err(error) => Err(error),
+                }
+            };
+            match outcome {
+                Ok(()) => {
+                    respond(
+                        socket,
+                        "200 OK",
+                        "text/plain",
+                        "Patch uploaded. Restart the synth to use it.",
+                    )
+                    .await
+                }
+                Err(error) => {
+                    esp_println::println!("patch upload failed: {error}");
                     respond(socket, "400 Bad Request", "text/plain", error).await
                 }
             }

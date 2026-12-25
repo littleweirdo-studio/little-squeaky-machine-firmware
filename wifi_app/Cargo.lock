@@ -1586,6 +1586,8 @@ dependencies = [
  "esp-rtos",
  "esp-wifi-sys-esp32s3",
  "little_weirdo",
+ "postcard",
+ "serde",
  "serde_json",
  "ssd1306",
  "static_cell",

@@ -13,7 +13,10 @@ press `M` there to return to the launcher. WIFI (app 3) can upload compatible
 app images and back up or restore the complete soundbank over a trusted Wi-Fi
 network; its HTTP page also lists soundbank contents, including patch and
 waveform names and sample bank/slot IDs. The page is unauthenticated and
-unencrypted. Select a patch to download it as JSON or a waveform to preview it.
+unencrypted. Waveform thumbnails load while scrolling; select a patch to
+download it as JSON.
+Patch JSON uploads use the next empty slot; restart the synth to use them.
+Back up the soundbank first, because interrupted flash writes can damage it.
 Restoring a soundbank
 replaces saved patches; an interrupted restore can leave it unusable. Press
 keypad key `1`, then press the router's WPS button to pair.

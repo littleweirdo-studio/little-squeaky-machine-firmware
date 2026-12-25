@@ -8,13 +8,17 @@ use embassy_net::tcp::TcpSocket;
 
 pub const SIZE: u32 = 0x0080_0000;
 const OFFSET: u32 = 0x006a_0000;
-const SECTOR: usize = 4096;
+pub(crate) const SECTOR: usize = 4096;
 const CRC: Crc<u32> = Crc::<u32>::new(&CRC_32_ISO_HDLC);
-const BLOCK: usize = 2048;
-const HEADER: usize = 15;
+pub(crate) const BLOCK: usize = 2048;
+pub(crate) const HEADER: usize = 15;
 pub const WAVEFORM_BYTES: usize = 1200;
 
-fn block_value(block: &[u8], key: u32, output: &mut [u8]) -> Result<Option<usize>, &'static str> {
+pub(crate) fn block_value(
+    block: &[u8],
+    key: u32,
+    output: &mut [u8],
+) -> Result<Option<usize>, &'static str> {
     if block.len() != BLOCK || block[0] != b'O' {
         return Err("invalid soundbank block");
     }
@@ -159,7 +163,7 @@ pub fn target(
     Ok(target)
 }
 
-fn write_sector(
+pub(crate) fn write_sector(
     flash: &mut FlashStorage<'_>,
     partition: PartitionEntry,
     offset: u32,

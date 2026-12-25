@@ -6,6 +6,7 @@ pub enum Request {
     UploadSoundbank,
     SoundbankContents,
     Patch { slot: u8 },
+    UploadPatch { slot: u8, length: usize },
     Waveform { index: u16 },
     Logo,
 }
@@ -84,6 +85,21 @@ pub fn parse(bytes: &[u8], expected_host: &str) -> Result<Request, &'static str>
                 .ok_or("invalid waveform")?;
             return Ok(Request::Waveform { index });
         }
+    }
+    if method == "POST" && content_type == Some("application/json") {
+        let slot = path
+            .strip_prefix("/soundbank/patch/")
+            .and_then(decimal)
+            .filter(|&value| value < 200)
+            .ok_or("invalid patch")?;
+        let length = length.ok_or("content length required")?;
+        if !(1..=crate::patch_upload::MAX_JSON).contains(&length) {
+            return Err("invalid patch JSON size");
+        }
+        return Ok(Request::UploadPatch {
+            slot: slot as u8,
+            length,
+        });
     }
     if method == "POST" && content_type == Some("application/octet-stream") {
         if path == "/soundbank" {
@@ -218,5 +234,22 @@ mod tests {
             .is_err()
         );
         assert!(parse(b"GET /soundbank/waveform/0 HTTP/1.1\r\nHost: 192.168.1.5\r\nContent-Length: 1\r\n\r\n", host).is_err());
+    }
+
+    #[test]
+    fn patch_upload_requires_bounded_json_and_a_valid_slot() {
+        let host = "192.168.1.5:80";
+        assert_eq!(
+            parse(b"POST /soundbank/patch/145 HTTP/1.1\r\nHost: 192.168.1.5\r\nContent-Length: 42\r\nContent-Type: application/json\r\n\r\n", host),
+            Ok(Request::UploadPatch { slot: 145, length: 42 })
+        );
+        for request in [
+            "POST /soundbank/patch/200 HTTP/1.1\r\nHost: 192.168.1.5\r\nContent-Length: 42\r\nContent-Type: application/json\r\n\r\n",
+            "POST /soundbank/patch/1 HTTP/1.1\r\nHost: 192.168.1.5\r\nContent-Length: 0\r\nContent-Type: application/json\r\n\r\n",
+            "POST /soundbank/patch/1 HTTP/1.1\r\nHost: 192.168.1.5\r\nContent-Length: 16385\r\nContent-Type: application/json\r\n\r\n",
+            "POST /soundbank/patch/1 HTTP/1.1\r\nHost: attacker\r\nContent-Length: 42\r\nContent-Type: application/json\r\n\r\n",
+        ] {
+            assert!(parse(request.as_bytes(), host).is_err());
+        }
     }
 }
