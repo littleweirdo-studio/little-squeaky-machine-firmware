@@ -58,9 +58,9 @@ pub fn select_app(flash: &mut FlashStorage<'_>, subtype: AppPartitionSubType) ->
     let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
     let mut updater = OtaUpdater::new(flash, &mut buffer)?;
     let mut ota = updater.ota_data()?;
-    // Version 0.7.0 calculates sequence zero when choosing ota_2 from factory.
-    // Select ota_0 first so all three slots receive a valid nonzero sequence.
-    if subtype == AppPartitionSubType::Ota2
+    // Version 0.7.0 calculates sequence zero for the last OTA slot from factory.
+    // Selecting ota_0 first avoids that bug for any number of slots.
+    if subtype != AppPartitionSubType::Ota0
         && ota.current_app_partition()? == AppPartitionSubType::Factory
     {
         ota.set_current_app_partition(AppPartitionSubType::Ota0)?;
@@ -111,13 +111,21 @@ mod tests {
             assert!(end <= 16 * 1024 * 1024);
             if fields[1] == "app" {
                 assert_eq!(start % 0x10000, 0);
+                if fields[2].starts_with("ota_") {
+                    assert_eq!(end - start, 1024 * 1024);
+                }
                 app_subtypes.push(fields[2]);
             }
             ranges.push((start, end));
         }
         ranges.sort_unstable();
         assert!(ranges.windows(2).all(|pair| pair[0].1 <= pair[1].0));
-        assert_eq!(app_subtypes, ["factory", "ota_0", "ota_1", "ota_2"]);
+        assert_eq!(
+            app_subtypes,
+            [
+                "factory", "ota_0", "ota_1", "ota_2", "ota_3", "ota_4", "ota_5"
+            ]
+        );
     }
 
     fn write_entry(table: &mut [u8], index: usize, kind: u8, subtype: u8, offset: u32, size: u32) {
@@ -131,12 +139,20 @@ mod tests {
     }
 
     #[test]
-    fn all_three_slots_can_be_selected_from_factory_and_return_to_launcher() {
+    fn all_six_slots_can_be_selected_from_factory_and_return_to_launcher() {
+        let slots = [
+            AppPartitionSubType::Ota0,
+            AppPartitionSubType::Ota1,
+            AppPartitionSubType::Ota2,
+            AppPartitionSubType::Ota3,
+            AppPartitionSubType::Ota4,
+            AppPartitionSubType::Ota5,
+        ];
         let mut flash = FlashStorage::new();
         let mut table = [0xff; PARTITION_TABLE_MAX_LEN];
         write_entry(&mut table, 0, 1, 0, 0x9000, 0x2000);
         write_entry(&mut table, 1, 0, 0, 0x20000, 0x10000);
-        for index in 0..3 {
+        for index in 0..6 {
             write_entry(
                 &mut table,
                 index + 2,
@@ -171,10 +187,9 @@ mod tests {
             image_available(&mut flash, AppPartitionSubType::Ota0),
             Ok(true)
         );
-        assert_eq!(
-            image_available(&mut flash, AppPartitionSubType::Ota1),
-            Ok(false)
-        );
+        for &slot in &slots[1..] {
+            assert_eq!(image_available(&mut flash, slot), Ok(false));
+        }
         image[32] ^= 1;
         flash.write(0x30000, &image).unwrap();
         assert_eq!(
@@ -197,15 +212,10 @@ mod tests {
             0x44, 0xbc, 0x1a, 0x7d,
         ]);
         flash.write(0x30000, &compatible_image).unwrap();
-        assert_eq!(
-            image_available(&mut flash, AppPartitionSubType::Ota1),
-            Ok(true)
-        );
-        for slot in [
-            AppPartitionSubType::Ota0,
-            AppPartitionSubType::Ota1,
-            AppPartitionSubType::Ota2,
-        ] {
+        for &slot in &slots[1..] {
+            assert_eq!(image_available(&mut flash, slot), Ok(true));
+        }
+        for slot in slots {
             flash.erase(0x9000, 0xb000).unwrap();
             select_app(&mut flash, slot).unwrap();
             let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
@@ -230,6 +240,21 @@ mod tests {
                     .selected_partition(),
                 Ok(AppPartitionSubType::Factory)
             );
+        }
+        for from in slots {
+            for to in slots {
+                select_launcher(&mut flash).unwrap();
+                select_app(&mut flash, from).unwrap();
+                select_app(&mut flash, to).unwrap();
+                let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
+                assert_eq!(
+                    OtaUpdater::new(&mut flash, &mut buffer)
+                        .unwrap()
+                        .selected_partition(),
+                    Ok(to),
+                    "switching from {from:?} to {to:?}"
+                );
+            }
         }
         flash.erase(0x8000, 0x9000).unwrap();
         assert!(select_app(&mut flash, AppPartitionSubType::Ota0).is_err());

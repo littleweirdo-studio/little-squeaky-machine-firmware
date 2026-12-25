@@ -101,12 +101,15 @@ async fn main(_spawner: Spawner) {
     let button = Input::new(peripherals.GPIO0, input_config);
     let mut encoder =
         encoder_navigation::EncoderNavigation::new(encoder_a.is_high(), encoder_b.is_high());
-    let apps = [
+    let apps: [AppPartitionSubType; launcher_menu::APP_COUNT] = [
         AppPartitionSubType::Ota0,
         AppPartitionSubType::Ota1,
         AppPartitionSubType::Ota2,
+        AppPartitionSubType::Ota3,
+        AppPartitionSubType::Ota4,
+        AppPartitionSubType::Ota5,
     ];
-    let mut available = [false; 3];
+    let mut available = [false; launcher_menu::APP_COUNT];
     let mut status = "";
     for (index, app) in apps.iter().enumerate() {
         match boot_selection::image_available(&mut flash, *app) {

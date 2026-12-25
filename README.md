@@ -11,11 +11,12 @@
 
 ## Little Squeaky Machine Firmware
 
-For first installation or migration, run `./build_install_machine.sh`. This
-installs the launcher, synth, and example app, initializes the app slots, and
-uploads the soundbank. **The new layout moves the soundbank and discards saved
-patches and the contents of both optional app slots.** See the
-[flash layout](design/docs/flashlayout.md).
+For first installation or when switching from the previous three-slot layout,
+run `./build_install_machine.sh`. This installs the launcher, synth, and example
+app, initializes all six app slots, resets boot selection, and uploads the
+soundbank. **Installation discards saved patches and all optional apps.** The
+soundbank stays at `0x006a0000` from the previous three-slot layout; older
+layouts used a different address. See the [flash layout](design/docs/flashlayout.md).
 For subsequent firmware updates, run `./build_run_app.sh`, or build both
 packages and run `./flash_app.sh` from the repository root:
 
@@ -26,14 +27,17 @@ packages and run `./flash_app.sh` from the repository root:
 ```
 
 Both update scripts overwrite `app2` with the example app, but do not
-re-upload the soundbank or erase `app3`.
+re-upload the soundbank or erase `app3` through `app6`. Do not use them to
+switch from the previous layout: the changed slot count requires a fresh
+installation and boot-selection reset.
 
 The launcher shows the synth's splash screen before its scrolling menu. Turn
 encoder 4 or press `M` to dismiss the splash early, then use encoder 4 and `M`
 to select an app. Unavailable apps are marked `N/A`. The selected app remains
 the startup app across resets. In the synth, select **APP LAUNCHER** to return;
-unsaved changes are lost on restart. Select **App 2** for the example app;
-press `M` there to return to the launcher. App 3 is initially unavailable.
+unsaved changes are lost on restart. Select **SAMPLER** (slot `app2`) for the
+example app; press `M` there to return to the launcher. Slots `app3` through
+`app6` are initially unavailable.
 
 ### Installing another application
 
@@ -43,9 +47,9 @@ project name. To make another app, use the example as a starting point, keep an
 `lsm_app_` project name in its descriptor, and build it with
 `cargo build --release` from its package directory. Adapt the example's launcher
 return action to stop any other tasks, DMA, or core before writing flash.
-Flash the resulting ELF to `app2` or `app3` as shown below.
+Flash the resulting ELF to `app2` through `app6` as shown below.
 
-Other ESP32-S3 applications must fit in a 2 MiB slot, use a hashed ESP-IDF
+Other ESP32-S3 applications must fit in a 1 MiB slot, use a hashed ESP-IDF
 image, set the ESP app descriptor project name to start with `lsm_app_`, and
 implement an in-app return action. With Rust's `esp_app_desc!()` default,
 the Cargo package name supplies this marker. The marker declares compatibility;
@@ -61,10 +65,11 @@ espflash flash --chip esp32s3 --partition-table firmware/partitions.csv \
   --target-app-partition app2 path/to/application.elf
 ```
 
-Return to the launcher to select it. Slot 3 uses label `app3`. Flashing an app
-does not itself change the selected boot target. The update scripts replace
-anything installed in `app2`; use `app3` for an app that should survive normal
-updates. An incompatible or broken app may be unable to return to the launcher.
+Return to the launcher to select it. Slots 3 through 6 use labels `app3` through
+`app6`. Flashing an app does not itself change the selected boot target. The
+update scripts replace anything installed in `app2`; use `app3` through `app6`
+for apps that should survive normal updates. An incompatible or broken app may
+be unable to return to the launcher.
 
 ### Recovery
 
@@ -79,13 +84,14 @@ assumed to recover automatically from a valid but malfunctioning app.
 
 After installation, verify on the device:
 
-1. The launcher shows Synth, App 2, and an unavailable App 3. Selecting App 3
-   does not reboot. Start Synth and check audio and controls.
+1. The launcher shows SYNTH, SAMPLER, WEIRDO, and APP 4 through APP 6.
+   The last four are unavailable after installation; selecting one does not
+   reboot. Start SYNTH and check audio and controls.
 2. Reset and power-cycle: Synth starts again. Select **APP LAUNCHER** to return,
    including after saving a patch and while audio is playing.
-3. Start App 2, reset and power-cycle to check persistence, then press `M` to
-   return. If another compatible app is available, install it in App 3 and
-   verify selection, persistence, and its own return action.
+3. Start SAMPLER, reset and power-cycle to check persistence, then press `M`
+   to return. If compatible apps are available, install them in `app3` through
+   `app6` and verify each slot's selection, persistence, and return action.
 4. Check the recovery procedure above and reload the synth afterward.
 
 Rebuild and upload the soundbank after updating Little Weirdo or its patches. Sample-based

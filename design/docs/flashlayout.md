@@ -8,14 +8,20 @@ The 16 MiB ESP32-S3 flash uses this partition layout:
 | otadata | `0x0000f000` | 8 KiB | Boot selection |
 | phy_init | `0x00011000` | 4 KiB | PHY data |
 | launcher | `0x00020000` | 512 KiB | Factory application |
-| synth | `0x000a0000` | 2 MiB | OTA slot 0 |
-| app2 | `0x002a0000` | 2 MiB | OTA slot 1 (example app) |
-| app3 | `0x004a0000` | 2 MiB | OTA slot 2 |
+| synth | `0x000a0000` | 1 MiB | OTA slot 0 |
+| app2 | `0x001a0000` | 1 MiB | OTA slot 1 (example app) |
+| app3 | `0x002a0000` | 1 MiB | OTA slot 2 |
+| app4 | `0x003a0000` | 1 MiB | OTA slot 3 |
+| app5 | `0x004a0000` | 1 MiB | OTA slot 4 |
+| app6 | `0x005a0000` | 1 MiB | OTA slot 5 |
 | soundbank | `0x006a0000` | 8 MiB | Soundbank and patches |
 
 The remainder is unallocated. App partitions are aligned to 64 KiB.
-The soundbank moved from `0x00220000`; install a new image and expect all
-device-saved patches to be lost. Do not use the old upload address.
+The six-slot layout retains the previous three-slot layout's soundbank address
+but changes app boundaries and the OTA slot count. Use
+`./build_install_machine.sh` for a fresh installation; it resets boot selection
+and overwrites saved patches and optional apps. Older layouts used soundbank
+address `0x00220000`; do not use that upload address.
 
 The soundbank uses 2048-byte
 filesystem blocks; larger values span multiple blocks. Waveforms contain 600
