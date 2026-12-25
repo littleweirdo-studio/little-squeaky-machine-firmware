@@ -8,6 +8,7 @@ mod boot_selection;
 #[path = "../../firmware_performance/src/encoder_navigation.rs"]
 mod encoder_navigation;
 mod launcher_menu;
+mod launcher_splash;
 #[path = "../../synth_app/src/welcome.rs"]
 mod welcome;
 
@@ -76,7 +77,10 @@ async fn main(_spawner: Spawner) {
         return;
     }
 
-    if let Err(error) = welcome::draw_welcome(&mut display, env!("CARGO_PKG_VERSION"), "launch") {
+    let mut available = [false; launcher_menu::APP_COUNT];
+    if let Err(error) = welcome::draw_welcome(&mut display, env!("CARGO_PKG_VERSION"), "launch")
+        .and_then(|()| launcher_splash::draw_indicators(&mut display, &available))
+    {
         esp_println::println!("launcher splash drawing failed: {error:?}");
     }
     if let Err(error) = display.flush().await {
@@ -112,7 +116,6 @@ async fn main(_spawner: Spawner) {
         AppPartitionSubType::Ota4,
         AppPartitionSubType::Ota5,
     ];
-    let mut available = [false; launcher_menu::APP_COUNT];
     let mut status = "";
     for (index, app) in apps.iter().enumerate() {
         match boot_selection::image_available(&mut flash, *app) {
@@ -120,6 +123,12 @@ async fn main(_spawner: Spawner) {
                 available[index] = found;
                 if found {
                     esp_println::println!("found app image {}", index + 1);
+                    if let Err(error) = launcher_splash::draw_indicators(&mut display, &available) {
+                        esp_println::println!("launcher splash drawing failed: {error:?}");
+                    }
+                    if let Err(error) = display.flush().await {
+                        esp_println::println!("launcher display update failed: {error:?}");
+                    }
                 }
             }
             Err(error) => {
@@ -142,6 +151,7 @@ async fn main(_spawner: Spawner) {
             display.clear_buffer();
             let result = if welcome_visible {
                 welcome::draw_welcome(&mut display, env!("CARGO_PKG_VERSION"), "launch")
+                    .and_then(|()| launcher_splash::draw_indicators(&mut display, &available))
             } else {
                 menu.draw(&mut display).and_then(|()| {
                     if !status.is_empty() {

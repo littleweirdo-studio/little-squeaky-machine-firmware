@@ -43,6 +43,9 @@ mod soundbank_layout;
 #[path = "../../../../launcher_app/src/launcher_menu.rs"]
 mod launcher_menu;
 
+#[path = "../../../../launcher_app/src/launcher_splash.rs"]
+mod launcher_splash;
+
 #[path = "../../../src/audio_input.rs"]
 mod audio_input;
 
