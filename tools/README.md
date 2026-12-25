@@ -40,13 +40,13 @@ cargo build --release --offline
 
 The HIL test measures every soundbank patch at note onset and after warmup, then runs the component and synth-filter workloads.
 
-From `firmware/`, run:
+From `synth_app/`, run:
 
 ```sh
 cargo test-synth-perf
 ```
 
-This is the release build and uses the probe-rs runner configured in `firmware/.cargo/config.toml`. The test flashes a temporary test application and streams results through semihosting.
+This is the release build and uses the probe-rs runner configured in `synth_app/.cargo/config.toml`. The test flashes a temporary test application and streams results through semihosting.
 
 You can also invoke the test directly with the probe-rs runner override:
 
@@ -72,7 +72,7 @@ For a patch, both note-onset and warmed measurements must meet the whole-synth d
 Capture the HIL test output:
 
 ```sh
-cd firmware
+cd synth_app
 cargo test-synth-perf 2>&1 | tee ../perf.txt
 ```
 

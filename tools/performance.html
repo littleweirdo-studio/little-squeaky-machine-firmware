@@ -51,7 +51,7 @@
 const DEADLINE_US = 24943.31;
 const MEASURE = /^\s*(.+?): (\d+) ns\/frame \| block (\d+)-(\d+) us \| avg budget (\d+)\.(\d+)% \| misses (\d+)\/(\d+) \| nonzero (\d+)\/(\d+)/;
 
-// Parses the plain-text output printed by firmware/tests/synth_perf_hil.rs.
+// Parses the plain-text output printed by synth_app/tests/synth_perf_hil.rs.
 function parse(text) {
   const patches = [], components = [], filters = [];
   let current = null, summary = {};

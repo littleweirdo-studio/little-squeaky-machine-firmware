@@ -3,11 +3,14 @@
 
 extern crate alloc;
 
-#[path = "../../firmware/src/board.rs"]
+mod app_menu;
+#[path = "../../synth_app/src/board.rs"]
 mod board;
 #[path = "../../example_app/src/boot_selection.rs"]
 mod boot_selection;
 mod credentials;
+#[path = "../../firmware_performance/src/encoder_navigation.rs"]
+mod encoder_navigation;
 mod http;
 mod image;
 mod key_input;
@@ -16,6 +19,8 @@ mod soundbank;
 #[path = "../../soundbank/src/layout.rs"]
 mod soundbank_layout;
 mod upload;
+#[path = "../../synth_app/src/welcome.rs"]
+mod welcome;
 mod wps;
 
 use alloc::{format, string::String};
@@ -28,12 +33,13 @@ use embassy_sync::{
     mutex::Mutex,
     signal::Signal,
 };
-use embassy_time::{Duration, Timer};
+use embassy_time::{Duration, Instant, Timer};
 use embedded_graphics::{
     Drawable,
     mono_font::{MonoTextStyle, ascii::FONT_6X10},
     pixelcolor::BinaryColor,
-    prelude::Point,
+    prelude::{Point, Primitive, Size},
+    primitives::{PrimitiveStyle, Rectangle},
     text::Text,
 };
 use esp_backtrace as _;
@@ -608,6 +614,18 @@ async fn web_server(stack: Stack<'static>, flash: &'static SharedFlash) {
     }
 }
 
+fn draw_status<D>(display: &mut D, status: &str, ip_address: &str) -> Result<(), D::Error>
+where
+    D: embedded_graphics::prelude::DrawTarget<Color = BinaryColor>,
+{
+    welcome::draw_screen_border(display)?;
+    let style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
+    Text::new("WIFI STATUS", Point::new(5, 12), style).draw(display)?;
+    Text::new(status, Point::new(5, 30), style).draw(display)?;
+    Text::new(ip_address, Point::new(5, 46), style).draw(display)?;
+    Text::new("M: menu", Point::new(5, 60), style).draw(display)
+}
+
 #[esp_rtos::main]
 async fn main(spawner: Spawner) {
     esp_println::logger::init_logger_from_env();
@@ -641,6 +659,14 @@ async fn main(spawner: Spawner) {
         esp_println::println!("Wi-Fi app display init failed: {error:?}");
         return;
     }
+    if let Err(error) = welcome::draw_welcome(&mut display, env!("CARGO_PKG_VERSION"), "wifi") {
+        esp_println::println!("Wi-Fi app splash drawing failed: {error:?}");
+    }
+    if let Err(error) = display.flush().await {
+        esp_println::println!("Wi-Fi app display update failed: {error:?}");
+    }
+    let welcome_deadline = Instant::now() + Duration::from_secs(welcome::WELCOME_SCREEN_SECONDS);
+    let mut welcome_visible = true;
     let flash = match Flash::new(peripherals.FLASH, FlashConfig::default()) {
         Ok(flash) => FLASH.init(Mutex::new(flash)),
         Err(error) => {
@@ -652,6 +678,16 @@ async fn main(spawner: Spawner) {
         peripherals.GPIO0,
         InputConfig::default().with_pull(Pull::Up),
     );
+    let encoder_a = Input::new(
+        peripherals.GPIO43,
+        InputConfig::default().with_pull(Pull::Up),
+    );
+    let encoder_b = Input::new(
+        peripherals.GPIO44,
+        InputConfig::default().with_pull(Pull::Up),
+    );
+    let mut encoder =
+        encoder_navigation::EncoderNavigation::new(encoder_a.is_high(), encoder_b.is_high());
     let input_config = InputConfig::default().with_pull(Pull::Down);
     let output_config = OutputConfig::default();
     let (mut columns, rows) = if board::REVISION_4 {
@@ -725,17 +761,25 @@ async fn main(spawner: Spawner) {
         }
     };
     let style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
-    let mut last_address = String::new();
-    let mut pressed_samples = 0u16;
+    let mut last_status = String::new();
+    let mut pressed_samples = 0u8;
+    let mut pressed = false;
     let mut wps_key = key_input::DebouncedKey::default();
+    let mut menu = app_menu::WifiMenu::new();
+    let mut status_screen = false;
+    let mut redraw = true;
     let mut ticks = 0u8;
     loop {
+        if welcome_visible && Instant::now() >= welcome_deadline {
+            welcome_visible = false;
+            redraw = true;
+        }
         if ticks == 0 {
             let address = stack
                 .and_then(|s| s.config_v4())
                 .map(|c| format!("{}", c.address.address()));
             let wifi_status = WIFI_STATUS.load(Ordering::Relaxed);
-            let text =
+            let state =
                 if !status.is_empty() && (status != "Storage error" || wifi_status == WAITING) {
                     status
                 } else {
@@ -743,22 +787,71 @@ async fn main(spawner: Spawner) {
                         PAIRING => "WPS: press router",
                         PAIR_FAILED => "WPS failed",
                         STORAGE_FAILED => "Save failed",
-                        CONNECTED => address.as_deref().unwrap_or("Getting IP..."),
+                        CONNECTED => "Connected",
                         CONNECTING => "Connecting...",
-                        _ => "Press 1 for WPS",
+                        _ => "Not connected",
                     }
                 };
-            if text != last_address {
-                esp_println::println!("Wi-Fi app: {text}");
-                last_address = text.into();
+            let ip_address = address.as_deref().unwrap_or(if wifi_status == CONNECTED {
+                "Getting IP..."
+            } else {
+                "IP: unavailable"
+            });
+            let log_status = format!("{state}; IP: {ip_address}");
+            if log_status != last_status {
+                esp_println::println!("Wi-Fi app: {log_status}");
+                last_status = log_status;
+                if status_screen {
+                    redraw = true;
+                }
             }
+        }
+        if redraw {
             display.clear_buffer();
-            let _ = Text::new("WIFI UPLOADER", Point::new(1, 12), style).draw(&mut display);
-            let _ = Text::new(text, Point::new(1, 30), style).draw(&mut display);
-            let _ = Text::new("Key 1: WPS", Point::new(1, 48), style).draw(&mut display);
-            let _ = Text::new("M: launcher", Point::new(1, 60), style).draw(&mut display);
-            if let Err(error) = display.flush().await {
+            let result = if welcome_visible {
+                welcome::draw_welcome(&mut display, env!("CARGO_PKG_VERSION"), "wifi")
+            } else if status_screen {
+                let address = stack
+                    .and_then(|s| s.config_v4())
+                    .map(|c| format!("{}", c.address.address()));
+                let wifi_status = WIFI_STATUS.load(Ordering::Relaxed);
+                let state = if !status.is_empty()
+                    && (status != "Storage error" || wifi_status == WAITING)
+                {
+                    status
+                } else {
+                    match wifi_status {
+                        PAIRING => "WPS: press router",
+                        PAIR_FAILED => "WPS failed",
+                        STORAGE_FAILED => "Save failed",
+                        CONNECTED => "Connected",
+                        CONNECTING => "Connecting...",
+                        _ => "Not connected",
+                    }
+                };
+                let ip_address = address.as_deref().unwrap_or(if wifi_status == CONNECTED {
+                    "IP: getting address..."
+                } else {
+                    "IP: unavailable"
+                });
+                draw_status(&mut display, state, ip_address)
+            } else {
+                menu.draw(&mut display).and_then(|()| {
+                    if !status.is_empty() {
+                        Rectangle::new(Point::new(4, 2), Size::new(120, 11))
+                            .into_styled(PrimitiveStyle::with_fill(BinaryColor::Off))
+                            .draw(&mut display)?;
+                        Text::new(status, Point::new(5, 10), style).draw(&mut display)?;
+                    }
+                    Ok(())
+                })
+            };
+            if let Err(error) = result {
+                esp_println::println!("Wi-Fi app display drawing failed: {error:?}");
+            } else if let Err(error) = display.flush().await {
                 esp_println::println!("Wi-Fi app display update failed: {error:?}");
+            } else {
+                redraw = false;
             }
         }
         columns[0].set_high();
@@ -766,27 +859,60 @@ async fn main(spawner: Spawner) {
         columns[0].set_low();
         if wps_key.update(wps_pressed) {
             PAIR.signal(());
+            status_screen = true;
+            redraw = true;
+        }
+        if let Some(clockwise) = encoder.update(encoder_a.is_high(), encoder_b.is_high()) {
+            if welcome_visible {
+                welcome_visible = false;
+            } else if !status_screen {
+                menu.scroll(clockwise);
+            }
+            redraw = true;
         }
         if button.is_low() {
             pressed_samples = pressed_samples.saturating_add(1);
-        } else {
-            if pressed_samples >= 5 {
-                let result = {
-                    let mut guard = flash.lock().await;
-                    boot_selection::select_launcher(&mut guard)
-                };
-                match result {
-                    Ok(()) => {
-                        Timer::after(Duration::from_millis(30)).await;
-                        software_reset();
-                    }
-                    Err(error) => {
-                        esp_println::println!("return to launcher failed: {error:?}");
-                        status = "Return failed";
+            if pressed_samples >= 5 && !pressed {
+                pressed = true;
+                if welcome_visible {
+                    welcome_visible = false;
+                } else if status_screen {
+                    status_screen = false;
+                } else {
+                    match menu.selected() {
+                        app_menu::WPS => {
+                            PAIR.signal(());
+                            status_screen = true;
+                        }
+                        app_menu::STATUS => status_screen = true,
+                        app_menu::APP_LAUNCHER => {
+                            let result = {
+                                let mut guard = flash.lock().await;
+                                boot_selection::select_launcher(&mut guard)
+                            };
+                            match result {
+                                Ok(()) => {
+                                    // GPIO0 is a boot strap pin; wait until M is released before reset.
+                                    while button.is_low() {
+                                        Timer::after(Duration::from_millis(10)).await;
+                                    }
+                                    Timer::after(Duration::from_millis(30)).await;
+                                    software_reset();
+                                }
+                                Err(error) => {
+                                    esp_println::println!("return to launcher failed: {error:?}");
+                                    status = "Return failed";
+                                }
+                            }
+                        }
+                        _ => unreachable!("Wi-Fi menu selection is always a valid item"),
                     }
                 }
+                redraw = true;
             }
+        } else {
             pressed_samples = 0;
+            pressed = false;
         }
         ticks = (ticks + 1) % 100;
         Timer::after(Duration::from_millis(10)).await;

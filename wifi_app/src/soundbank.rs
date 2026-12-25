@@ -426,8 +426,8 @@ mod tests {
     #[test]
     fn patch_download_is_json_that_round_trips_real_patches() {
         for bytes in [
-            &include_bytes!("../../soundbank/data/patches/basic_test.lwp")[..],
-            &include_bytes!("../../soundbank/data/patches/zz_sf_zz_z127_gunshot.lwp")[..],
+            &include_bytes!("../../soundbank/data/squeaky_weirdo/patches/basic_test.lwp")[..],
+            &include_bytes!("../../soundbank/data/squeaky_weirdo/patches/zz_sf_zz_z127_gunshot.lwp")[..],
         ] {
             let json = patch_json(bytes).unwrap();
             let decoded: little_weirdo::synth::patch::Patch = serde_json::from_str(&json).unwrap();
@@ -440,7 +440,7 @@ mod tests {
             );
         }
         let mut saved = little_weirdo::synth::patch::Patch::from_postcard(include_bytes!(
-            "../../soundbank/data/patches/basic_test.lwp"
+            "../../soundbank/data/squeaky_weirdo/patches/basic_test.lwp"
         ))
         .unwrap();
         saved.waveform_banks.voices[0] = 4;

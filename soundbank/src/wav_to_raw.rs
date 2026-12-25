@@ -11,19 +11,19 @@ use hound::WavReader;
 use tera::{Context, Tera};
 
 // Main function - entry point of the program
-pub fn generate_waveforms(source: &str, destination: &str) -> Vec<String> {
+pub fn generate_waveforms(source: &Path, destination: &Path) -> Vec<String> {
     println!(":: Generate waveforms.");
     // Get the original soundbank source path
-    let soundbank_original_source_path = Path::new(source);
+    let soundbank_original_source_path = source;
     // Get the output soundbank source path
-    let soundbank_source_path = Path::new(destination);
+    let soundbank_source_path = destination;
 
     // Initialize a counter for tracking processed files
     let mut counter = 0;
 
     // Read directory entries and collect them into a vector
     let mut paths: Vec<_> = read_dir(soundbank_original_source_path)
-        .unwrap()
+        .unwrap_or_else(|error| panic!("Failed to read {}: {error}", source.display()))
         .map(|entry| entry.expect("Failed to read WAV source entry"))
         .filter(|entry| {
             entry
@@ -37,7 +37,8 @@ pub fn generate_waveforms(source: &str, destination: &str) -> Vec<String> {
     paths.sort_by_key(|dir| dir.file_name());
     assert!(
         paths.len() <= 100,
-        "Bank {source} has more than 100 WAV files"
+        "Bank {} has more than 100 WAV files",
+        source.display()
     );
     if paths.is_empty() {
         return Vec::new();

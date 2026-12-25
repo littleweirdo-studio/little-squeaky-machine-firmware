@@ -3,7 +3,7 @@
 
 mod display_text;
 mod encoder_navigation;
-#[path = "../../firmware/src/progress_bar.rs"]
+#[path = "../../synth_app/src/progress_bar.rs"]
 mod progress_bar;
 #[path = "../../soundbank/src/layout.rs"]
 mod soundbank_layout;

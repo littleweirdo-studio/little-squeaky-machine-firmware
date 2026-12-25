@@ -42,8 +42,9 @@ filesystem blocks; larger values span multiple blocks. Waveforms contain 600
 | `998` | Soundbank format version and counts |
 | `999` | Waveform names |
 
-Put WAV sources in `soundbank/data/waveforms/src/bank0` through `bank4`, or
-`soundbank/data/samples/src/bank0` and `bank1`. Within each bank, filenames are
+Put WAV sources in `soundbank/data/<soundbank-name>/waveforms/src/bank0` through
+`bank4`, or `soundbank/data/<soundbank-name>/samples/src/bank0` and `bank1`.
+Within each bank, filenames are
 sorted and assigned slots starting at zero. Adding, removing, or renaming a file
 can change later slot numbers, so update any affected patch references.
 Sample IDs are `bank * 100 + slot`. Patch waveform references store a separate

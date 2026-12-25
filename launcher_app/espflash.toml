@@ -1,0 +1,8 @@
+format = "EspIdf"
+
+[idf_format_args]
+partition_table = "../synth_app/partitions.csv"
+target_app_partition = "launcher"
+
+[flash]
+size = "16MB"

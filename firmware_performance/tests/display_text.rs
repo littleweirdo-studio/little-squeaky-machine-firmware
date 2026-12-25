@@ -2,7 +2,7 @@ extern crate alloc;
 
 #[path = "../src/display_text.rs"]
 mod display_text;
-#[path = "../../firmware/src/progress_bar.rs"]
+#[path = "../../synth_app/src/progress_bar.rs"]
 mod progress_bar;
 
 use display_text::{fit_line, progress_percentage};

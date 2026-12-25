@@ -16,7 +16,7 @@ import wave
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SOUNDBANK = HERE.parent / "data"
+SOUNDBANK = HERE.parent / "data" / "squeaky_weirdo"
 TEMPLATE = SOUNDBANK / "patches" / "src" / "zz_sampler_piano.json"
 SF2 = HERE / "TimGM6mb.sf2"
 RATE = 44_100

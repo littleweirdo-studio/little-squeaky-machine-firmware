@@ -343,7 +343,7 @@ mod tests {
         let partition = table.iter().next().unwrap();
 
         let mut patch = Patch::from_postcard(include_bytes!(
-            "../../soundbank/data/patches/basic_test.lwp"
+            "../../soundbank/data/squeaky_weirdo/patches/basic_test.lwp"
         ))
         .unwrap();
         for voice in &mut patch.voices {
@@ -420,7 +420,7 @@ mod tests {
     #[test]
     fn validation_rejects_missing_waveforms_and_samples() {
         let patch = Patch::from_postcard(include_bytes!(
-            "../../soundbank/data/patches/basic_test.lwp"
+            "../../soundbank/data/squeaky_weirdo/patches/basic_test.lwp"
         ))
         .unwrap();
         let settings = SoundBank {
@@ -439,7 +439,7 @@ mod tests {
     #[test]
     fn sample_upload_validates_real_sample_length_and_loop_bounds() {
         let mut patch: Patch = serde_json::from_slice(include_bytes!(
-            "../../soundbank/data/patches/src/zz_sampler_piano_c4.json"
+            "../../soundbank/data/squeaky_weirdo/patches/src/zz_sampler_piano_c4.json"
         ))
         .unwrap();
         let mut inventory = Inventory::new();

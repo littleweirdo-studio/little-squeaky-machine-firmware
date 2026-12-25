@@ -25,19 +25,15 @@ fn load_waveforms(directory: &Path) -> BoxedWaveforms {
     waveforms
 }
 
-pub fn generate_patches(waveform_counts: &[u8; 5], sample_counts: &[u8; 2]) {
+pub fn generate_patches(root: &Path, waveform_counts: &[u8; 5], sample_counts: &[u8; 2]) {
     println!(":: Generate patches.");
 
     // Load a synth patch from a JSON file
-    let patch_dir = "data/patches/src";
-    let patch_dir_dst = "data/patches";
+    let patch_dir = root.join("patches/src");
+    let patch_dir_dst = root.join("patches");
     let mut samples = BoxedSamples::new();
     for (bank, count) in sample_counts.iter().copied().enumerate() {
-        let directory = if bank == 0 {
-            "data/samples".to_owned()
-        } else {
-            format!("data/samples/bank{bank}")
-        };
+        let directory = super::bank_directory(&root.join("samples"), bank as u8);
         for slot in 0..count {
             let path = Path::new(&directory).join(format!("{slot:03}_sample.raw"));
             let sample = BoxedSample::new(
@@ -49,11 +45,7 @@ pub fn generate_patches(waveform_counts: &[u8; 5], sample_counts: &[u8; 2]) {
     }
     let mut waveforms = BoxedWaveforms::new();
     for (bank, count) in waveform_counts.iter().copied().enumerate() {
-        let directory = if bank == 0 {
-            "data/waveforms".to_owned()
-        } else {
-            format!("data/waveforms/bank{bank}")
-        };
+        let directory = super::bank_directory(&root.join("waveforms"), bank as u8);
         for slot in 0..count {
             let path = Path::new(&directory).join(format!("{slot:03}_sample.raw"));
             let data = fs::read(&path)
@@ -72,8 +64,8 @@ pub fn generate_patches(waveform_counts: &[u8; 5], sample_counts: &[u8; 2]) {
     }
 
     // Read all files from the patches directory
-    let mut paths: Vec<_> = read_dir(patch_dir)
-        .unwrap()
+    let mut paths: Vec<_> = read_dir(&patch_dir)
+        .unwrap_or_else(|error| panic!("Failed to read {}: {error}", patch_dir.display()))
         .map(|entry| entry.expect("Failed to read patch source entry"))
         .collect();
 
@@ -101,7 +93,7 @@ pub fn generate_patches(waveform_counts: &[u8; 5], sample_counts: &[u8; 2]) {
                     postcard::to_slice(&patch, &mut buf).expect("Failed to serialize to postcard");
 
                 // Create output filename (same name, .lwp extension, in parent directory)
-                let output_path = Path::new(patch_dir_dst)
+                let output_path = patch_dir_dst
                     .join(path.file_stem().unwrap()) // Get filename without extension
                     .with_extension("lwp"); // Add .lwp extension
 
@@ -130,7 +122,7 @@ mod tests {
 
     #[test]
     fn bundled_sample_patches_match_postcard_and_play() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/squeaky_weirdo");
         let mut samples = BoxedSamples::new();
         for slot in 0..100u8 {
             let path = root.join(format!("samples/{slot:03}_sample.raw"));
@@ -207,7 +199,7 @@ mod tests {
 
     #[test]
     fn oscillator_validation_uses_generated_waveform_bank() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/squeaky_weirdo");
         let waveforms = load_waveforms(&root.join("waveforms"));
         let samples = BoxedSamples::new();
         let mut patch: Patch =
