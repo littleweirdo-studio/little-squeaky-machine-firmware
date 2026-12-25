@@ -2,9 +2,10 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Little Squeaky Machine app upload</title>
+<title>Little Squeaky Machine transfers</title>
 <h1>App upload</h1>
-<p>Trusted networks only: anyone on this network can replace apps. Uploading
+<p>Trusted networks only: anyone on this network can replace apps and download or
+replace the soundbank and saved patches. Uploading an app
 overwrites the selected slot. The running Wi-Fi app cannot be overwritten.</p>
 <p>Choose an ESP32-S3 application image (.bin), not an ELF file.</p>
 <form id="upload">
@@ -20,6 +21,16 @@ overwrites the selected slot. The running Wi-Fi app cannot be overwritten.</p>
   <button>Upload</button>
 </form>
 <p id="status" role="status"></p>
+<h2>Soundbank backup and restore</h2>
+<p>Download the complete 8 MiB soundbank, including saved patches. Uploading
+replaces the soundbank and all saved patches. An interrupted upload can leave
+the soundbank unusable; restore a backup if that happens.</p>
+<p><a href="/soundbank" download="soundbank.bin">Download soundbank</a></p>
+<form id="soundbank-upload">
+  <label>Soundbank image <input id="soundbank-image" type="file" accept=".bin" required></label>
+  <button>Upload soundbank</button>
+</form>
+<p id="soundbank-status" role="status"></p>
 <script>
 document.getElementById("upload").addEventListener("submit", async event => {
   event.preventDefault();
@@ -38,6 +49,33 @@ document.getElementById("upload").addEventListener("submit", async event => {
     status.textContent = await response.text();
   } catch (error) {
     status.textContent = "Upload failed: " + error;
+  } finally {
+    button.disabled = false;
+  }
+});
+document.getElementById("soundbank-upload").addEventListener("submit", async event => {
+  event.preventDefault();
+  const file = document.getElementById("soundbank-image").files[0];
+  const status = document.getElementById("soundbank-status");
+  if (!file) return;
+  if (file.size !== 8 * 1024 * 1024) {
+    status.textContent = "The soundbank image must be exactly 8 MiB.";
+    return;
+  }
+  if (!confirm("Replace the entire soundbank and all saved patches?")) return;
+  const button = event.target.querySelector("button");
+  button.disabled = true;
+  status.textContent = "Uploading; do not power off...";
+  try {
+    const response = await fetch("/soundbank", {
+      method: "POST",
+      headers: {"Content-Type": "application/octet-stream"},
+      body: file
+    });
+    const message = await response.text();
+    status.textContent = response.ok ? message : "Upload failed: " + message;
+  } catch (error) {
+    status.textContent = "Upload failed; the soundbank may need restoring: " + error;
   } finally {
     button.disabled = false;
   }

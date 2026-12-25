@@ -71,7 +71,7 @@ fn target(flash: &mut FlashStorage<'_>, slot: u8) -> Result<PartitionEntry, &'st
 }
 
 #[cfg(target_os = "none")]
-async fn read_body(
+pub(crate) async fn read_body(
     socket: &mut TcpSocket<'_>,
     buffered: &[u8],
     buffered_pos: &mut usize,

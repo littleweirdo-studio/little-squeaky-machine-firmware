@@ -25,6 +25,9 @@ mod wifi_image;
 #[path = "../../../../wifi_app/src/upload.rs"]
 mod wifi_upload;
 
+#[path = "../../../../wifi_app/src/soundbank.rs"]
+mod soundbank;
+
 #[path = "../../../../wifi_app/src/credentials.rs"]
 mod wifi_credentials;
 

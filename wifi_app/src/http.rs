@@ -2,6 +2,8 @@
 pub enum Request {
     Index,
     Upload { slot: u8, length: usize },
+    DownloadSoundbank,
+    UploadSoundbank,
 }
 
 pub fn parse(bytes: &[u8], expected_host: &str) -> Result<Request, &'static str> {
@@ -56,7 +58,17 @@ pub fn parse(bytes: &[u8], expected_host: &str) -> Result<Request, &'static str>
     if method == "GET" && path == "/" && length.unwrap_or(0) == 0 {
         return Ok(Request::Index);
     }
+    if method == "GET" && path == "/soundbank" && length.unwrap_or(0) == 0 {
+        return Ok(Request::DownloadSoundbank);
+    }
     if method == "POST" && content_type == Some("application/octet-stream") {
+        if path == "/soundbank" {
+            return if length == Some(crate::soundbank::SIZE as usize) {
+                Ok(Request::UploadSoundbank)
+            } else {
+                Err("soundbank must be exactly 8 MiB")
+            };
+        }
         let slot = path
             .strip_prefix("/upload/")
             .and_then(|s| match s {
@@ -108,6 +120,32 @@ mod tests {
             "POST /upload/1 HTTP/1.1\r\nHost: 192.168.1.5\r\nTransfer-Encoding: chunked\r\nContent-Length: 100\r\nContent-Type: application/octet-stream\r\n\r\n",
             "POST /upload/1 HTTP/1.1\r\nHost: 192.168.1.5\r\nContent-Length: 100\r\nContent-Type: text/plain\r\n\r\n",
             "POST /upload/1 HTTP/1.1\r\nHost: 192.168.1.5\r\nContent-Length: 95\r\nContent-Type: application/octet-stream\r\n\r\n",
+        ] {
+            assert!(parse(request.as_bytes(), host).is_err(), "{request}");
+        }
+    }
+
+    #[test]
+    fn soundbank_requests_require_valid_host_and_exact_upload_size() {
+        let host = "192.168.1.5:80";
+        assert_eq!(
+            parse(
+                b"GET /soundbank HTTP/1.1\r\nHost: 192.168.1.5\r\n\r\n",
+                host
+            ),
+            Ok(Request::DownloadSoundbank)
+        );
+        assert_eq!(
+                parse(b"POST /soundbank HTTP/1.1\r\nHost: 192.168.1.5\r\nContent-Length: 8388608\r\nContent-Type: application/octet-stream\r\n\r\n", host),
+                Ok(Request::UploadSoundbank)
+            );
+        for request in [
+            "GET /soundbank HTTP/1.1\r\nHost: attacker.test\r\n\r\n",
+            "GET /soundbank HTTP/1.1\r\nHost: 192.168.1.5\r\nContent-Length: 1\r\n\r\n",
+            "POST /soundbank HTTP/1.1\r\nHost: 192.168.1.5\r\nContent-Length: 8388607\r\nContent-Type: application/octet-stream\r\n\r\n",
+            "POST /soundbank HTTP/1.1\r\nHost: 192.168.1.5\r\nContent-Length: 8388609\r\nContent-Type: application/octet-stream\r\n\r\n",
+            "POST /soundbank HTTP/1.1\r\nHost: 192.168.1.5\r\nContent-Length: 8388608\r\nContent-Type: text/plain\r\n\r\n",
+            "POST /soundbank HTTP/1.1\r\nHost: 192.168.1.5\r\nTransfer-Encoding: chunked\r\nContent-Type: application/octet-stream\r\n\r\n",
         ] {
             assert!(parse(request.as_bytes(), host).is_err(), "{request}");
         }

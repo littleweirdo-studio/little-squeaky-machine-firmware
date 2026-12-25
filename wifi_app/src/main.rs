@@ -11,6 +11,7 @@ mod credentials;
 mod http;
 mod image;
 mod key_input;
+mod soundbank;
 mod upload;
 mod wps;
 
@@ -423,6 +424,45 @@ async fn handle_connection(socket: &mut TcpSocket<'_>, stack: Stack<'_>, flash: 
                 Err(error) => {
                     esp_println::println!("upload failed: {error}");
                     respond(socket, "400 Bad Request", "text/plain", error).await
+                }
+            }
+        }
+        http::Request::UploadSoundbank => {
+            esp_println::println!("uploading soundbank");
+            let outcome = {
+                let mut guard = flash.lock().await;
+                soundbank::receive(socket, &mut guard, &buffer[header_end..received]).await
+            };
+            match outcome {
+                Ok(()) => {
+                    respond(socket, "200 OK", "text/plain", "Soundbank upload complete.").await
+                }
+                Err(error) => {
+                    esp_println::println!("soundbank upload failed: {error}");
+                    respond(socket, "400 Bad Request", "text/plain", error).await
+                }
+            }
+        }
+        http::Request::DownloadSoundbank => {
+            let mut guard = flash.lock().await;
+            match soundbank::target(&mut guard, false) {
+                Ok(partition) => {
+                    let headers = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nContent-Disposition: attachment; filename=\"soundbank.bin\"\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\n\r\n",
+                        soundbank::SIZE
+                    );
+                    match write_all(socket, headers.as_bytes()).await {
+                        Ok(()) => soundbank::send(socket, &mut guard, partition)
+                            .await
+                            .map_err(|error| {
+                                esp_println::println!("soundbank download failed: {error}");
+                            }),
+                        Err(()) => Err(()),
+                    }
+                }
+                Err(error) => {
+                    esp_println::println!("soundbank download failed: {error}");
+                    respond(socket, "500 Internal Server Error", "text/plain", error).await
                 }
             }
         }
