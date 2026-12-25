@@ -13,21 +13,22 @@
 
 For first installation or when switching from the previous three-slot layout,
 run `./build_install_machine.sh`. This installs the launcher, synth, and example
-app, initializes all six app slots, resets boot selection, and uploads the
+apps, initializes all six app slots, resets boot selection, and uploads the
 soundbank. **Installation discards saved patches and all optional apps.** The
 soundbank stays at `0x006a0000` from the previous three-slot layout; older
 layouts used a different address. See the [flash layout](design/docs/flashlayout.md).
-For subsequent firmware updates, run `./build_run_app.sh`, or build both
+For subsequent firmware updates, run `./build_run_app.sh`, or build all three
 packages and run `./flash_app.sh` from the repository root:
 
 ```sh
 (cd firmware && cargo build --release --bins)
 (cd example_app && cargo build --release)
+(cd wifi_app && cargo build --release)
 ./flash_app.sh
 ```
 
-Both update scripts overwrite `app2` with the example app, but do not
-re-upload the soundbank or erase `app3` through `app6`. Do not use them to
+Both update scripts overwrite `app2` and `app3` with the example apps, but do not
+re-upload the soundbank or erase `app4` through `app6`. Do not use them to
 switch from the previous layout: the changed slot count requires a fresh
 installation and boot-selection reset.
 
@@ -36,8 +37,51 @@ encoder 4 or press `M` to dismiss the splash early, then use encoder 4 and `M`
 to select an app. Unavailable apps are marked `N/A`. The selected app remains
 the startup app across resets. In the synth, select **APP LAUNCHER** to return;
 unsaved changes are lost on restart. Select **SAMPLER** (slot `app2`) for the
-example app; press `M` there to return to the launcher. Slots `app3` through
+example app; press `M` there to return to the launcher. Select **WIFI** (slot
+`app3`) for the Wi-Fi uploader; press `M` there to return. Slots `app4` through
 `app6` are initially unavailable.
+
+### Wi-Fi app uploader
+
+The separately buildable [`wifi_app/`](wifi_app/) joins an existing 2.4 GHz
+Wi-Fi network and shows its DHCP address on the device. Before building it,
+set `LSM_WIFI_SSID` and `LSM_WIFI_PASSWORD` in the build environment. Set the
+password to an empty string for an open network. Both variables are embedded
+in the resulting firmware and can be extracted from it; do not commit or share
+the image if it contains private credentials. An image built without these
+settings remains usable to return to the launcher, but cannot connect.
+Rebuild with the variables set before using `./flash_app.sh`, which flashes
+already-built images.
+
+For example, after setting the variables privately in your shell:
+
+```sh
+export LSM_WIFI_SSID LSM_WIFI_PASSWORD
+./build_run_app.sh
+```
+
+**Use only on a trusted network.** The upload page uses unencrypted HTTP and
+has no authentication: anyone with network access can replace installed apps.
+Do not expose it to the internet or an untrusted network. While **WIFI** is
+running, open `http://<device-address>/` on a device on the same network,
+choose an app slot and upload a compatible ESP32-S3 `.bin` image. The selected
+slot is overwritten; the running Wi-Fi slot cannot be overwritten. Uploads
+do not change the selected startup app. Press `M` and choose the installed
+app in the launcher. If `M` is pressed during an upload, return waits for the
+upload to finish or fail.
+
+Generate a slot-specific `.bin` from a compatible ELF before uploading:
+
+```sh
+espflash save-image --chip esp32s3 --flash-size 16mb \
+  --partition-table firmware/partitions.csv --target-app-partition app4 \
+  path/to/application.elf application.bin
+```
+
+Select the same target slot in the web page. The uploader checks image size,
+ESP32-S3 header, launcher marker for slots 2–6, segment lengths, checksum and appended hash,
+but cannot guarantee that an app works or can return to the launcher. An
+interrupted upload may leave the destination unavailable; upload it again.
 
 ### Installing another application
 
@@ -67,7 +111,7 @@ espflash flash --chip esp32s3 --partition-table firmware/partitions.csv \
 
 Return to the launcher to select it. Slots 3 through 6 use labels `app3` through
 `app6`. Flashing an app does not itself change the selected boot target. The
-update scripts replace anything installed in `app2`; use `app3` through `app6`
+update scripts replace anything installed in `app2` and `app3`; use `app4` through `app6`
 for apps that should survive normal updates. An incompatible or broken app may
 be unable to return to the launcher.
 
@@ -84,15 +128,17 @@ assumed to recover automatically from a valid but malfunctioning app.
 
 After installation, verify on the device:
 
-1. The launcher shows SYNTH, SAMPLER, WEIRDO, and APP 4 through APP 6.
-   The last four are unavailable after installation; selecting one does not
+1. The launcher shows SYNTH, SAMPLER, WIFI, and APP 4 through APP 6.
+   The last three are unavailable after installation; selecting one does not
    reboot. Start SYNTH and check audio and controls.
 2. Reset and power-cycle: Synth starts again. Select **APP LAUNCHER** to return,
    including after saving a patch and while audio is playing.
 3. Start SAMPLER, reset and power-cycle to check persistence, then press `M`
-   to return. If compatible apps are available, install them in `app3` through
+   to return. If compatible apps are available, install them in `app4` through
    `app6` and verify each slot's selection, persistence, and return action.
-4. Check the recovery procedure above and reload the synth afterward.
+4. Configure and start WIFI; check DHCP, display, upload to an unused slot,
+   rejection of its running slot and malformed images, and return to launcher.
+   Check the recovery procedure above and reload the synth afterward.
 
 Rebuild and upload the soundbank after updating Little Weirdo or its patches. Sample-based
 instruments are available in the patch selector; their oscillator voice-parameter menu is disabled.

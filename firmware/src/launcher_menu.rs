@@ -6,7 +6,7 @@ use embedded_graphics::{
 };
 use embedded_icon::{
     NewIcon,
-    mdi::size24px::{MicrophoneVariant, Numeric4Box, Numeric5Box, Numeric6Box, Piano, SharkFin},
+    mdi::size24px::{MicrophoneVariant, Numeric4Box, Numeric5Box, Numeric6Box, Piano, Wifi},
 };
 use little_weirdo_gui::{
     DrawItem, NO_ACTIVITY_EVENT, NO_MENU_EVENT, Navigatable,
@@ -18,7 +18,7 @@ pub const APP_COUNT: usize = 6;
 enum AppIcon {
     Synth,
     Sampler,
-    Weirdo,
+    Wifi,
     App4,
     App5,
     App6,
@@ -34,7 +34,7 @@ impl MenuIcon for AppIcon {
             Self::Sampler => {
                 Image::new(&MicrophoneVariant::new(BinaryColor::Off), position).draw(target)
             }
-            Self::Weirdo => Image::new(&SharkFin::new(BinaryColor::Off), position).draw(target),
+            Self::Wifi => Image::new(&Wifi::new(BinaryColor::Off), position).draw(target),
             Self::App4 => Image::new(&Numeric4Box::new(BinaryColor::Off), position).draw(target),
             Self::App5 => Image::new(&Numeric5Box::new(BinaryColor::Off), position).draw(target),
             Self::App6 => Image::new(&Numeric6Box::new(BinaryColor::Off), position).draw(target),
@@ -53,7 +53,7 @@ impl LauncherMenu {
         for ((available_title, unavailable_title, icon), is_available) in [
             ("SYNTH", "SYNTH (N/A)", AppIcon::Synth),
             ("SAMPLER", "SAMPLER (N/A)", AppIcon::Sampler),
-            ("WEIRDO", "WEIRDO (N/A)", AppIcon::Weirdo),
+            ("WIFI", "WIFI (N/A)", AppIcon::Wifi),
             ("APP 4", "APP 4 (N/A)", AppIcon::App4),
             ("APP 5", "APP 5 (N/A)", AppIcon::App5),
             ("APP 6", "APP 6 (N/A)", AppIcon::App6),

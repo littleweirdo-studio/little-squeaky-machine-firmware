@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Little Squeaky Machine app upload</title>
+<h1>App upload</h1>
+<p>Trusted networks only: anyone on this network can replace apps. Uploading
+overwrites the selected slot. The running Wi-Fi app cannot be overwritten.</p>
+<p>Choose an ESP32-S3 application image (.bin), not an ELF file.</p>
+<form id="upload">
+  <label>Slot <select id="slot">
+    <option value="1">1 - SYNTH</option>
+    <option value="2">2 - SAMPLER</option>
+    <option value="3">3 - WIFI</option>
+    <option value="4">4 - APP 4</option>
+    <option value="5">5 - APP 5</option>
+    <option value="6">6 - APP 6</option>
+  </select></label>
+  <label>Image <input id="image" type="file" accept=".bin" required></label>
+  <button>Upload</button>
+</form>
+<p id="status" role="status"></p>
+<script>
+document.getElementById("upload").addEventListener("submit", async event => {
+  event.preventDefault();
+  const file = document.getElementById("image").files[0];
+  if (!file || !confirm("Replace the selected app slot?")) return;
+  const button = event.target.querySelector("button");
+  const status = document.getElementById("status");
+  button.disabled = true;
+  status.textContent = "Uploading; do not power off...";
+  try {
+    const response = await fetch("/upload/" + document.getElementById("slot").value, {
+      method: "POST",
+      headers: {"Content-Type": "application/octet-stream"},
+      body: file
+    });
+    status.textContent = await response.text();
+  } catch (error) {
+    status.textContent = "Upload failed: " + error;
+  } finally {
+    button.disabled = false;
+  }
+});
+</script>

@@ -1,0 +1,115 @@
+#[derive(Debug, PartialEq, Eq)]
+pub enum Request {
+    Index,
+    Upload { slot: u8, length: usize },
+}
+
+pub fn parse(bytes: &[u8], expected_host: &str) -> Result<Request, &'static str> {
+    let text = core::str::from_utf8(bytes).map_err(|_| "invalid headers")?;
+    let mut lines = text.split("\r\n");
+    let request = lines.next().ok_or("missing request")?;
+    let mut parts = request.split(' ');
+    let method = parts.next().ok_or("missing method")?;
+    let path = parts.next().ok_or("missing path")?;
+    if parts.next() != Some("HTTP/1.1") || parts.next().is_some() {
+        return Err("invalid request line");
+    }
+
+    let mut host = None;
+    let mut length = None;
+    let mut content_type = None;
+    for line in lines {
+        if line.is_empty() {
+            break;
+        }
+        let (name, value) = line.split_once(':').ok_or("invalid header")?;
+        let value = value.trim();
+        if name.eq_ignore_ascii_case("host") {
+            if host.replace(value).is_some() {
+                return Err("duplicate host");
+            }
+        } else if name.eq_ignore_ascii_case("content-length") {
+            if length.is_some() {
+                return Err("duplicate content length");
+            }
+            if value.is_empty() || !value.bytes().all(|c| c.is_ascii_digit()) {
+                return Err("invalid content length");
+            }
+            length = Some(
+                value
+                    .parse::<usize>()
+                    .map_err(|_| "invalid content length")?,
+            );
+        } else if name.eq_ignore_ascii_case("content-type") {
+            if content_type.replace(value).is_some() {
+                return Err("duplicate content type");
+            }
+        } else if name.eq_ignore_ascii_case("transfer-encoding") {
+            return Err("transfer encoding is not supported");
+        }
+    }
+    if host != Some(expected_host)
+        && host != Some(expected_host.strip_suffix(":80").unwrap_or(expected_host))
+    {
+        return Err("invalid host");
+    }
+    if method == "GET" && path == "/" && length.unwrap_or(0) == 0 {
+        return Ok(Request::Index);
+    }
+    if method == "POST" && content_type == Some("application/octet-stream") {
+        let slot = path
+            .strip_prefix("/upload/")
+            .and_then(|s| match s {
+                "1" => Some(1),
+                "2" => Some(2),
+                "3" => Some(3),
+                "4" => Some(4),
+                "5" => Some(5),
+                "6" => Some(6),
+                _ => None,
+            })
+            .ok_or("invalid slot")?;
+        let length = length.ok_or("content length required")?;
+        if !(96..=1024 * 1024).contains(&length) {
+            return Err("invalid image size");
+        }
+        return Ok(Request::Upload { slot, length });
+    }
+    Err("unsupported request")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_page_and_binary_upload_for_a_valid_slot() {
+        assert_eq!(
+            parse(
+                b"GET / HTTP/1.1\r\nHost: 192.168.1.5\r\n\r\n",
+                "192.168.1.5:80"
+            ),
+            Ok(Request::Index)
+        );
+        assert_eq!(
+            parse(b"POST /upload/6 HTTP/1.1\r\nHost: 192.168.1.5:80\r\nContent-Length: 1048576\r\nContent-Type: application/octet-stream\r\n\r\n", "192.168.1.5:80"),
+            Ok(Request::Upload { slot: 6, length: 1048576 })
+        );
+    }
+
+    #[test]
+    fn rejects_ambiguous_or_unsafe_upload_requests() {
+        let host = "192.168.1.5:80";
+        for request in [
+            "POST /upload/0 HTTP/1.1\r\nHost: 192.168.1.5\r\nContent-Length: 100\r\nContent-Type: application/octet-stream\r\n\r\n",
+            "POST /upload/1 HTTP/1.1\r\nHost: attacker.test\r\nContent-Length: 100\r\nContent-Type: application/octet-stream\r\n\r\n",
+            "POST /upload/1 HTTP/1.1\r\nHost: 192.168.1.5\r\nContent-Length: 1048577\r\nContent-Type: application/octet-stream\r\n\r\n",
+            "POST /upload/1 HTTP/1.1\r\nHost: 192.168.1.5\r\nContent-Length: 100\r\nContent-Length: 100\r\nContent-Type: application/octet-stream\r\n\r\n",
+            "POST /upload/1 HTTP/1.1\r\nHost: 192.168.1.5\r\nTransfer-Encoding: chunked\r\nContent-Length: 100\r\nContent-Type: application/octet-stream\r\n\r\n",
+            "POST /upload/1 HTTP/1.1\r\nHost: 192.168.1.5\r\nContent-Length: 100\r\nContent-Type: text/plain\r\n\r\n",
+            "POST /upload/1 HTTP/1.1\r\nHost: 192.168.1.5\r\nContent-Length: 95\r\nContent-Type: application/octet-stream\r\n\r\n",
+        ] {
+            assert!(parse(request.as_bytes(), host).is_err(), "{request}");
+        }
+    }
+}

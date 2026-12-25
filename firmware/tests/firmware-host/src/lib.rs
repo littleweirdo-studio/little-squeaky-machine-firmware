@@ -16,6 +16,15 @@ mod boot_selection;
 #[path = "../../../../example_app/src/boot_selection.rs"]
 mod example_boot_selection;
 
+#[path = "../../../../wifi_app/src/http.rs"]
+mod wifi_http;
+
+#[path = "../../../../wifi_app/src/image.rs"]
+mod wifi_image;
+
+#[path = "../../../../wifi_app/src/upload.rs"]
+mod wifi_upload;
+
 #[path = "../../../src/launcher_menu.rs"]
 mod launcher_menu;
 
