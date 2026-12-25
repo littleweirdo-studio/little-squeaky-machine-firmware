@@ -38,6 +38,11 @@ esp_bootloader_esp_idf::esp_app_desc!(
 
 #[esp_rtos::main]
 async fn main(_spawner: Spawner) {
+    esp_println::logger::init_logger_from_env();
+    esp_println::println!("⡇ ⡇⢹⠁⢹⠁⡇ ⣏⡉ ⢎⡑⡎⢱⡇⢸⣏⡉⣎⣱⣇⠜⢇⢸ ⡷⢾⣎⣱⡎⠑⣇⣸⡇⡷⣸⣏⡉");
+    esp_println::println!("⠧⠤⠇⠸ ⠸ ⠧⠤⠧⠤ ⠢⠜⠣⠪⠣⠜⠧⠤⠇⠸⠇⠱ ⠇ ⠇⠸⠇⠸⠣⠔⠇⠸⠇⠇⠹⠧⠤");
+    esp_println::println!("App Example {}\n", env!("CARGO_PKG_VERSION"));
+
     let peripherals = esp_hal::init(esp_hal::Config::default());
     let timer = TimerGroup::new(peripherals.TIMG0);
     esp_rtos::start(timer.timer0);

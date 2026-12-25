@@ -37,6 +37,11 @@ esp_bootloader_esp_idf::esp_app_desc!();
 
 #[esp_rtos::main]
 async fn main(_spawner: Spawner) {
+    esp_println::logger::init_logger_from_env();
+    esp_println::println!("⡇ ⡇⢹⠁⢹⠁⡇ ⣏⡉ ⢎⡑⡎⢱⡇⢸⣏⡉⣎⣱⣇⠜⢇⢸ ⡷⢾⣎⣱⡎⠑⣇⣸⡇⡷⣸⣏⡉");
+    esp_println::println!("⠧⠤⠇⠸ ⠸ ⠧⠤⠧⠤ ⠢⠜⠣⠪⠣⠜⠧⠤⠇⠸⠇⠱ ⠇ ⠇⠸⠇⠸⠣⠔⠇⠸⠇⠇⠹⠧⠤");
+    esp_println::println!("Launcher {}\n", env!("CARGO_PKG_VERSION"));
+
     let peripherals = esp_hal::init(esp_hal::Config::default());
     esp_alloc::heap_allocator!(size: 8192);
     let timg = TimerGroup::new(peripherals.TIMG0);
@@ -68,7 +73,7 @@ async fn main(_spawner: Spawner) {
         return;
     }
 
-    if let Err(error) = welcome::draw_welcome(&mut display, env!("CARGO_PKG_VERSION")) {
+    if let Err(error) = welcome::draw_welcome(&mut display, env!("CARGO_PKG_VERSION"), "launch") {
         esp_println::println!("launcher splash drawing failed: {error:?}");
     }
     if let Err(error) = display.flush().await {
@@ -125,7 +130,7 @@ async fn main(_spawner: Spawner) {
         if redraw {
             display.clear_buffer();
             let result = if welcome_visible {
-                welcome::draw_welcome(&mut display, env!("CARGO_PKG_VERSION"))
+                welcome::draw_welcome(&mut display, env!("CARGO_PKG_VERSION"), "launch")
             } else {
                 menu.draw(&mut display).and_then(|()| {
                     if !status.is_empty() {

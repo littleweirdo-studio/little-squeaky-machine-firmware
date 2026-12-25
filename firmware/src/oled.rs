@@ -20,6 +20,8 @@ use embedded_graphics_unicodefonts::MONO_6X10;
 use embedded_graphics_unicodefonts::MONO_7X14_BOLD;
 use embedded_graphics_unicodefonts::MONO_8X13;
 use embedded_icon::mdi::size24px::AirFilter;
+use embedded_icon::mdi::size24px::Application;
+use embedded_icon::mdi::size24px::CosineWave;
 use embedded_icon::mdi::size24px::GestureTap;
 use embedded_icon::mdi::size24px::MicrophoneVariant;
 use embedded_icon::{
@@ -122,12 +124,14 @@ enum GuiMenuIcon {
     Piano,
     Routing,
     Lfo,
+    Lfo2,
     Midi,
     Led,
     Information,
     Patch,
     PatchNumber(u8),
     Sensor,
+    Application,
 }
 
 impl MenuIcon for GuiMenuIcon {
@@ -151,10 +155,12 @@ impl MenuIcon for GuiMenuIcon {
             Self::Input => {
                 Image::new(&MicrophoneVariant::new(BinaryColor::Off), position).draw(target)
             }
+            Self::Application => Image::new(&Application::new(BinaryColor::Off), position).draw(target),
             Self::NoiseGate => Image::new(&AirFilter::new(BinaryColor::Off), position).draw(target),
             Self::Voices => Image::new(&SawtoothWave::new(BinaryColor::Off), position).draw(target),
             Self::Piano => Image::new(&Piano::new(BinaryColor::Off), position).draw(target),
             Self::Lfo => Image::new(&SineWave::new(BinaryColor::Off), position).draw(target),
+            Self::Lfo2 => Image::new(&CosineWave::new(BinaryColor::Off), position).draw(target),
             Self::Routing => {
                 Image::new(&SourceBranch::new(BinaryColor::Off), position).draw(target)
             }
@@ -205,7 +211,7 @@ fn gui_menu_item(option: GuiMenuOption) -> (&'static str, GuiMenuIcon) {
         GuiMenuOption::Filter => ("FILTER", GuiMenuIcon::Filter),
         GuiMenuOption::LedShow => ("LED SHOW", GuiMenuIcon::Led),
         GuiMenuOption::About => ("ABOUT", GuiMenuIcon::Information),
-        GuiMenuOption::Launcher => ("APP LAUNCHER", GuiMenuIcon::Information),
+        GuiMenuOption::Launcher => ("APP LAUNCHER", GuiMenuIcon::Application),
         GuiMenuOption::MachineMode => ("SYNTH MODE", GuiMenuIcon::Piano),
         GuiMenuOption::Midi => ("MIDI", GuiMenuIcon::Midi),
         GuiMenuOption::Sensors => ("TOUCH & TILT", GuiMenuIcon::Sensor),
@@ -215,7 +221,7 @@ fn gui_menu_item(option: GuiMenuOption) -> (&'static str, GuiMenuIcon) {
         GuiMenuOption::Bitcrunch => ("FX BITCRUNCH", GuiMenuIcon::Bitcrunch),
         GuiMenuOption::NoiseGate => ("FX NOISE GATE", GuiMenuIcon::NoiseGate),
         GuiMenuOption::Lfo2 => ("LFO 3&4", GuiMenuIcon::Lfo),
-        GuiMenuOption::Lfo1 => ("LFO 1&2", GuiMenuIcon::Lfo),
+        GuiMenuOption::Lfo1 => ("LFO 1&2", GuiMenuIcon::Lfo2),
         GuiMenuOption::Routing => ("LFO ROUTING", GuiMenuIcon::Routing),
         GuiMenuOption::Mix => ("SOUND MIX", GuiMenuIcon::Mix),
         GuiMenuOption::InputMix => ("INPUT MIX", GuiMenuIcon::Input),
@@ -1653,7 +1659,7 @@ fn draw_screen<D>(
     D: DrawTarget<Color = BinaryColor>,
 {
     if welcome_visible {
-        let _ = draw_welcome(display, VERSION);
+        let _ = draw_welcome(display, VERSION, "synth");
         return;
     }
 
@@ -2126,7 +2132,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus, storage: SharedFlash) {
         .init_with_addr_mode(ssd1306::command::AddrMode::Horizontal)
         .await;
     let _ = display.clear(BinaryColor::Off);
-    let _ = draw_welcome(&mut display, VERSION);
+    let _ = draw_welcome(&mut display, VERSION, "synth");
     if !crate::SOUNDBANK_READY.load(core::sync::atomic::Ordering::Acquire) {
         let progress = soundbank_load_percentage();
         let _ = draw_loading_percentage(&mut display, progress);
@@ -2221,7 +2227,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus, storage: SharedFlash) {
         let _ = screen.clear(BinaryColor::Off);
         let soundbank_loading = !crate::SOUNDBANK_READY.load(core::sync::atomic::Ordering::Acquire);
         if soundbank_loading {
-            let _ = draw_welcome(&mut screen, VERSION);
+            let _ = draw_welcome(&mut screen, VERSION, "synth");
             let _ = draw_loading_percentage(&mut screen, soundbank_load_percentage());
         } else {
             draw_screen(

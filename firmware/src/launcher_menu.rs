@@ -5,8 +5,7 @@ use embedded_graphics::{
     prelude::{DrawTarget, Point},
 };
 use embedded_icon::{
-    NewIcon,
-    mdi::size24px::{Numeric2Box, Numeric3Box, Piano},
+    NewIcon, mdi::size24px::{MicrophoneVariant, Numeric2Box, Numeric3Box, Piano, SharkFin},
 };
 use little_weirdo_gui::{
     DrawItem, NO_ACTIVITY_EVENT, NO_MENU_EVENT, Navigatable,
@@ -17,8 +16,8 @@ const APP_COUNT: usize = 3;
 
 enum AppIcon {
     Synth,
-    App2,
-    App3,
+    Sampler,
+    Weirdo,
 }
 
 impl MenuIcon for AppIcon {
@@ -28,8 +27,8 @@ impl MenuIcon for AppIcon {
     {
         match self {
             Self::Synth => Image::new(&Piano::new(BinaryColor::Off), position).draw(target),
-            Self::App2 => Image::new(&Numeric2Box::new(BinaryColor::Off), position).draw(target),
-            Self::App3 => Image::new(&Numeric3Box::new(BinaryColor::Off), position).draw(target),
+            Self::Sampler => Image::new(&MicrophoneVariant::new(BinaryColor::Off), position).draw(target),
+            Self::Weirdo => Image::new(&SharkFin::new(BinaryColor::Off), position).draw(target),
         }
     }
 }
@@ -44,8 +43,8 @@ impl LauncherMenu {
         let mut menu = Menu::new(NO_MENU_EVENT.clone(), NO_ACTIVITY_EVENT.clone(), None);
         for ((available_title, unavailable_title, icon), is_available) in [
             ("SYNTH", "SYNTH (N/A)", AppIcon::Synth),
-            ("APP 2", "APP 2 (N/A)", AppIcon::App2),
-            ("APP 3", "APP 3 (N/A)", AppIcon::App3),
+            ("SAMPLER", "SAMPLER (N/A)", AppIcon::Sampler),
+            ("WEIRDO", "WEIRDO (N/A)", AppIcon::Weirdo),
         ]
         .into_iter()
         .zip(available)
