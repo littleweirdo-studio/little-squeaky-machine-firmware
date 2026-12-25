@@ -1,37 +1,424 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Little Squeaky Machine transfers</title>
-<h1>App upload</h1>
-<p>Trusted networks only: anyone on this network can replace apps and download or
-replace the soundbank and saved patches. Uploading an app
-overwrites the selected slot. The running Wi-Fi app cannot be overwritten.</p>
-<p>Choose an ESP32-S3 application image (.bin), not an ELF file.</p>
-<form id="upload">
-  <label>Slot <select id="slot">
-    <option value="1">1 - SYNTH</option>
-    <option value="2">2 - SAMPLER</option>
-    <option value="3">3 - WIFI</option>
-    <option value="4">4 - APP 4</option>
-    <option value="5">5 - APP 5</option>
-    <option value="6">6 - APP 6</option>
-  </select></label>
-  <label>Image <input id="image" type="file" accept=".bin" required></label>
-  <button>Upload</button>
-</form>
-<p id="status" role="status"></p>
-<h2>Soundbank backup and restore</h2>
-<p>Download the complete 8 MiB soundbank, including saved patches. Uploading
-replaces the soundbank and all saved patches. An interrupted upload can leave
-the soundbank unusable; restore a backup if that happens.</p>
-<p><a href="/soundbank" download="soundbank.bin">Download soundbank</a></p>
-<form id="soundbank-upload">
-  <label>Soundbank image <input id="soundbank-image" type="file" accept=".bin" required></label>
-  <button>Upload soundbank</button>
-</form>
-<p id="soundbank-status" role="status"></p>
+<title>Little Squeaky Machine | Device manager</title>
+<style>
+  :root { color-scheme: light; font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #18181b; background: #fafafa; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-size: 14px; line-height: 1.5; }
+  header { border-bottom: 1px solid #e4e4e7; background: #fff; }
+  .bar, main { width: min(1120px, calc(100% - 40px)); margin: 0 auto; }
+  .bar { min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .brand { display: flex; align-items: center; gap: 12px; font-weight: 650; letter-spacing: -.02em; }
+  .mark { width: 42px; height: 42px; object-fit: contain; }
+  .badge { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border: 1px solid #e4e4e7; border-radius: 999px; background: #fff; color: #52525b; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .dot { width: 7px; height: 7px; background: #16a34a; border-radius: 50%; }
+  main { padding: 48px 0 64px; }
+  .eyebrow { color: #71717a; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+  h1, h2, h3, p { margin: 0; }
+  h1 { margin-top: 8px; font-size: clamp(29px, 5vw, 42px); line-height: 1.15; letter-spacing: -.045em; }
+  .intro { margin-top: 10px; max-width: 650px; color: #71717a; font-size: 15px; }
+  .alert { margin: 28px 0; padding: 14px 16px; display: flex; gap: 12px; border: 1px solid #f1d8a4; border-radius: 10px; background: #fffbeb; color: #78350f; }
+  .alert-icon { flex: 0 0 20px; font-weight: 800; font-size: 16px; }
+  .alert strong { display: block; color: #713f12; font-size: 13px; }
+  .alert p { margin-top: 2px; color: #854d0e; font-size: 13px; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+  .card { min-width: 0; border: 1px solid #e4e4e7; border-radius: 12px; background: white; box-shadow: 0 1px 3px #18181b0a; }
+  .card-head { padding: 22px 24px 0; }
+  .card-head h2 { font-size: 17px; letter-spacing: -.025em; }
+  .description { margin-top: 5px; color: #71717a; font-size: 13px; }
+  .card-body { padding: 22px 24px 24px; }
+  .field { display: grid; gap: 7px; margin-bottom: 16px; }
+  label { font-size: 13px; font-weight: 600; }
+  select, input[type=file] { width: 100%; min-width: 0; height: 40px; border: 1px solid #d4d4d8; border-radius: 7px; background: #fff; color: #18181b; font: inherit; }
+  select { padding: 0 11px; }
+  input[type=file] { height: auto; min-height: 40px; padding: 5px; color: #71717a; font-size: 12px; }
+  input[type=file]::file-selector-button { margin-right: 10px; padding: 5px 9px; border: 0; border-radius: 4px; background: #f4f4f5; color: #27272a; font: inherit; font-weight: 600; cursor: pointer; }
+  button, .button { display: inline-flex; justify-content: center; align-items: center; min-height: 38px; padding: 0 14px; border: 1px solid #18181b; border-radius: 7px; background: #18181b; color: white; font: inherit; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; }
+  button:hover, .button:hover { background: #3f3f46; }
+  button:disabled { opacity: .55; cursor: wait; }
+  .secondary { border-color: #e4e4e7; background: white; color: #27272a; }
+  .secondary:hover { background: #f4f4f5; }
+  :focus-visible { outline: 3px solid #a1a1aa; outline-offset: 2px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .hint { margin-top: 12px; color: #71717a; font-size: 12px; }
+  .status { margin-top: 12px; color: #52525b; font-size: 13px; overflow-wrap: anywhere; }
+  .status:empty { display: none; }
+  .divider { height: 1px; margin: 22px 0; border: 0; background: #f4f4f5; }
+  .contents { margin-top: 20px; }
+  .contents-head { display: flex; align-items: start; justify-content: space-between; gap: 16px; }
+  .contents-head button { flex-shrink: 0; }
+  .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 18px 0 20px; }
+  .metric { padding: 14px; border: 1px solid #e4e4e7; border-radius: 9px; background: #fafafa; }
+  .metric-label { color: #71717a; font-size: 12px; }
+  .metric-value { margin-top: 2px; font-size: 21px; font-weight: 700; letter-spacing: -.04em; }
+  .groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  details { min-width: 0; border: 1px solid #e4e4e7; border-radius: 9px; }
+  summary { padding: 12px 14px; cursor: pointer; font-weight: 600; }
+  .list { max-height: 320px; overflow: auto; border-top: 1px solid #f4f4f5; }
+  .row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 14px; border-bottom: 1px solid #f4f4f5; font-size: 12px; }
+  .row:last-child { border-bottom: 0; }
+  button.row { width: 100%; min-height: 0; border: 0; border-bottom: 1px solid #f4f4f5; border-radius: 0; background: white; color: #18181b; text-align: left; font-weight: 400; }
+  button.row:hover { background: #f4f4f5; }
+  .row-name { min-width: 0; overflow-wrap: anywhere; }
+  .row-id { flex-shrink: 0; color: #71717a; font-variant-numeric: tabular-nums; }
+  .empty { padding: 12px 14px; color: #71717a; font-size: 12px; }
+  .waveform-preview { margin-top: 20px; padding: 16px; border: 1px solid #e4e4e7; border-radius: 9px; }
+  .waveform-preview canvas { display: block; width: 100%; height: auto; margin-top: 10px; border-radius: 6px; background: #fafafa; }
+  [hidden] { display: none !important; }
+  @media (max-width: 720px) { main { padding-top: 32px; } .grid, .groups { grid-template-columns: 1fr; } .contents-head { flex-wrap: wrap; } }
+  @media (max-width: 420px) { .bar, main { width: calc(100% - 28px); } .card-head { padding: 18px 18px 0; } .card-body { padding: 18px; } .metrics { gap: 7px; } .metric { padding: 10px; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="brand"><img class="mark" src="/logo.svg" alt="Little Weirdo logo"> Little Squeaky Machine</div>
+    <span class="badge"><span class="dot" aria-hidden="true"></span> Device manager</span>
+  </div>
+</header>
+<main>
+  <div class="eyebrow">Wi-Fi uploader</div>
+  <h1>Your machine, managed.</h1>
+  <p class="intro">Install applications, explore the soundbank, and keep a backup of your sounds and saved patches.</p>
+  <div class="alert" role="note">
+    <span class="alert-icon" aria-hidden="true">!</span>
+    <div><strong>Use on trusted networks only</strong><p>This page has no authentication or encryption. Anyone on the network can replace apps and download or replace your soundbank and saved patches.</p></div>
+  </div>
+  <div class="grid">
+    <section class="card" aria-labelledby="apps-title">
+      <div class="card-head"><div class="eyebrow">Applications</div><h2 id="apps-title">Install an app</h2><p class="description">Upload a compatible ESP32-S3 application image to a slot.</p></div>
+      <div class="card-body">
+        <form id="upload">
+          <div class="field"><label for="slot">Destination slot</label><select id="slot">
+            <option value="1">1 - SYNTH</option><option value="2">2 - SAMPLER</option>
+            <option value="3">3 - WIFI</option><option value="4">4 - APP 4</option>
+            <option value="5">5 - APP 5</option><option value="6">6 - APP 6</option>
+          </select></div>
+          <div class="field"><label for="image">Application image</label><input id="image" type="file" accept=".bin" required></div>
+          <button type="submit">Upload application</button>
+        </form>
+        <p class="hint">Use a .bin image, not an ELF file. Uploading replaces the selected slot; the running Wi-Fi app cannot be overwritten.</p>
+        <p id="status" class="status" role="status"></p>
+      </div>
+    </section>
+    <section class="card" aria-labelledby="backup-title">
+      <div class="card-head"><div class="eyebrow">Soundbank</div><h2 id="backup-title">Backup &amp; restore</h2><p class="description">Your complete 8 MiB soundbank, including saved patches.</p></div>
+      <div class="card-body">
+        <a class="button secondary" href="/soundbank" download="soundbank.bin">Download backup</a>
+        <hr class="divider">
+        <form id="soundbank-upload">
+          <div class="field"><label for="soundbank-image">Soundbank image</label><input id="soundbank-image" type="file" accept=".bin" required></div>
+          <button type="submit">Restore soundbank</button>
+        </form>
+        <p class="hint">Restoring replaces all saved patches. An interrupted upload can leave the soundbank unusable; keep a backup.</p>
+        <p id="soundbank-status" class="status" role="status"></p>
+      </div>
+    </section>
+  </div>
+  <section class="card contents" aria-labelledby="contents-title">
+    <div class="card-body">
+      <div class="contents-head">
+        <div><div class="eyebrow">On this device</div><h2 id="contents-title">Soundbank contents</h2><p id="soundbank-name" class="description">Reading the soundbank...</p></div>
+        <button id="refresh-contents" class="secondary" type="button">Refresh</button>
+      </div>
+      <p id="contents-status" class="status" role="status"></p>
+      <div id="contents" hidden>
+        <div class="metrics">
+          <div class="metric"><div class="metric-label">Patches</div><div id="patch-count" class="metric-value"></div></div>
+          <div class="metric"><div class="metric-label">Waveforms</div><div id="waveform-count" class="metric-value"></div></div>
+          <div class="metric"><div class="metric-label">Samples</div><div id="sample-count" class="metric-value"></div></div>
+        </div>
+        <p id="names-note" class="hint" hidden>Waveform names are not stored in this soundbank.</p>
+        <div class="groups">
+          <details><summary>Patches</summary><div id="patches" class="list"></div></details>
+          <details><summary>Waveforms</summary><div id="waveforms" class="list"></div></details>
+          <details><summary>Samples</summary><div id="samples" class="list"></div></details>
+        </div>
+        <p id="item-status" class="status" role="status"></p>
+        <div id="waveform-preview" class="waveform-preview" hidden>
+          <strong id="waveform-title"></strong>
+          <canvas id="waveform-canvas" width="600" height="180" role="img" aria-label="Waveform preview"></canvas>
+        </div>
+        <p class="hint">Select a patch to download its JSON, or a waveform to preview it.</p>
+        <p class="hint">Sample names are not stored on the device; samples are shown by bank and slot.</p>
+      </div>
+    </div>
+  </section>
+</main>
 <script>
+const SOUND_BLOCK_SIZE = 2048;
+const SOUND_HEADER_SIZE = 15;
+const decoder = new TextDecoder("utf-8", {fatal: true});
+
+function parseSoundbankContents(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const view = new DataView(buffer);
+  const blocks = new Map();
+  let position = 0;
+  let ended = false;
+  while (position + 2 <= bytes.length) {
+    const length = view.getUint16(position, true);
+    position += 2;
+    if (length === 0) { ended = true; break; }
+    if (length < SOUND_HEADER_SIZE || length > SOUND_BLOCK_SIZE || position + length > bytes.length) {
+      throw new Error("Invalid soundbank contents record.");
+    }
+    const key = view.getUint32(position + 1, true);
+    const chunkLength = view.getUint16(position + 5, true);
+    if (bytes[position] !== 79 || chunkLength > SOUND_BLOCK_SIZE - SOUND_HEADER_SIZE ||
+        blocks.has(key) || (length !== SOUND_HEADER_SIZE && length !== SOUND_HEADER_SIZE + chunkLength &&
+        !(key < 200 && length <= SOUND_HEADER_SIZE + chunkLength))) {
+      throw new Error("Invalid or duplicate soundbank block.");
+    }
+    blocks.set(key, {
+      next: view.getUint32(position + 7, true),
+      total: view.getUint32(position + 11, true),
+      chunkLength,
+      payload: bytes.subarray(position + SOUND_HEADER_SIZE, position + length)
+    });
+    position += length;
+  }
+  if (!ended || position !== bytes.length) throw new Error("Soundbank contents response was interrupted.");
+
+  function value(key, maximum) {
+    const first = blocks.get(key);
+    if (!first || first.total === 0 || first.total > maximum) throw new Error("Missing or invalid soundbank entry " + key + ".");
+    const result = new Uint8Array(first.total);
+    const visited = new Set();
+    let offset = 0;
+    while (true) {
+      const block = blocks.get(key);
+      if (!block || visited.has(key) || block.payload.length !== block.chunkLength || offset + block.chunkLength > result.length) {
+        throw new Error("Invalid soundbank entry chain.");
+      }
+      visited.add(key);
+      result.set(block.payload, offset);
+      offset += block.chunkLength;
+      if (block.next === 65535) break;
+      if (block.next !== key + 1000) throw new Error("Invalid soundbank entry chain.");
+      key = block.next;
+    }
+    if (offset !== result.length) throw new Error("Incomplete soundbank entry.");
+    return result;
+  }
+  function reader(data) {
+    let offset = 0;
+    return {
+      number() {
+        let result = 0;
+        let factor = 1;
+        for (let i = 0; i < 5; i++) {
+          if (offset >= data.length) throw new Error("Truncated soundbank metadata.");
+          const byte = data[offset++];
+          result += (byte & 127) * factor;
+          if (!(byte & 128)) {
+            if (result > 0xffffffff) throw new Error("Invalid soundbank number.");
+            return result;
+          }
+          factor *= 128;
+        }
+        throw new Error("Invalid soundbank number.");
+      },
+      string() {
+        const length = this.number();
+        if (length > data.length - offset) throw new Error("Truncated soundbank name.");
+        const text = decoder.decode(data.subarray(offset, offset + length));
+        offset += length;
+        return text;
+      },
+      done() { return offset === data.length; }
+    };
+  }
+  const metadata = reader(value(998, 512));
+  const version = metadata.number();
+  const name = metadata.string();
+  const patchCount = metadata.number();
+  const waveformCount = metadata.number();
+  const sampleCount = metadata.number();
+  const samplerPatchCount = metadata.number();
+  const waveformCounts = Array.from({length: 5}, () => metadata.number());
+  const sampleCounts = Array.from({length: 2}, () => metadata.number());
+  const total = values => values.reduce((sum, count) => sum + count, 0);
+  if (!metadata.done() || version !== 1 || patchCount > 200 || samplerPatchCount > 65535 ||
+      waveformCounts.some(count => count > 100) || sampleCounts.some(count => count > 100) ||
+      total(waveformCounts) !== waveformCount || total(sampleCounts) !== sampleCount) {
+    throw new Error("Unsupported or invalid soundbank metadata.");
+  }
+  let names = null;
+  if (blocks.has(999)) {
+    const storedNames = reader(value(999, 131072));
+    const count = storedNames.number();
+    if (count > 500) throw new Error("Invalid waveform names.");
+    names = Array.from({length: count}, () => storedNames.string());
+    if (!storedNames.done()) throw new Error("Invalid waveform names.");
+  }
+  const patches = Array.from({length: patchCount}, (_, slot) => {
+    const block = blocks.get(slot);
+    if (!block || block.total !== block.chunkLength || block.total > 512 || block.next !== 65535) {
+      throw new Error("Missing or invalid patch entry.");
+    }
+    const name = reader(block.payload);
+    const result = name.string();
+    if (!name.done()) throw new Error("Invalid patch name record.");
+    return {name: result, id: "Bank " + Math.floor(slot / 100) + " / " + (slot % 100), index: slot};
+  });
+  const waveforms = [];
+  const samples = [];
+  for (const [bank, count] of waveformCounts.entries()) {
+    for (let slot = 0; slot < count; slot++) {
+      if (!blocks.has(200 + bank * 100 + slot)) throw new Error("Missing waveform entry.");
+      waveforms.push({name: names?.[bank * 100 + slot] || "Unnamed waveform", id: "Bank " + bank + " / " + slot, index: bank * 100 + slot});
+    }
+  }
+  for (const [bank, count] of sampleCounts.entries()) {
+    for (let slot = 0; slot < count; slot++) {
+      if (!blocks.has(700 + bank * 100 + slot)) throw new Error("Missing sample entry.");
+      samples.push({name: "Sample", id: "Bank " + bank + " / " + slot});
+    }
+  }
+  return {name, patches, waveforms, samples, namesAvailable: names !== null};
+}
+
+function showRows(id, rows, action) {
+  const list = document.getElementById(id);
+  list.replaceChildren();
+  if (!rows.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    empty.textContent = "No entries";
+    list.append(empty);
+    return;
+  }
+  for (const item of rows) {
+    const row = document.createElement(action ? "button" : "div");
+    const name = document.createElement("span");
+    const id = document.createElement("span");
+    row.className = "row";
+    if (action) {
+      row.type = "button";
+      row.addEventListener("click", () => action(item, row));
+    }
+    name.className = "row-name";
+    id.className = "row-id";
+    name.textContent = item.name || "Unnamed patch";
+    id.textContent = item.id;
+    row.append(name, id);
+    list.append(row);
+  }
+}
+
+let contentsGeneration = 0;
+let waveformGeneration = 0;
+async function downloadPatch(item, button) {
+  const generation = contentsGeneration;
+  const status = document.getElementById("item-status");
+  button.disabled = true;
+  status.textContent = "Downloading patch...";
+  try {
+    const response = await fetch("/soundbank/patch/" + item.index, {cache: "no-store"});
+    if (!response.ok) throw new Error(await response.text());
+    const json = await response.text();
+    JSON.parse(json);
+    if (generation !== contentsGeneration) return;
+    const url = URL.createObjectURL(new Blob([json], {type: "application/json"}));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "patch-" + item.index + ".json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    status.textContent = "Patch downloaded.";
+  } catch (error) {
+    if (generation === contentsGeneration) status.textContent = "Could not download patch: " + error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function previewWaveform(item, button) {
+  const generation = ++waveformGeneration;
+  const contents = contentsGeneration;
+  const status = document.getElementById("item-status");
+  const preview = document.getElementById("waveform-preview");
+  button.disabled = true;
+  preview.hidden = true;
+  status.textContent = "Loading waveform...";
+  try {
+    const response = await fetch("/soundbank/waveform/" + item.index, {cache: "no-store"});
+    if (!response.ok) throw new Error(await response.text());
+    const bytes = await response.arrayBuffer();
+    if (bytes.byteLength !== 1200) throw new Error("Invalid waveform length.");
+    if (generation !== waveformGeneration || contents !== contentsGeneration) return;
+    const samples = new DataView(bytes);
+    const canvas = document.getElementById("waveform-canvas");
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Waveform display is unavailable.");
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.strokeStyle = "#d4d4d8";
+    context.beginPath();
+    context.moveTo(0, canvas.height / 2);
+    context.lineTo(canvas.width, canvas.height / 2);
+    context.stroke();
+    context.strokeStyle = "#18181b";
+    context.lineWidth = 2;
+    context.beginPath();
+    for (let i = 0; i < 600; i++) {
+      const x = i * (canvas.width - 1) / 599;
+      const y = (1 - samples.getInt16(i * 2, true) / 32768) * (canvas.height - 2) / 2 + 1;
+      if (i === 0) context.moveTo(x, y); else context.lineTo(x, y);
+    }
+    context.stroke();
+    document.getElementById("waveform-title").textContent = item.name + " · " + item.id;
+    canvas.setAttribute("aria-label", "Waveform preview: " + item.name + ", " + item.id);
+    preview.hidden = false;
+    status.textContent = "";
+  } catch (error) {
+    if (generation === waveformGeneration && contents === contentsGeneration) {
+      status.textContent = "Could not load waveform: " + error.message;
+    }
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function loadContents() {
+  const generation = ++contentsGeneration;
+  ++waveformGeneration;
+  const button = document.getElementById("refresh-contents");
+  const status = document.getElementById("contents-status");
+  const contents = document.getElementById("contents");
+  button.disabled = true;
+  contents.hidden = true;
+  document.getElementById("waveform-preview").hidden = true;
+  document.getElementById("item-status").textContent = "";
+  document.getElementById("soundbank-name").textContent = "Reading the soundbank...";
+  status.textContent = "";
+  try {
+    const response = await fetch("/soundbank/contents", {cache: "no-store"});
+    if (!response.ok) throw new Error(await response.text());
+    const soundbank = parseSoundbankContents(await response.arrayBuffer());
+    if (generation !== contentsGeneration) return;
+    document.getElementById("soundbank-name").textContent = soundbank.name;
+    document.getElementById("patch-count").textContent = soundbank.patches.length;
+    document.getElementById("waveform-count").textContent = soundbank.waveforms.length;
+    document.getElementById("sample-count").textContent = soundbank.samples.length;
+    document.getElementById("names-note").hidden = soundbank.namesAvailable;
+    showRows("patches", soundbank.patches, downloadPatch);
+    showRows("waveforms", soundbank.waveforms, previewWaveform);
+    showRows("samples", soundbank.samples);
+    contents.hidden = false;
+  } catch (error) {
+    if (generation !== contentsGeneration) return;
+    document.getElementById("soundbank-name").textContent = "Contents unavailable";
+    status.textContent = "Could not read the soundbank: " + error.message;
+  } finally {
+    if (generation === contentsGeneration) button.disabled = false;
+  }
+}
+
+document.getElementById("refresh-contents").addEventListener("click", loadContents);
 document.getElementById("upload").addEventListener("submit", async event => {
   event.preventDefault();
   const file = document.getElementById("image").files[0];
@@ -46,7 +433,8 @@ document.getElementById("upload").addEventListener("submit", async event => {
       headers: {"Content-Type": "application/octet-stream"},
       body: file
     });
-    status.textContent = await response.text();
+    const message = await response.text();
+    status.textContent = response.ok ? message : "Upload failed: " + message;
   } catch (error) {
     status.textContent = "Upload failed: " + error;
   } finally {
@@ -64,6 +452,12 @@ document.getElementById("soundbank-upload").addEventListener("submit", async eve
   }
   if (!confirm("Replace the entire soundbank and all saved patches?")) return;
   const button = event.target.querySelector("button");
+  ++contentsGeneration;
+  ++waveformGeneration;
+  document.getElementById("contents").hidden = true;
+  document.getElementById("soundbank-name").textContent = "Contents unavailable during restore";
+  document.getElementById("contents-status").textContent = "";
+  document.getElementById("refresh-contents").disabled = true;
   button.disabled = true;
   status.textContent = "Uploading; do not power off...";
   try {
@@ -78,6 +472,10 @@ document.getElementById("soundbank-upload").addEventListener("submit", async eve
     status.textContent = "Upload failed; the soundbank may need restoring: " + error;
   } finally {
     button.disabled = false;
+    await loadContents();
   }
 });
+loadContents();
 </script>
+</body>
+</html>

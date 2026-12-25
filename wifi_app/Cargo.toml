@@ -19,6 +19,8 @@ esp-println = { version = "0.19.0", default-features = false, features = ["esp32
 esp-radio = { version = "=1.0.0-rc.0", features = ["esp32s3", "wifi", "unstable", "log-04"] }
 esp-rtos = { version = "0.5.0", features = ["embassy", "esp-alloc", "esp-radio", "esp32s3", "log-04"] }
 esp-wifi-sys-esp32s3 = "=0.4.0"
+little_weirdo = { path = "../../little-weirdo" }
+serde_json = { version = "1", default-features = false, features = ["alloc"] }
 ssd1306 = { version = "0.10.0", features = ["async"] }
 static_cell = "2.1.1"
 

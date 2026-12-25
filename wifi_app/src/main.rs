@@ -73,6 +73,7 @@ const PAIR_FAILED: u8 = 3;
 const STORAGE_FAILED: u8 = 4;
 const CONNECTED: u8 = 5;
 const PAGE: &str = include_str!("index.html");
+const LOGO: &str = include_str!("../../../little-weirdo-gui/examples/logo.svg");
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
@@ -341,12 +342,21 @@ async fn respond(
     content_type: &str,
     body: &str,
 ) -> Result<(), ()> {
+    respond_bytes(socket, status, content_type, body.as_bytes()).await
+}
+
+async fn respond_bytes(
+    socket: &mut TcpSocket<'_>,
+    status: &str,
+    content_type: &str,
+    body: &[u8],
+) -> Result<(), ()> {
     let headers = format!(
         "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\n\r\n",
         body.len()
     );
     write_all(socket, headers.as_bytes()).await?;
-    write_all(socket, body.as_bytes()).await?;
+    write_all(socket, body).await?;
     socket.flush().await.map_err(|_| ())
 }
 
@@ -398,6 +408,7 @@ async fn handle_connection(socket: &mut TcpSocket<'_>, stack: Stack<'_>, flash: 
     };
     let result = match request {
         http::Request::Index => respond(socket, "200 OK", "text/html; charset=utf-8", PAGE).await,
+        http::Request::Logo => respond(socket, "200 OK", "image/svg+xml", LOGO).await,
         http::Request::Upload { slot, length } => {
             esp_println::println!("uploading {length} bytes to slot {slot}");
             let outcome = {
@@ -462,6 +473,71 @@ async fn handle_connection(socket: &mut TcpSocket<'_>, stack: Stack<'_>, flash: 
                 }
                 Err(error) => {
                     esp_println::println!("soundbank download failed: {error}");
+                    respond(socket, "500 Internal Server Error", "text/plain", error).await
+                }
+            }
+        }
+        http::Request::SoundbankContents => {
+            let mut guard = flash.lock().await;
+            match soundbank::target(&mut guard, false) {
+                Ok(partition) => {
+                    let headers = b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\nCache-Control: no-store\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\n\r\n";
+                    match write_all(socket, headers).await {
+                        Ok(()) => soundbank::send_contents(socket, &mut guard, partition)
+                            .await
+                            .map_err(|error| {
+                                esp_println::println!("soundbank contents failed: {error}");
+                            }),
+                        Err(()) => Err(()),
+                    }
+                }
+                Err(error) => {
+                    esp_println::println!("soundbank contents failed: {error}");
+                    respond(socket, "500 Internal Server Error", "text/plain", error).await
+                }
+            }
+        }
+        request @ (http::Request::Patch { .. } | http::Request::Waveform { .. }) => {
+            let (key, is_patch) = match request {
+                http::Request::Patch { slot } => (u32::from(slot), true),
+                http::Request::Waveform { index } => (200 + u32::from(index), false),
+                _ => unreachable!(),
+            };
+            let mut value = [0u8; soundbank::WAVEFORM_BYTES];
+            let result = {
+                let mut guard = flash.lock().await;
+                match soundbank::target(&mut guard, false) {
+                    Ok(partition) => {
+                        let output = if is_patch {
+                            &mut value[..512]
+                        } else {
+                            &mut value[..]
+                        };
+                        soundbank::read_value(&mut guard, partition, key, output).await
+                    }
+                    Err(error) => Err(error),
+                }
+            };
+            match result {
+                Ok(length) if is_patch => match soundbank::patch_json(&value[..length]) {
+                    Ok(json) => respond(socket, "200 OK", "application/json", &json).await,
+                    Err(error) => {
+                        respond(socket, "500 Internal Server Error", "text/plain", error).await
+                    }
+                },
+                Ok(soundbank::WAVEFORM_BYTES) => {
+                    respond_bytes(socket, "200 OK", "application/octet-stream", &value).await
+                }
+                Ok(_) => {
+                    respond(
+                        socket,
+                        "500 Internal Server Error",
+                        "text/plain",
+                        "invalid waveform length",
+                    )
+                    .await
+                }
+                Err(error) => {
                     respond(socket, "500 Internal Server Error", "text/plain", error).await
                 }
             }

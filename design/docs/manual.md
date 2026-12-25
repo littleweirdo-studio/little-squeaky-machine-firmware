@@ -11,7 +11,10 @@ synth, choose **APP LAUNCHER** from the main menu to restart into the launcher.
 This discards unsaved synth changes. SAMPLER (app 2) contains an example application;
 press `M` there to return to the launcher. WIFI (app 3) can upload compatible
 app images and back up or restore the complete soundbank over a trusted Wi-Fi
-network; its HTTP page is unauthenticated and unencrypted. Restoring a soundbank
+network; its HTTP page also lists soundbank contents, including patch and
+waveform names and sample bank/slot IDs. The page is unauthenticated and
+unencrypted. Select a patch to download it as JSON or a waveform to preview it.
+Restoring a soundbank
 replaces saved patches; an interrupted restore can leave it unusable. Press
 keypad key `1`, then press the router's WPS button to pair.
 The app saves the network and reconnects after
