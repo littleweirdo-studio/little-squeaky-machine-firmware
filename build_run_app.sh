@@ -1,8 +1,9 @@
 #!/bin/sh
 set -eu
-cd firmware
-cargo build --release --bins --message-format short
+(cd firmware && cargo build --release --bins --message-format short)
+(cd example_app && cargo build --release --message-format short)
 echo "Flashing the example app overwrites the app2 slot."
+cd firmware
 
 probe-rs download \
   --chip esp32s3 \
@@ -18,7 +19,7 @@ probe-rs download \
   --idf-partition-table partitions.csv \
   --idf-target-app-partition app2 \
   --restore-unwritten \
-  target/xtensa-esp32s3-none-elf/release/example_app
+  ../example_app/target/xtensa-esp32s3-none-elf/release/lsm_app_example
 
 probe-rs download \
   --chip esp32s3 \

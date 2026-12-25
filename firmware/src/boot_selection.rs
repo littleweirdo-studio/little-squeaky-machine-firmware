@@ -222,8 +222,17 @@ mod tests {
                     .selected_partition(),
                 Ok(AppPartitionSubType::Factory)
             );
+            select_app(&mut flash, slot).unwrap();
+            crate::example_boot_selection::select_launcher(&mut flash).unwrap();
+            assert_eq!(
+                OtaUpdater::new(&mut flash, &mut buffer)
+                    .unwrap()
+                    .selected_partition(),
+                Ok(AppPartitionSubType::Factory)
+            );
         }
         flash.erase(0x8000, 0x9000).unwrap();
         assert!(select_app(&mut flash, AppPartitionSubType::Ota0).is_err());
+        assert!(crate::example_boot_selection::select_launcher(&mut flash).is_err());
     }
 }

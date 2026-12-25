@@ -1,7 +1,6 @@
 #![no_std]
 #![no_main]
 
-mod app_image;
 mod boot_selection;
 
 use embassy_executor::Spawner;
@@ -24,17 +23,7 @@ use ssd1306::{
     I2CDisplayInterface, Ssd1306Async, prelude::DisplayRotation, size::DisplaySize128x64,
 };
 
-esp_bootloader_esp_idf::esp_app_desc!(
-    env!("CARGO_PKG_VERSION"),
-    "lsm_app_example",
-    esp_bootloader_esp_idf::BUILD_TIME,
-    esp_bootloader_esp_idf::BUILD_DATE,
-    esp_bootloader_esp_idf::ESP_IDF_COMPATIBLE_VERSION,
-    esp_bootloader_esp_idf::MMU_PAGE_SIZE,
-    0,
-    u16::MAX,
-    esp_bootloader_esp_idf::SECURE_VERSION
-);
+esp_bootloader_esp_idf::esp_app_desc!();
 
 #[esp_rtos::main]
 async fn main(_spawner: Spawner) {
@@ -44,6 +33,7 @@ async fn main(_spawner: Spawner) {
     esp_println::println!("App Example {}\n", env!("CARGO_PKG_VERSION"));
 
     let peripherals = esp_hal::init(esp_hal::Config::default());
+    esp_alloc::heap_allocator!(size: 8192);
     let timer = TimerGroup::new(peripherals.TIMG0);
     esp_rtos::start(timer.timer0);
 
@@ -98,8 +88,8 @@ async fn main(_spawner: Spawner) {
     loop {
         if redraw {
             display.clear_buffer();
-            let _ = Text::new("EXAMPLE APP", Point::new(1, 14), style).draw(&mut display);
-            let _ = Text::new("Press M for launcher", Point::new(1, 32), style).draw(&mut display);
+            let _ = Text::new("SAMPLER APP", Point::new(1, 14), style).draw(&mut display);
+            let _ = Text::new("Press main key for launcher", Point::new(1, 32), style).draw(&mut display);
             let _ = Text::new(status, Point::new(1, 50), style).draw(&mut display);
             match display.flush().await {
                 Ok(()) => redraw = false,

@@ -16,10 +16,17 @@ installs the launcher, synth, and example app, initializes the app slots, and
 uploads the soundbank. **The new layout moves the soundbank and discards saved
 patches and the contents of both optional app slots.** See the
 [flash layout](design/docs/flashlayout.md).
-For subsequent firmware updates, run `./build_run_app.sh`, or build with
-`cd firmware && cargo build --release --bins` and run `./flash_app.sh` from
-the repository root. Both update scripts overwrite `app2` with the example
-app, but do not re-upload the soundbank or erase `app3`.
+For subsequent firmware updates, run `./build_run_app.sh`, or build both
+packages and run `./flash_app.sh` from the repository root:
+
+```sh
+(cd firmware && cargo build --release --bins)
+(cd example_app && cargo build --release)
+./flash_app.sh
+```
+
+Both update scripts overwrite `app2` with the example app, but do not
+re-upload the soundbank or erase `app3`.
 
 The launcher shows the synth's splash screen before its scrolling menu. Turn
 encoder 4 or press `M` to dismiss the splash early, then use encoder 4 and `M`
@@ -30,13 +37,13 @@ press `M` there to return to the launcher. App 3 is initially unavailable.
 
 ### Installing another application
 
-Use [`firmware/src/example_app.rs`](firmware/src/example_app.rs) as a minimal
-starting point. Its explicit descriptor supplies the required project name even
-though it shares the synth's Cargo package. To make another app, add a binary
-to `firmware/Cargo.toml`, keep an `lsm_app_` project name in its descriptor,
-and build it with `cargo build --release --bins`. Reuse the example's launcher
-return action, adapting it to stop any other tasks, DMA, or core before writing
-flash. Flash the resulting ELF to `app2` or `app3` as shown below.
+Use [`example_app/`](example_app/) as a minimal, separately buildable Cargo
+package. Its package name, `lsm_app_example`, supplies the required descriptor
+project name. To make another app, use the example as a starting point, keep an
+`lsm_app_` project name in its descriptor, and build it with
+`cargo build --release` from its package directory. Adapt the example's launcher
+return action to stop any other tasks, DMA, or core before writing flash.
+Flash the resulting ELF to `app2` or `app3` as shown below.
 
 Other ESP32-S3 applications must fit in a 2 MiB slot, use a hashed ESP-IDF
 image, set the ESP app descriptor project name to start with `lsm_app_`, and

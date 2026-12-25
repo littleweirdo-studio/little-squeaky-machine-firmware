@@ -63,10 +63,6 @@ harness = false
 name = "launcher"
 path = "src/launcher.rs"
 
-[[bin]]
-name = "example_app"
-path = "src/example_app.rs"
-
 [profile.dev]
 opt-level = "s"
 
