@@ -1,5 +1,6 @@
 use crate::REVISION_4;
 use alloc::vec;
+use core::sync::atomic::{AtomicBool, Ordering};
 use embassy_time::{Duration, Timer};
 use esp_backtrace as _;
 use esp_hal::{
@@ -9,6 +10,7 @@ use esp_hal::{
 use little_weirdo_gui::{Event, MAPPING_SIGNAL};
 extern crate alloc;
 
+pub static MENU_BUTTON_DOWN: AtomicBool = AtomicBool::new(false);
 #[derive(Clone, Copy, Default, Debug)]
 pub struct KeyStatus {
     pub counter: u8,
@@ -110,6 +112,7 @@ pub async fn keyboard_input_task() {
             gpio0_pressed_samples = gpio0_pressed_samples.saturating_add(1);
             if gpio0_pressed_samples >= GPIO0_DEBOUNCE_SAMPLES && !gpio0_button_pressed {
                 gpio0_button_pressed = true;
+                MENU_BUTTON_DOWN.store(true, Ordering::Release);
                 if MAPPING_SIGNAL
                     .try_send(Event {
                         event_identifier: GPIO0_MENU_BUTTON_PRESSED,
@@ -124,6 +127,7 @@ pub async fn keyboard_input_task() {
         } else {
             gpio0_pressed_samples = 0;
             gpio0_button_pressed = false;
+            MENU_BUTTON_DOWN.store(false, Ordering::Release);
         }
 
         for (col_counter, col) in cols.iter_mut().enumerate() {

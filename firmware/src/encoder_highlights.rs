@@ -28,6 +28,7 @@ pub enum GuiMenuOption {
     Sensors,
     InputMix,
     NoiseGate,
+    Launcher,
 }
 
 pub const LED_COLOR_NAMES: [&str; 22] = [
@@ -180,7 +181,8 @@ fn active_encoders(mode: EncoderMode) -> [bool; 4] {
             GuiMenuOption::Delay => [true, true, true, false],
             GuiMenuOption::NoiseGate => [true, false, false, false],
             GuiMenuOption::InputMix => [true, true, true, INPUT_MICROPHONE.load(Ordering::Acquire)],
-            GuiMenuOption::About | GuiMenuOption::Midi | GuiMenuOption::Patches => [false; 4],
+            GuiMenuOption::About | GuiMenuOption::Midi | GuiMenuOption::Patches
+            | GuiMenuOption::Launcher => [false; 4],
         },
     }
 }
@@ -329,6 +331,7 @@ pub(crate) fn action_keys_active(mode: EncoderMode, group_selection: bool) -> [b
             | GuiMenuOption::Lfo1
             | GuiMenuOption::Lfo2
             | GuiMenuOption::About
+            | GuiMenuOption::Launcher
             | GuiMenuOption::Patches => [false, false],
         },
     }

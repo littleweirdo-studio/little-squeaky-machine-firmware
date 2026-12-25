@@ -8,6 +8,8 @@ use core::ptr::addr_of_mut;
 use crate::led::led_task;
 
 mod about_display;
+mod app_image;
+mod boot_selection;
 mod codec;
 mod audio_input;
 mod codec_filter_updates;

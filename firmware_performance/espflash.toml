@@ -1,4 +1,8 @@
-partition_table = "./partitions.csv"
+format = "EspIdf"
+
+[idf_format_args]
+partition_table = "../firmware/partitions.csv"
+target_app_partition = "launcher"
 
 [connection]
 

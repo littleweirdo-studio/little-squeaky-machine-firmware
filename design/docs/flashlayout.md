@@ -1,6 +1,23 @@
-# Soundbank flash layout
+# Flash layout
 
-The soundbank occupies 8 MiB at flash offset `0x00220000`. It uses 2048-byte
+The 16 MiB ESP32-S3 flash uses this partition layout:
+
+| Partition | Offset | Size | Purpose |
+| --- | --- | --- | --- |
+| nvs | `0x00009000` | 24 KiB | NVS |
+| otadata | `0x0000f000` | 8 KiB | Boot selection |
+| phy_init | `0x00011000` | 4 KiB | PHY data |
+| launcher | `0x00020000` | 512 KiB | Factory application |
+| synth | `0x000a0000` | 2 MiB | OTA slot 0 |
+| app2 | `0x002a0000` | 2 MiB | OTA slot 1 (example app) |
+| app3 | `0x004a0000` | 2 MiB | OTA slot 2 |
+| soundbank | `0x006a0000` | 8 MiB | Soundbank and patches |
+
+The remainder is unallocated. App partitions are aligned to 64 KiB.
+The soundbank moved from `0x00220000`; install a new image and expect all
+device-saved patches to be lost. Do not use the old upload address.
+
+The soundbank uses 2048-byte
 filesystem blocks; larger values span multiple blocks. Waveforms contain 600
 16-bit samples. Samples are stored as 16-bit audio.
 

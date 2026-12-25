@@ -11,10 +11,73 @@
 
 ## Little Squeaky Machine Firmware
 
-To build the firmware, just run `./build_run_app.sh`. Make sure you load the [`soundbank/`](soundbank/)  first: `.\build_and_upload_soundbank.sh`
+For first installation or migration, run `./build_install_machine.sh`. This
+installs the launcher, synth, and example app, initializes the app slots, and
+uploads the soundbank. **The new layout moves the soundbank and discards saved
+patches and the contents of both optional app slots.** See the
+[flash layout](design/docs/flashlayout.md).
+For subsequent firmware updates, run `./build_run_app.sh`, or build with
+`cd firmware && cargo build --release --bins` and run `./flash_app.sh` from
+the repository root. Both update scripts overwrite `app2` with the example
+app, but do not re-upload the soundbank or erase `app3`.
 
-**The banked layout requires rebuilding and reflashing the soundbank; this overwrites
-device-saved patches.** See the [flash layout](design/docs/flashlayout.md).
+The launcher uses encoder 4 and `M` to select an app. The selected app remains
+the startup app across resets. In the synth, select **APP LAUNCHER** to return;
+unsaved changes are lost on restart. Select **App 2** for the example app;
+press `M` there to return to the launcher. App 3 is initially unavailable.
+
+### Installing another application
+
+Use [`firmware/src/example_app.rs`](firmware/src/example_app.rs) as a minimal
+starting point. Its explicit descriptor supplies the required project name even
+though it shares the synth's Cargo package. To make another app, add a binary
+to `firmware/Cargo.toml`, keep an `lsm_app_` project name in its descriptor,
+and build it with `cargo build --release --bins`. Reuse the example's launcher
+return action, adapting it to stop any other tasks, DMA, or core before writing
+flash. Flash the resulting ELF to `app2` or `app3` as shown below.
+
+Other ESP32-S3 applications must fit in a 2 MiB slot, use a hashed ESP-IDF
+image, set the ESP app descriptor project name to start with `lsm_app_`, and
+implement an in-app return action. With Rust's `esp_app_desc!()` default,
+the Cargo package name supplies this marker. The marker declares compatibility;
+it cannot prove that the return action works. To return to the launcher,
+select the factory partition using the `esp-bootloader-esp-idf` OTA API's
+`reset_data()` and restart only after the M/GPIO0 button is released. An app
+must coordinate flash access with its own tasks, other core, and DMA. Image
+validation cannot verify that an app implements this contract. For example,
+to install a compatible ELF into slot 2:
+
+```sh
+espflash flash --chip esp32s3 --partition-table firmware/partitions.csv \
+  --target-app-partition app2 path/to/application.elf
+```
+
+Return to the launcher to select it. Slot 3 uses label `app3`. Flashing an app
+does not itself change the selected boot target. The update scripts replace
+anything installed in `app2`; use `app3` for an app that should survive normal
+updates. An incompatible or broken app may be unable to return to the launcher.
+
+### Recovery
+
+If a selected app cannot return, connect the device in serial download mode and
+run `espflash erase-region 0x0000f000 0x00002000` to clear boot selection.
+This selects the factory launcher on the next boot. If the launcher or partition
+table was replaced, run `./build_run_app.sh` to restore them; rebuild/upload the
+soundbank if the previous workflow overwrote it. The stock bootloader is not
+assumed to recover automatically from a valid but malfunctioning app.
+
+### Device verification
+
+After installation, verify on the device:
+
+1. The launcher shows Synth, App 2, and an unavailable App 3. Selecting App 3
+   does not reboot. Start Synth and check audio and controls.
+2. Reset and power-cycle: Synth starts again. Select **APP LAUNCHER** to return,
+   including after saving a patch and while audio is playing.
+3. Start App 2, reset and power-cycle to check persistence, then press `M` to
+   return. If another compatible app is available, install it in App 3 and
+   verify selection, persistence, and its own return action.
+4. Check the recovery procedure above and reload the synth afterward.
 
 Rebuild and upload the soundbank after updating Little Weirdo or its patches. Sample-based
 instruments are available in the patch selector; their oscillator voice-parameter menu is disabled.
@@ -77,12 +140,14 @@ Weirdo on the ESP32-S3.
 
 Install the ESP Rust toolchain and `espflash`,
 connect the device, and make sure its flash already contains a compatible soundbank at
-`0x00220000`. 
+`0x006a0000`.
 
-From the repository root, run the `.\build_and_upload_soundbank.sh` first and then `./build_run_performance.sh` from the repository root.
+From the repository root, run `./build_and_upload_soundbank.sh` first and then
+`./build_run_performance.sh --standalone`.
 
-This flashes the performance application and opens the serial monitor, replacing the normal
-application. The display shows a progress bar counting completed synth and component workloads, then its headroom
+This explicitly replaces the launcher, clears boot selection, and opens the
+serial monitor. Restore the launcher with `./build_run_app.sh` afterward.
+The display shows a progress bar counting completed synth and component workloads, then its headroom
 summary. Turn encoder 1 to scroll through patch details, both synth measurements for every patch,
 and all component measurements. 
 
@@ -124,7 +189,7 @@ result means the driver writes succeeded, not that the LEDs actually lit or
 displayed the correct colors and brightness.
 
 The same probe-rs setup also runs the Little Weirdo hardware performance test.
-The board needs a compatible soundbank already loaded at `0x00220000`; see the
+The board needs a compatible soundbank already loaded at `0x006a0000`; see the
 [performance application instructions](#hardware-in-the-loop-esp32-s3-synth-performance-tests).
 From `firmware/`, run:
 
@@ -147,7 +212,8 @@ and open [tools/performance.html](tools/performance.html) in a browser. Load
 and charts per-patch budget use, slowest block against the deadline, and
 component cost.
 
-The test flashes a test application, replacing the normal firmware. The runner
+The test flashes a test application, replacing the synth slot. Select Synth
+before running it. The runner
 uses `--restore-unwritten` and does not erase or upload the soundbank; restore
 the normal firmware afterward. Hardware access and live output require the
 probe-rs connection described below.
@@ -210,15 +276,14 @@ ESP32-S3's USB Serial/JTAG interface. Close other programs using the probe.
    cargo test-led
    ```
 
-   The alias selects probe-rs for this test only. Do not run
-   `cargo test --test led_hil` without a probe-rs runner override: the normal
-   firmware runner is espflash and cannot execute embedded-test.
+   The alias uses the probe-rs runner and targets the synth slot. Select Synth
+   in the launcher before running the test.
 
    This flashes a test application, replacing the firmware, and the ESP-IDF
    image loader may also write the bootloader and partition table. Back up
    important flash data first. The command uses this project's partition table
    and does not request a chip erase; verify the layout on your board before
-   running it. Restore the firmware afterward with the usual `espflash` workflow
+   running it. Restore the firmware afterward with `./build_run_app.sh`
    and reload the soundbank if needed.
 
 Stop the SSH tunnel and server when finished, and run `unset

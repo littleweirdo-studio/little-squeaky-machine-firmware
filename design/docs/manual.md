@@ -1,5 +1,15 @@
 # User manual
 
+## Application launcher
+
+The launcher lists the synthesizer and two optional app slots. Turn encoder 4
+to choose a slot and press `M` to start it. Empty or invalid slots cannot be
+started. Once selected, an app starts again after power-off or reset. In the
+synth, choose **APP LAUNCHER** from the main menu to restart into the launcher.
+This discards unsaved synth changes. App 2 contains an example application;
+press `M` there to return to the launcher. Other apps must implement their own
+return action; installing a valid image does not prove that they do so.
+
 This manual explains the menu items and parameters of the Little Squeaky Machine. Press the main menu key (`M`) to open the menu, turn encoder 4 to browse, and press `M` again to select an item.
 
 While the main menu is open, encoders 1–3 adjust headphone volume, filter cutoff, and filter resonance or shelf gain; encoder 4 scrolls through items.

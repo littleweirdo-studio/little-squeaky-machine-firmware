@@ -2,6 +2,7 @@ format = "EspIdf"
 
 [idf_format_args]
 partition_table = "./partitions.csv"
+target_app_partition = "synth"
 
 [flash]
 size = "16MB"

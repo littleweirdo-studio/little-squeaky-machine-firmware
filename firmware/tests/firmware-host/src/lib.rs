@@ -7,6 +7,12 @@ use core::sync::atomic::AtomicBool;
 static USB_MIDI_ENABLED: AtomicBool = AtomicBool::new(false);
 static UART_MIDI_ENABLED: AtomicBool = AtomicBool::new(false);
 
+#[path = "../../../src/app_image.rs"]
+mod app_image;
+
+#[path = "../../../src/boot_selection.rs"]
+mod boot_selection;
+
 #[path = "../../../src/audio_input.rs"]
 mod audio_input;
 

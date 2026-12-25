@@ -1,9 +1,7 @@
-cd firmware
-cargo build --release --offline
-cd ..
-cd soundbank
-cargo build
-cargo run
-cd ..
-espflash write-bin 0x00220000 soundbank/little_squeaky_machine_data_image.bin 
-espflash flash --monitor  target/xtensa-esp32s3-none-elf/release/little_squeaky_machine
+#!/bin/sh
+set -eu
+echo "Installing the new layout erases both optional app slots and replaces saved patches."
+./build_and_upload_soundbank.sh
+espflash erase-region 0x002a0000 0x00400000
+espflash erase-region 0x0000f000 0x00002000
+./build_run_app.sh

@@ -1,6 +1,9 @@
-# Name,      Type, Subtype,   Offset,  Size, Flags
-nvs,         data, nvs,       0x9000,   24K,
-otadata,     data, ota,       ,         8K,
-phy_init,    data, phy,       ,         4K,
-factory,     app,  factory,   ,         2M,
-patch_and_samples,     data, undefined, ,         8M,
+# Name,              Type, Subtype,  Offset,    Size, Flags
+nvs,                 data, nvs,      0x009000,  24K,
+otadata,             data, ota,      0x00f000,  8K,
+phy_init,            data, phy,      0x011000,  4K,
+launcher,            app,  factory,  0x020000,  512K,
+synth,               app,  ota_0,    0x0a0000,  2M,
+app2,                app,  ota_1,    0x2a0000,  2M,
+app3,                app,  ota_2,    0x4a0000,  2M,
+soundbank,           data, undefined,0x6a0000,  8M,

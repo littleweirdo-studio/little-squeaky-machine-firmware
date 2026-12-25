@@ -78,9 +78,10 @@ use crate::mapping::{
     INPUT_MIX_STATUS_EVENT_ID, KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER, LED_COLOR_NAMES,
     LED_SHOW_CHANGED_EVENT_IDENTIFIER, LED_SHOW_MENU_OPTION_INDEX, LFO_CHANGED_EVENT_IDENTIFIER,
     LFO1_MENU_OPTION_INDEX, LFO2_MENU_OPTION_INDEX, MACHINE_MODE_CHANGED_EVENT_IDENTIFIER,
-    MACHINE_MODE_MENU_OPTION_INDEX, MIDI_CHANGED_EVENT_IDENTIFIER, MIDI_MENU_OPTION_INDEX,
-    MIX_CHANGED_EVENT_IDENTIFIER, MIX_MENU_OPTION_INDEX, NOISE_GATE_CHANGED_EVENT_IDENTIFIER,
-    NOISE_GATE_MENU_OPTION_INDEX, OVERDRIVE_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_MODE_EVENT_ID,
+    LAUNCHER_ERROR_EVENT_IDENTIFIER, MACHINE_MODE_MENU_OPTION_INDEX, MIDI_CHANGED_EVENT_IDENTIFIER,
+    MIDI_MENU_OPTION_INDEX, MIX_CHANGED_EVENT_IDENTIFIER, MIX_MENU_OPTION_INDEX,
+    NOISE_GATE_CHANGED_EVENT_IDENTIFIER, NOISE_GATE_MENU_OPTION_INDEX,
+    OVERDRIVE_CHANGED_EVENT_IDENTIFIER, OVERDRIVE_MODE_EVENT_ID,
     PATCH_SAVE_EVENT_IDENTIFIER, PATCH_SAVE_STARTED_EVENT_IDENTIFIER, PATCHES_MENU_OPTION_INDEX,
     ROUTING_CHANGED_EVENT_IDENTIFIER, ROUTING_MENU_OPTION_INDEX, SENSOR_CHORD_MODE_EVENT,
     SENSOR_MENU_OPTION_INDEX, SENSOR_ROUTE_EVENT, SENSOR_SETTINGS_CHANGED_EVENT_IDENTIFIER,
@@ -206,6 +207,7 @@ fn gui_menu_item(option: GuiMenuOption) -> (&'static str, GuiMenuIcon) {
         GuiMenuOption::Filter => ("FILTER", GuiMenuIcon::Filter),
         GuiMenuOption::LedShow => ("LED SHOW", GuiMenuIcon::Led),
         GuiMenuOption::About => ("ABOUT", GuiMenuIcon::Information),
+        GuiMenuOption::Launcher => ("APP LAUNCHER", GuiMenuIcon::Information),
         GuiMenuOption::MachineMode => ("SYNTH MODE", GuiMenuIcon::Piano),
         GuiMenuOption::Midi => ("MIDI", GuiMenuIcon::Midi),
         GuiMenuOption::Sensors => ("TOUCH & TILT", GuiMenuIcon::Sensor),
@@ -1036,6 +1038,7 @@ enum PatchNoticeAction {
     Saving,
     Saved,
     SaveFailed,
+    LauncherFailed,
 }
 
 struct PatchNotice {
@@ -1101,6 +1104,12 @@ where
         PatchNoticeAction::Saving => "SAVE",
         PatchNoticeAction::Saved => "SAVED",
         PatchNoticeAction::SaveFailed => "FAILED",
+        PatchNoticeAction::LauncherFailed => {
+            let style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
+            Text::new("APP LAUNCHER", Point::new(8, 24), style).draw(display)?;
+            Text::new("RESTART FAILED", Point::new(8, 43), style).draw(display)?;
+            return Ok(());
+        }
     };
     let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
     Text::new(&format!("■ PATCH ■"), Point::new(5, 10), text_style).draw(display)?;
@@ -2718,6 +2727,14 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus, storage: SharedFlash) {
                     });
                     patch_notice_deadline = Some(Instant::now() + PATCH_NOTICE_DURATION);
                     state.setting = Some(DisplaySetting::Controls);
+                }
+                LAUNCHER_ERROR_EVENT_IDENTIFIER => {
+                    patch_notice = Some(PatchNotice {
+                        name: String::new(),
+                        patch_index: 0,
+                        action: PatchNoticeAction::LauncherFailed,
+                    });
+                    patch_notice_deadline = Some(Instant::now() + PATCH_NOTICE_DURATION);
                 }
                 // Global controls keep their own display values; chord and octave events are overlays.
                 VOLUME_CHANGED_EVENT_IDENTIFIER => {

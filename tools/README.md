@@ -6,7 +6,7 @@ This folder contains tools for running and visualizing the Little Squeaky Machin
 
 - ESP32-S3 board
 - Probe that probe-rs can detect
-- Compatible soundbank in flash at `0x00220000`
+- Compatible soundbank in flash at `0x006a0000`
 - USB data cable
 
 Before installing firmware or running a test, load the soundbank from the repository root:
@@ -22,10 +22,12 @@ The standalone performance application tests the synth without I2S, DMA, codec, 
 From the repository root, run:
 
 ```sh
-./build_run_performance.sh
+./build_run_performance.sh --standalone
 ```
 
-This builds the release application, flashes it, and opens the serial monitor. The OLED display shows benchmark progress and patch/component results. Encoder 1 scrolls through the results.
+This replaces the launcher and clears boot selection. Restore the launcher with
+`./build_run_app.sh` afterward. The OLED display shows benchmark progress and
+patch/component results. Encoder 1 scrolls through the results.
 
 To build only the application:
 
@@ -49,7 +51,7 @@ This is the release build and uses the probe-rs runner configured in `firmware/.
 You can also invoke the test directly with the probe-rs runner override:
 
 ```sh
-cargo test --release --test synth_perf_hil --config "target.xtensa-esp32s3-none-elf.runner = 'probe-rs run --chip esp32s3 --binary-format idf --idf-partition-table partitions.csv --restore-unwritten'"
+cargo test --release --test synth_perf_hil --config "target.xtensa-esp32s3-none-elf.runner = 'probe-rs run --chip esp32s3 --binary-format idf --idf-partition-table partitions.csv --idf-target-app-partition synth --restore-unwritten'"
 ```
 
 The test uses `--restore-unwritten`, so it does not erase or overwrite the flash regions containing the soundbank. Rebuild and flash the normal firmware afterward if needed.

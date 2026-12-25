@@ -44,6 +44,7 @@ pub const SENSOR_SETTINGS_CHANGED_EVENT_IDENTIFIER: u8 = 220;
 /// Codec-reported input mix state and status; u16::MAX denotes an unknown value.
 pub const INPUT_MIX_CHANGED_EVENT_IDENTIFIER: u8 = 218;
 pub const NOISE_GATE_CHANGED_EVENT_IDENTIFIER: u8 = 217;
+pub const LAUNCHER_ERROR_EVENT_IDENTIFIER: u8 = 216;
 pub const TILT_SENSOR_EVENT_IDENTIFIER: u8 = 221;
 pub const KEYPAD_OCTAVE_CHANGED_EVENT_IDENTIFIER: u8 = 243;
 pub const ENCODER_USED_EVENT_IDENTIFIER: u8 = 242;
@@ -243,6 +244,7 @@ pub const GUI_MENU_OPTIONS: &[GuiMenuOption] = &[
     GuiMenuOption::Sensors,
     GuiMenuOption::LedShow,
     GuiMenuOption::About,
+    GuiMenuOption::Launcher,
     GuiMenuOption::Distortion,
     GuiMenuOption::Bitcrunch,
     GuiMenuOption::Flanger,
@@ -545,6 +547,57 @@ pub async fn mapping_task(storage: SharedFlash) {
                     println!("selected menu index {} is out of range", event.id);
                     continue;
                 };
+                if selected_menu == GuiMenuOption::Launcher {
+                    PATCH_SAVE_RESUME.store(false, Ordering::Release);
+                    PATCH_SAVE_DMA_PAUSE_CHANNEL.send(()).await;
+                    PATCH_SAVE_DMA_PAUSED_CHANNEL.receive().await;
+                    while !PATCH_SAVE_PARK_READY.load(Ordering::Acquire) {
+                        core::hint::spin_loop();
+                    }
+                    let result = {
+                        let _park_guard = cpu_control.park_core(Cpu::AppCpu);
+                        // SAFETY: the synth core is parked without flash locks, and this
+                        // task cannot yield while the temporary flash driver is in use.
+                        let peripherals = unsafe { Peripherals::steal() };
+                        // SAFETY: the other core remains parked until the driver is dropped.
+                        let strategy = unsafe { esp_hal::flash::MultiCoreStrategy::ignore() };
+                        let config =
+                            esp_hal::flash::Config::default().with_multi_core_strategy(strategy);
+                        match esp_hal::flash::Flash::new(peripherals.FLASH, config) {
+                            Ok(mut flash) => crate::boot_selection::select_launcher(&mut flash)
+                                .map_err(|error| {
+                                    println!("launcher selection failed: {error:?}");
+                                }),
+                            Err(error) => {
+                                println!("launcher flash initialization failed: {error:?}");
+                                Err(())
+                            }
+                        }
+                    };
+                    PATCH_SAVE_RESUME.store(true, Ordering::Release);
+                    if !PATCH_SAVE_DMA_RESUMED_CHANNEL.receive().await {
+                        println!("I2S DMA did not restart after launcher selection");
+                    }
+                    if result.is_ok() {
+                        while keyboard_input::MENU_BUTTON_DOWN.load(Ordering::Acquire) {
+                            embassy_time::Timer::after(embassy_time::Duration::from_millis(10))
+                                .await;
+                        }
+                        embassy_time::Timer::after(embassy_time::Duration::from_millis(30)).await;
+                        esp_hal::system::software_reset();
+                    }
+                    if NAVIGATION_SIGNAL
+                        .try_send(Event {
+                            event_identifier: LAUNCHER_ERROR_EVENT_IDENTIFIER,
+                            id: 0,
+                            value: 0,
+                        })
+                        .is_err()
+                    {
+                        println!("launcher error display event dropped");
+                    }
+                    continue;
+                }
                 menu_option_selected = true;
                 voice_parameters_active = selected_menu == GuiMenuOption::Voices;
                 voice_page = VoicePage::default();
