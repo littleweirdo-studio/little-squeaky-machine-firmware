@@ -5,14 +5,22 @@ extern crate alloc;
 
 #[path = "../../example_app/src/boot_selection.rs"]
 mod boot_selection;
+mod credentials;
 mod http;
 mod image;
 mod upload;
+mod wps;
 
 use alloc::{format, string::String};
+use core::sync::atomic::{AtomicU8, Ordering};
 use embassy_executor::Spawner;
+use embassy_futures::select::{Either, select};
 use embassy_net::{Runner, Stack, StackResources, tcp::TcpSocket};
-use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
+use embassy_sync::{
+    blocking_mutex::raw::{CriticalSectionRawMutex, NoopRawMutex},
+    mutex::Mutex,
+    signal::Signal,
+};
 use embassy_time::{Duration, Timer};
 use embedded_graphics::{
     Drawable,
@@ -34,7 +42,14 @@ use esp_hal::{
 };
 use esp_radio::wifi::{
     AuthenticationMethodConfig, Config as WifiConfig, ControllerConfig, Interface, WifiController,
+    WifiError,
+    event::{EventInfo, MessageResult, WifiEvent, enable_wifi_events},
     sta::StationConfig,
+};
+use esp_wifi_sys_esp32s3::include::{
+    wifi_auth_mode_t_WIFI_AUTH_WPA_WPA2_PSK as WIFI_AUTH_WPA_WPA2_PSK,
+    wifi_auth_mode_t_WIFI_AUTH_WPA2_PSK as WIFI_AUTH_WPA2_PSK,
+    wifi_auth_mode_t_WIFI_AUTH_WPA2_WPA3_PSK as WIFI_AUTH_WPA2_WPA3_PSK,
 };
 use ssd1306::{
     I2CDisplayInterface, Ssd1306Async, prelude::DisplayRotation, size::DisplaySize128x64,
@@ -45,25 +60,198 @@ type SharedFlash = Mutex<NoopRawMutex, FlashStorage<'static>>;
 
 static FLASH: StaticCell<SharedFlash> = StaticCell::new();
 static NETWORK: StaticCell<StackResources<3>> = StaticCell::new();
+static PAIR: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+static WIFI_STATUS: AtomicU8 = AtomicU8::new(WAITING);
+const WAITING: u8 = 0;
+const CONNECTING: u8 = 1;
+const PAIRING: u8 = 2;
+const PAIR_FAILED: u8 = 3;
+const STORAGE_FAILED: u8 = 4;
+const CONNECTED: u8 = 5;
 const PAGE: &str = include_str!("index.html");
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
 #[embassy_executor::task]
-async fn wifi_connection(mut controller: WifiController<'static>) {
+async fn wifi_connection(
+    mut controller: WifiController<'static>,
+    flash: &'static SharedFlash,
+    mut saved: Option<credentials::Credentials>,
+) {
     loop {
-        match controller.connect_async().await {
-            Ok(_) => {
-                esp_println::println!("Wi-Fi connected");
-                if let Err(error) = controller.wait_for_disconnect_async().await {
-                    esp_println::println!("Wi-Fi disconnect wait failed: {error:?}");
+        let pair_requested = if let Some(credentials) = &saved {
+            let configured = match station_config(credentials).and_then(|config| {
+                controller
+                    .set_config(&config)
+                    .map_err(|_| "Wi-Fi configuration failed")
+            }) {
+                Ok(()) => true,
+                Err(error) => {
+                    esp_println::println!("{error}");
+                    WIFI_STATUS.store(PAIR_FAILED, Ordering::Relaxed);
+                    false
                 }
-                esp_println::println!("Wi-Fi disconnected");
+            };
+            if !configured {
+                PAIR.wait().await;
+                true
+            } else {
+                WIFI_STATUS.store(CONNECTING, Ordering::Relaxed);
+                match select(PAIR.wait(), controller.connect_async()).await {
+                    Either::First(()) => true,
+                    Either::Second(Ok(_)) => {
+                        WIFI_STATUS.store(CONNECTED, Ordering::Relaxed);
+                        match select(PAIR.wait(), controller.wait_for_disconnect_async()).await {
+                            Either::First(()) => true,
+                            Either::Second(result) => {
+                                if let Err(error) = result {
+                                    esp_println::println!(
+                                        "Wi-Fi disconnect wait failed: {error:?}"
+                                    );
+                                }
+                                false
+                            }
+                        }
+                    }
+                    Either::Second(Err(error)) => {
+                        esp_println::println!("Wi-Fi connection failed: {error:?}");
+                        false
+                    }
+                }
             }
-            Err(error) => esp_println::println!("Wi-Fi connection failed: {error:?}"),
+        } else {
+            WIFI_STATUS.store(WAITING, Ordering::Relaxed);
+            PAIR.wait().await;
+            true
+        };
+        if pair_requested {
+            WIFI_STATUS.store(PAIRING, Ordering::Relaxed);
+            match pair(&mut controller).await {
+                Ok(credentials) => {
+                    let result = {
+                        let mut guard = flash.lock().await;
+                        credentials::save(&mut guard, &credentials)
+                    };
+                    saved = Some(credentials);
+                    if let Err(error) = result {
+                        esp_println::println!("{error}");
+                        WIFI_STATUS.store(STORAGE_FAILED, Ordering::Relaxed);
+                        Timer::after(Duration::from_secs(5)).await;
+                    }
+                }
+                Err(error) => {
+                    esp_println::println!("WPS pairing failed: {error}");
+                    WIFI_STATUS.store(PAIR_FAILED, Ordering::Relaxed);
+                    Timer::after(Duration::from_secs(5)).await;
+                }
+            }
+        } else {
+            match select(PAIR.wait(), Timer::after(Duration::from_secs(5))).await {
+                Either::First(()) => PAIR.signal(()),
+                Either::Second(()) => {}
+            }
         }
-        Timer::after(Duration::from_secs(5)).await;
     }
+}
+
+fn station_config(credentials: &credentials::Credentials) -> Result<WifiConfig, &'static str> {
+    let ssid = credentials
+        .ssid()
+        .try_into()
+        .map_err(|_| "invalid saved SSID")?;
+    let password = credentials
+        .password()
+        .try_into()
+        .map_err(|_| "invalid saved password")?;
+    Ok(WifiConfig::Station(
+        StationConfig::default()
+            .with_ssid(ssid)
+            .with_authentication(AuthenticationMethodConfig::Wpa2Personal(password)),
+    ))
+}
+
+async fn pair(
+    controller: &mut WifiController<'_>,
+) -> Result<credentials::Credentials, &'static str> {
+    match controller.disconnect_async().await {
+        Ok(_) | Err(WifiError::NotConnected) => {}
+        Err(_) => return Err("Wi-Fi disconnect failed"),
+    }
+    controller
+        .set_config(&WifiConfig::Station(
+            StationConfig::default().with_authentication(AuthenticationMethodConfig::Open),
+        ))
+        .map_err(|_| "Wi-Fi station setup failed")?;
+    enable_wifi_events(
+        WifiEvent::StationWifiProtectedStatusEnrolleeFailed
+            | WifiEvent::StationWifiProtectedStatusEnrolleeTimeout
+            | WifiEvent::StationWifiProtectedStatusEnrolleePushButtonConfigurationOverlap,
+    );
+    // The WPS success event can carry a null payload; this esp-radio version
+    // dereferences it. A single-credential WPS session connects automatically.
+    let mut events = controller
+        .subscribe()
+        .map_err(|_| "Wi-Fi event subscription failed")?;
+    wps::enable().map_err(|error| {
+        esp_println::println!("WPS enable error: {error}");
+        "WPS enable failed"
+    })?;
+    let result = match wps::start() {
+        Ok(()) => {
+            let wait = async {
+                loop {
+                    match events.next_event().await {
+                        MessageResult::Message(EventInfo::StationConnected { authmode, .. }) => {
+                            if !matches!(
+                                authmode,
+                                WIFI_AUTH_WPA2_PSK | WIFI_AUTH_WPA_WPA2_PSK | WIFI_AUTH_WPA2_WPA3_PSK
+                            ) {
+                                break Err("WPS requires WPA2-compatible security");
+                            }
+                            let (ssid, password) = wps::station_credentials().map_err(|_| "cannot read WPS credentials")?;
+                            let ssid_end = ssid.iter().position(|b| *b == 0).unwrap_or(ssid.len());
+                            let password_end = password.iter().position(|b| *b == 0).unwrap_or(password.len());
+                            break credentials::Credentials::new(&ssid[..ssid_end], &password[..password_end]);
+                        }
+                        MessageResult::Message(EventInfo::StationWifiProtectedStatusEnrolleeFailed)
+                        | MessageResult::Message(EventInfo::StationWifiProtectedStatusEnrolleeTimeout)
+                        | MessageResult::Message(EventInfo::StationWifiProtectedStatusEnrolleePushButtonConfigurationOverlap) =>
+                            break Err("WPS failed, timed out, or overlapped"),
+                        MessageResult::Lagged(_) => break Err("missed Wi-Fi events"),
+                        _ => {}
+                    }
+                }
+            };
+            match select(wait, Timer::after(Duration::from_secs(130))).await {
+                Either::First(result) => result,
+                Either::Second(()) => Err("WPS timed out"),
+            }
+        }
+        Err(error) => {
+            esp_println::println!("WPS start error: {error}");
+            Err("WPS start failed")
+        }
+    };
+    if let Err(error) = wps::disable() {
+        esp_println::println!("WPS disable failed: {error}");
+        return Err("WPS cleanup failed");
+    }
+    if result.is_ok() {
+        let disconnect = async {
+            loop {
+                match events.next_event().await {
+                    MessageResult::Message(EventInfo::StationDisconnected { .. }) => return Ok(()),
+                    MessageResult::Lagged(_) => return Err("missed Wi-Fi events"),
+                    _ => {}
+                }
+            }
+        };
+        match select(disconnect, Timer::after(Duration::from_secs(5))).await {
+            Either::First(result) => result?,
+            Either::Second(()) => return Err("WPS disconnect timed out"),
+        }
+    }
+    result
 }
 
 #[embassy_executor::task]
@@ -71,23 +259,14 @@ async fn network_runner(mut runner: Runner<'static, Interface>) {
     runner.run().await;
 }
 
-fn start_wifi(wifi: WIFI<'static>, spawner: Spawner) -> Result<Stack<'static>, &'static str> {
-    let ssid = option_env!("LSM_WIFI_SSID")
-        .filter(|s| !s.is_empty())
-        .ok_or("Set Wi-Fi build vars")?;
-    let password = option_env!("LSM_WIFI_PASSWORD").ok_or("Set Wi-Fi build vars")?;
-    let ssid = ssid.try_into().map_err(|_| "Wi-Fi SSID too long")?;
-    let authentication = if password.is_empty() {
-        AuthenticationMethodConfig::Open
-    } else {
-        AuthenticationMethodConfig::Wpa2Personal(
-            password.try_into().map_err(|_| "Wi-Fi password too long")?,
-        )
-    };
+fn start_wifi(
+    wifi: WIFI<'static>,
+    spawner: Spawner,
+    flash: &'static SharedFlash,
+    saved: Option<credentials::Credentials>,
+) -> Result<Stack<'static>, &'static str> {
     let config = WifiConfig::Station(
-        StationConfig::default()
-            .with_ssid(ssid)
-            .with_authentication(authentication),
+        StationConfig::default().with_authentication(AuthenticationMethodConfig::Open),
     );
     let controller = WifiController::new(
         wifi,
@@ -102,7 +281,7 @@ fn start_wifi(wifi: WIFI<'static>, spawner: Spawner) -> Result<Stack<'static>, &
         NETWORK.init(StackResources::new()),
         seed,
     );
-    let connection = wifi_connection(controller).map_err(|_| "Wi-Fi task failed")?;
+    let connection = wifi_connection(controller, flash, saved).map_err(|_| "Wi-Fi task failed")?;
     let network = network_runner(runner).map_err(|_| "Network task failed")?;
     spawner.spawn(connection);
     spawner.spawn(network);
@@ -283,8 +462,24 @@ async fn main(spawner: Spawner) {
         peripherals.GPIO0,
         InputConfig::default().with_pull(Pull::Up),
     );
-    let mut status = "Connecting...";
-    let stack = match start_wifi(peripherals.WIFI, spawner) {
+    let mut status = "";
+    let saved = {
+        let mut guard = flash.lock().await;
+        match credentials::load(&mut guard) {
+            Ok((saved, corrupt)) => {
+                if corrupt {
+                    esp_println::println!("Wi-Fi credential record is invalid or erased");
+                }
+                saved
+            }
+            Err(error) => {
+                esp_println::println!("{error}");
+                status = "Storage error";
+                None
+            }
+        }
+    };
+    let stack = match start_wifi(peripherals.WIFI, spawner, flash, saved) {
         Ok(stack) => match web_server(stack, flash) {
             Ok(task) => {
                 spawner.spawn(task);
@@ -304,15 +499,27 @@ async fn main(spawner: Spawner) {
     };
     let style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
     let mut last_address = String::new();
-    let mut pressed_samples = 0u8;
-    let mut pressed = false;
+    let mut pressed_samples = 0u16;
     let mut ticks = 0u8;
     loop {
         if ticks == 0 {
             let address = stack
                 .and_then(|s| s.config_v4())
                 .map(|c| format!("{}", c.address.address()));
-            let text = address.as_deref().unwrap_or(status);
+            let wifi_status = WIFI_STATUS.load(Ordering::Relaxed);
+            let text =
+                if !status.is_empty() && (status != "Storage error" || wifi_status == WAITING) {
+                    status
+                } else {
+                    match wifi_status {
+                        PAIRING => "WPS: press router",
+                        PAIR_FAILED => "WPS failed",
+                        STORAGE_FAILED => "Save failed",
+                        CONNECTED => address.as_deref().unwrap_or("Getting IP..."),
+                        CONNECTING => "Connecting...",
+                        _ => "Hold M for WPS",
+                    }
+                };
             if text != last_address {
                 esp_println::println!("Wi-Fi app: {text}");
                 last_address = text.into();
@@ -320,24 +527,24 @@ async fn main(spawner: Spawner) {
             display.clear_buffer();
             let _ = Text::new("WIFI UPLOADER", Point::new(1, 12), style).draw(&mut display);
             let _ = Text::new(text, Point::new(1, 30), style).draw(&mut display);
-            let _ = Text::new("M: launcher", Point::new(1, 50), style).draw(&mut display);
+            let _ = Text::new("Hold M: WPS", Point::new(1, 48), style).draw(&mut display);
+            let _ = Text::new("Tap M: launcher", Point::new(1, 60), style).draw(&mut display);
             if let Err(error) = display.flush().await {
                 esp_println::println!("Wi-Fi app display update failed: {error:?}");
             }
         }
         if button.is_low() {
             pressed_samples = pressed_samples.saturating_add(1);
-            if pressed_samples >= 5 && !pressed {
-                pressed = true;
+        } else {
+            if pressed_samples >= 200 {
+                PAIR.signal(());
+            } else if pressed_samples >= 5 {
                 let result = {
                     let mut guard = flash.lock().await;
                     boot_selection::select_launcher(&mut guard)
                 };
                 match result {
                     Ok(()) => {
-                        while button.is_low() {
-                            Timer::after(Duration::from_millis(10)).await;
-                        }
                         Timer::after(Duration::from_millis(30)).await;
                         software_reset();
                     }
@@ -347,9 +554,7 @@ async fn main(spawner: Spawner) {
                     }
                 }
             }
-        } else {
             pressed_samples = 0;
-            pressed = false;
         }
         ticks = (ticks + 1) % 100;
         Timer::after(Duration::from_millis(10)).await;

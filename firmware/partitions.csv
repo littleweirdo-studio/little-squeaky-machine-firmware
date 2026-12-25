@@ -2,6 +2,7 @@
 nvs,                 data, nvs,      0x009000,  24K,
 otadata,             data, ota,      0x00f000,  8K,
 phy_init,            data, phy,      0x011000,  4K,
+wifi_config,         data, 0x06,     0x012000,  8K,  encrypted
 launcher,            app,  factory,  0x020000,  512K,
 synth,               app,  ota_0,    0x0a0000,  1M,
 app2,                app,  ota_1,    0x1a0000,  1M,

@@ -38,27 +38,24 @@ to select an app. Unavailable apps are marked `N/A`. The selected app remains
 the startup app across resets. In the synth, select **APP LAUNCHER** to return;
 unsaved changes are lost on restart. Select **SAMPLER** (slot `app2`) for the
 example app; press `M` there to return to the launcher. Select **WIFI** (slot
-`app3`) for the Wi-Fi uploader; press `M` there to return. Slots `app4` through
+`app3`) for the Wi-Fi uploader; tap `M` there to return. Slots `app4` through
 `app6` are initially unavailable.
 
 ### Wi-Fi app uploader
 
-The separately buildable [`wifi_app/`](wifi_app/) joins an existing 2.4 GHz
-Wi-Fi network and shows its DHCP address on the device. Before building it,
-set `LSM_WIFI_SSID` and `LSM_WIFI_PASSWORD` in the build environment. Set the
-password to an empty string for an open network. Both variables are embedded
-in the resulting firmware and can be extracted from it; do not commit or share
-the image if it contains private credentials. An image built without these
-settings remains usable to return to the launcher, but cannot connect.
-Rebuild with the variables set before using `./flash_app.sh`, which flashes
-already-built images.
+The separately buildable [`wifi_app/`](wifi_app/) joins a 2.4 GHz,
+WPA2-compatible network using push-button WPS. Start **WIFI**, hold `M` for
+about two seconds and release it, then press the router's WPS button. The app
+shows its DHCP address after connecting. It saves credentials and reconnects
+automatically after restart; repeat pairing to change networks. The router must
+provide a single network credential. Open networks and WPA-only networks are
+not supported.
 
-For example, after setting the variables privately in your shell:
-
-```sh
-export LSM_WIFI_SSID LSM_WIFI_PASSWORD
-./build_run_app.sh
-```
+The update scripts install the new partition table without intentionally erasing
+the Wi-Fi configuration partition. Credentials are stored in flash, including
+the previous saved network when pairing again; they are plaintext unless flash
+encryption is enabled. Anyone with physical flash access can otherwise recover
+them. Erasing `0x12000`–`0x13fff` removes both saved records.
 
 **Use only on a trusted network.** The upload page uses unencrypted HTTP and
 has no authentication: anyone with network access can replace installed apps.
@@ -66,7 +63,7 @@ Do not expose it to the internet or an untrusted network. While **WIFI** is
 running, open `http://<device-address>/` on a device on the same network,
 choose an app slot and upload a compatible ESP32-S3 `.bin` image. The selected
 slot is overwritten; the running Wi-Fi slot cannot be overwritten. Uploads
-do not change the selected startup app. Press `M` and choose the installed
+do not change the selected startup app. Tap `M` and choose the installed
 app in the launcher. If `M` is pressed during an upload, return waits for the
 upload to finish or fail.
 
@@ -136,7 +133,8 @@ After installation, verify on the device:
 3. Start SAMPLER, reset and power-cycle to check persistence, then press `M`
    to return. If compatible apps are available, install them in `app4` through
    `app6` and verify each slot's selection, persistence, and return action.
-4. Configure and start WIFI; check DHCP, display, upload to an unused slot,
+4. Pair WIFI with the router's WPS button; power-cycle to check reconnection.
+   Check DHCP, display, upload to an unused slot,
    rejection of its running slot and malformed images, and return to launcher.
    Check the recovery procedure above and reload the synth afterward.
 

@@ -13,7 +13,7 @@ for image in \
 done
 
 echo "Flashing the example apps overwrites the app2 and app3 slots."
-echo "The Wi-Fi image uses the credentials present when it was built."
+echo "Pair the Wi-Fi app with WPS after flashing."
 espflash flash --after no-reset --chip esp32s3 --partition-table firmware/partitions.csv \
   --target-app-partition synth \
   firmware/target/xtensa-esp32s3-none-elf/release/little_squeaky_machine

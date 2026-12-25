@@ -7,6 +7,7 @@ The 16 MiB ESP32-S3 flash uses this partition layout:
 | nvs | `0x00009000` | 24 KiB | NVS |
 | otadata | `0x0000f000` | 8 KiB | Boot selection |
 | phy_init | `0x00011000` | 4 KiB | PHY data |
+| wifi_config | `0x00012000` | 8 KiB | Alternating Wi-Fi credential records |
 | launcher | `0x00020000` | 512 KiB | Factory application |
 | synth | `0x000a0000` | 1 MiB | OTA slot 0 |
 | app2 | `0x001a0000` | 1 MiB | OTA slot 1 (example app) |
@@ -22,6 +23,10 @@ but changes app boundaries and the OTA slot count. Use
 `./build_install_machine.sh` for a fresh installation; it resets boot selection
 and overwrites saved patches and optional apps. Older layouts used soundbank
 address `0x00220000`; do not use that upload address.
+
+The Wi-Fi configuration partition is marked encrypted for devices with flash
+encryption enabled. Otherwise its credentials are plaintext. Its two sectors
+may contain both the current and previous network credentials.
 
 The soundbank uses 2048-byte
 filesystem blocks; larger values span multiple blocks. Waveforms contain 600

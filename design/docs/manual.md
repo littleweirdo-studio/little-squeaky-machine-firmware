@@ -11,8 +11,10 @@ synth, choose **APP LAUNCHER** from the main menu to restart into the launcher.
 This discards unsaved synth changes. SAMPLER (app 2) contains an example application;
 press `M` there to return to the launcher. WIFI (app 3) can upload compatible
 app images over a trusted Wi-Fi network; its HTTP page is unauthenticated and
-unencrypted. See the repository README for build-time network setup and upload
-instructions. Press `M` to return to the launcher. Other apps must implement their own
+unencrypted. Hold `M` for about two seconds and release it, then press the
+router's WPS button to pair. The app saves the network and reconnects after
+restart. Tap `M` to return to the launcher. See the repository README for
+security and upload instructions. Other apps must implement their own
 return action; installing a valid image does not prove that they do so.
 
 This manual explains the menu items and parameters of the Little Squeaky Machine. Press the main menu key (`M`) to open the menu, turn encoder 4 to browse, and press `M` again to select an item.
