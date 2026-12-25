@@ -2,8 +2,10 @@
 
 ## Application launcher
 
-The launcher lists the synthesizer and two optional app slots. Turn encoder 4
-to choose a slot and press `M` to start it. Empty or invalid slots cannot be
+The launcher shows the synth's splash screen, then lists the synthesizer and two
+optional app slots. Turn encoder 4 or press `M` to dismiss the splash early.
+Turn encoder 4 to scroll the wrapping menu and press `M` to start an app.
+Empty or invalid slots are marked `N/A` and cannot be
 started. Once selected, an app starts again after power-off or reset. In the
 synth, choose **APP LAUNCHER** from the main menu to restart into the launcher.
 This discards unsaved synth changes. App 2 contains an example application;

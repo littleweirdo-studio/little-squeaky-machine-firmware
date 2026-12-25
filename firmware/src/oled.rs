@@ -50,7 +50,6 @@ use little_weirdo_gui::{
     DrawItem, Event, NAVIGATION_SIGNAL, NO_ACTIVITY_EVENT, NO_MENU_EVENT, Navigatable,
     encoder_display::EncoderDisplay,
     menu::{Menu, MenuIcon},
-    splash::Splash,
 };
 use ssd1306::prelude::DisplayRotation;
 use ssd1306::size::DisplaySize128x64;
@@ -58,6 +57,7 @@ use ssd1306::{I2CDisplayInterface, Ssd1306Async};
 
 use crate::I2c1Bus;
 use crate::VERSION;
+use crate::welcome::{WELCOME_SCREEN_SECONDS, draw_screen_border, draw_welcome};
 use crate::dac_volume::{INITIAL_DAC_VOLUME, dac_volume_percentage};
 use crate::display_diff::{DisplayDiff, Screen};
 use crate::led::INITIAL_BRIGHTNESS;
@@ -101,7 +101,7 @@ use crate::voice_selection::EnvelopeMode;
 const WAVEFORM_SAMPLE_COUNT: usize = 600;
 const WAVEFORM_BYTE_COUNT: usize = WAVEFORM_SAMPLE_COUNT * 2;
 const WAVEFORM_NAMES_KEY: u32 = crate::soundbank_layout::WAVEFORM_NAMES_KEY;
-const WELCOME_SCREEN_DURATION: Duration = Duration::from_secs(3);
+const WELCOME_SCREEN_DURATION: Duration = Duration::from_secs(WELCOME_SCREEN_SECONDS);
 const OCTAVE_OVERLAY_DURATION: Duration = Duration::from_millis(800);
 const CHORD_MODE_OVERLAY_DURATION: Duration = Duration::from_millis(800);
 const PATCH_NOTICE_DURATION: Duration = Duration::from_millis(1600);
@@ -198,8 +198,6 @@ impl MenuIcon for GuiMenuIcon {
         }
     }
 }
-const LOGO: &[u8; 512] = include_bytes!("data/logo.img");
-
 fn gui_menu_item(option: GuiMenuOption) -> (&'static str, GuiMenuIcon) {
     match option {
         GuiMenuOption::Voices => ("VOICES", GuiMenuIcon::Voices),
@@ -1655,7 +1653,7 @@ fn draw_screen<D>(
     D: DrawTarget<Color = BinaryColor>,
 {
     if welcome_visible {
-        let _ = draw_welcome(display);
+        let _ = draw_welcome(display, VERSION);
         return;
     }
 
@@ -1854,18 +1852,6 @@ fn draw_screen<D>(
             );
         }
     }
-}
-
-fn draw_screen_border<D>(display: &mut D) -> Result<(), D::Error>
-where
-    D: DrawTarget<Color = BinaryColor>,
-{
-    let line_style = PrimitiveStyle::with_stroke(BinaryColor::On, 1);
-    RoundedRectangle::with_equal_corners(
-        Rectangle::new(Point::new(0, 0), Size::new(128, 64)),
-        Size::new(5, 5),
-    )
-    .draw_styled(&line_style, display)
 }
 
 fn draw_voice_parameters<D>(
@@ -2108,20 +2094,6 @@ where
     Ok(())
 }
 
-fn draw_welcome<D>(display: &mut D) -> Result<(), D::Error>
-where
-    D: DrawTarget<Color = BinaryColor>,
-{
-    let logo_splash = Splash::new(embedded_graphics::image::ImageRaw::new(LOGO, 64));
-
-    logo_splash.draw(display)?;
-
-    let text_style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
-    Text::new(VERSION, Point::new(8, 55), text_style).draw(display)?;
-
-    draw_screen_border(display)
-}
-
 fn draw_loading_percentage<D>(display: &mut D, progress: u8) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = BinaryColor>,
@@ -2154,7 +2126,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus, storage: SharedFlash) {
         .init_with_addr_mode(ssd1306::command::AddrMode::Horizontal)
         .await;
     let _ = display.clear(BinaryColor::Off);
-    let _ = draw_welcome(&mut display);
+    let _ = draw_welcome(&mut display, VERSION);
     if !crate::SOUNDBANK_READY.load(core::sync::atomic::Ordering::Acquire) {
         let progress = soundbank_load_percentage();
         let _ = draw_loading_percentage(&mut display, progress);
@@ -2249,7 +2221,7 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus, storage: SharedFlash) {
         let _ = screen.clear(BinaryColor::Off);
         let soundbank_loading = !crate::SOUNDBANK_READY.load(core::sync::atomic::Ordering::Acquire);
         if soundbank_loading {
-            let _ = draw_welcome(&mut screen);
+            let _ = draw_welcome(&mut screen, VERSION);
             let _ = draw_loading_percentage(&mut screen, soundbank_load_percentage());
         } else {
             draw_screen(

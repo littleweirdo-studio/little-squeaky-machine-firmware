@@ -13,6 +13,9 @@ mod app_image;
 #[path = "../../../src/boot_selection.rs"]
 mod boot_selection;
 
+#[path = "../../../src/launcher_menu.rs"]
+mod launcher_menu;
+
 #[path = "../../../src/audio_input.rs"]
 mod audio_input;
 

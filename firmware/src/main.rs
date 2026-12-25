@@ -40,6 +40,7 @@ mod routing_control;
 mod voice_selection;
 
 mod oled;
+mod welcome;
 use crate::oled::oled_task;
 
 mod encoder;

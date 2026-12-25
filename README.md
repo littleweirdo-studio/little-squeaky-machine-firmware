@@ -21,7 +21,9 @@ For subsequent firmware updates, run `./build_run_app.sh`, or build with
 the repository root. Both update scripts overwrite `app2` with the example
 app, but do not re-upload the soundbank or erase `app3`.
 
-The launcher uses encoder 4 and `M` to select an app. The selected app remains
+The launcher shows the synth's splash screen before its scrolling menu. Turn
+encoder 4 or press `M` to dismiss the splash early, then use encoder 4 and `M`
+to select an app. Unavailable apps are marked `N/A`. The selected app remains
 the startup app across resets. In the synth, select **APP LAUNCHER** to return;
 unsaved changes are lost on restart. Select **App 2** for the example app;
 press `M` there to return to the launcher. App 3 is initially unavailable.

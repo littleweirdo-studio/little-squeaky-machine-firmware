@@ -5,16 +5,20 @@ mod app_image;
 mod boot_selection;
 #[path = "../../firmware_performance/src/encoder_navigation.rs"]
 mod encoder_navigation;
+mod launcher_menu;
+mod welcome;
 
 use embassy_executor::Spawner;
-use embassy_time::{Duration, Timer};
+use embassy_time::{Duration, Instant, Timer};
 use embedded_graphics::{
     Drawable,
-    mono_font::{MonoTextStyle, ascii::FONT_6X10},
+    mono_font::MonoTextStyle,
     pixelcolor::BinaryColor,
-    prelude::Point,
+    prelude::{Point, Primitive, Size},
+    primitives::{PrimitiveStyle, Rectangle},
     text::Text,
 };
+use embedded_graphics_unicodefonts::MONO_6X10;
 use esp_backtrace as _;
 use esp_bootloader_idf::partitions::AppPartitionSubType;
 use esp_hal::{
@@ -34,6 +38,7 @@ esp_bootloader_esp_idf::esp_app_desc!();
 #[esp_rtos::main]
 async fn main(_spawner: Spawner) {
     let peripherals = esp_hal::init(esp_hal::Config::default());
+    esp_alloc::heap_allocator!(size: 8192);
     let timg = TimerGroup::new(peripherals.TIMG0);
     esp_rtos::start(timg.timer0);
 
@@ -63,11 +68,21 @@ async fn main(_spawner: Spawner) {
         return;
     }
 
+    if let Err(error) = welcome::draw_welcome(&mut display, env!("CARGO_PKG_VERSION")) {
+        esp_println::println!("launcher splash drawing failed: {error:?}");
+    }
+    if let Err(error) = display.flush().await {
+        esp_println::println!("launcher display update failed: {error:?}");
+    }
+    let welcome_deadline = Instant::now() + Duration::from_secs(welcome::WELCOME_SCREEN_SECONDS);
+    let mut welcome_visible = true;
+
     let mut flash = match Flash::new(peripherals.FLASH, FlashConfig::default()) {
         Ok(flash) => flash,
         Err(error) => {
             esp_println::println!("launcher flash initialization failed: {error:?}");
-            let style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
+            display.clear_buffer();
+            let style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
             let _ = Text::new("FLASH INIT FAILED", Point::new(1, 16), style).draw(&mut display);
             if let Err(display_error) = display.flush().await {
                 esp_println::println!("launcher display update failed: {display_error:?}");
@@ -97,30 +112,36 @@ async fn main(_spawner: Spawner) {
             }
         }
     }
-    let names = ["Synth", "App 2", "App 3"];
-    let style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
-    let mut selected = 0;
+    let mut menu = launcher_menu::LauncherMenu::new(available);
+    let style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
     let mut pressed_samples = 0u8;
     let mut pressed = false;
     let mut redraw = true;
     loop {
+        if welcome_visible && Instant::now() >= welcome_deadline {
+            welcome_visible = false;
+            redraw = true;
+        }
         if redraw {
             display.clear_buffer();
-            let _ = Text::new("SELECT APPLICATION", Point::new(1, 9), style).draw(&mut display);
-            for index in 0..apps.len() {
-                let y = 22 + index as i32 * 11;
-                let _ = Text::new(
-                    if selected == index { ">" } else { " " },
-                    Point::new(1, y),
-                    style,
-                )
-                .draw(&mut display);
-                let _ = Text::new(names[index], Point::new(13, y), style).draw(&mut display);
-                if !available[index] {
-                    let _ = Text::new("(unavail)", Point::new(62, y), style).draw(&mut display);
-                }
+            let result = if welcome_visible {
+                welcome::draw_welcome(&mut display, env!("CARGO_PKG_VERSION"))
+            } else {
+                menu.draw(&mut display).and_then(|()| {
+                    if !status.is_empty() {
+                        Rectangle::new(Point::new(4, 2), Size::new(120, 11))
+                            .into_styled(PrimitiveStyle::with_fill(BinaryColor::Off))
+                            .draw(&mut display)?;
+                        Text::new(status, Point::new(5, 10), style).draw(&mut display)?;
+                    }
+                    Ok(())
+                })
+            };
+            if let Err(error) = result {
+                esp_println::println!("launcher display drawing failed: {error:?}");
+                Timer::after(Duration::from_millis(100)).await;
+                continue;
             }
-            let _ = Text::new(status, Point::new(1, 62), style).draw(&mut display);
             match display.flush().await {
                 Ok(()) => redraw = false,
                 Err(error) => {
@@ -131,7 +152,11 @@ async fn main(_spawner: Spawner) {
         }
 
         if let Some(clockwise) = encoder.update(encoder_a.is_high(), encoder_b.is_high()) {
-            selected = encoder_navigation::scroll(selected, apps.len(), clockwise);
+            if welcome_visible {
+                welcome_visible = false;
+            } else {
+                menu.scroll(clockwise);
+            }
             status = "";
             redraw = true;
         }
@@ -139,7 +164,10 @@ async fn main(_spawner: Spawner) {
             pressed_samples = pressed_samples.saturating_add(1);
             if pressed_samples >= 5 && !pressed {
                 pressed = true;
-                if !available[selected] {
+                let selected = menu.selected();
+                if welcome_visible {
+                    welcome_visible = false;
+                } else if !available[selected] {
                     status = "App unavailable";
                 } else {
                     match boot_selection::select_app(&mut flash, apps[selected]) {
