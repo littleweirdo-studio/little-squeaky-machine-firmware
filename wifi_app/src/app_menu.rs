@@ -5,7 +5,7 @@ use embedded_graphics::{
     prelude::{DrawTarget, Point},
 };
 use embedded_icon::NewIcon;
-use embedded_icon::mdi::size24px::{InformationOutline, Piano, Wifi};
+use embedded_icon::mdi::size24px::{Application, InformationOutline, Wifi};
 use little_weirdo_gui::{
     DrawItem, NO_ACTIVITY_EVENT, NO_MENU_EVENT,
     menu::{Menu, MenuIcon},
@@ -31,7 +31,9 @@ impl MenuIcon for AppIcon {
             Self::Status => {
                 Image::new(&InformationOutline::new(BinaryColor::Off), position).draw(target)
             }
-            Self::AppLauncher => Image::new(&Piano::new(BinaryColor::Off), position).draw(target),
+            Self::AppLauncher => {
+                Image::new(&Application::new(BinaryColor::Off), position).draw(target)
+            }
         }
     }
 }

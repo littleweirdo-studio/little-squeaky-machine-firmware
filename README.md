@@ -42,18 +42,22 @@ to select an app. Unavailable apps are marked `N/A`. The selected app remains
 the startup app across resets. In the synth, select **APP LAUNCHER** to return;
 unsaved changes are lost on restart. Select **SAMPLER** (slot `app2`) for the
 example app; press `M` there to return to the launcher. Select **WIFI** (slot
-`app3`) for the Wi-Fi uploader; tap `M` there to return. Slots `app4` through
+`app3`) for the Wi-Fi uploader. Use encoder 4 and `M` to select **APP LAUNCHER**
+and return. Slots `app4` through
 `app6` are initially unavailable.
 
 ### Wi-Fi app uploader
 
 The separately buildable [`wifi_app/`](wifi_app/) joins a 2.4 GHz,
 WPA2-compatible network using push-button WPS. Start **WIFI**, press keypad key
-`1`, then press the router's WPS button. The app
-shows its DHCP address after connecting. It saves credentials and reconnects
-automatically after restart; repeat pairing to change networks. The router must
-provide a single network credential. Open networks and WPA-only networks are
-not supported. Keyboard wiring follows the synth's board revision setting in
+`1` then press the router's WPS button, or use encoder 4 and `M` to select
+**WPS** in the app menu. Select **STATUS** to see the connection state and IP
+address. Press `M` on the status screen to return to the menu; select
+**APP LAUNCHER** to return to the launcher. The app saves credentials and
+reconnects automatically after restart; repeat pairing to change networks. The
+router must provide a single network credential. Open networks and WPA-only
+networks are not supported. Keyboard wiring follows the synth's board revision
+setting in
 [`synth_app/src/board.rs`](synth_app/src/board.rs).
 
 The update scripts install the new partition table without intentionally erasing
@@ -69,9 +73,9 @@ Do not expose it to the internet or an untrusted network. While **WIFI** is
 running, open `http://<device-address>/` on a device on the same network,
 choose an app slot and upload a compatible ESP32-S3 `.bin` image. The selected
 slot is overwritten; the running Wi-Fi slot cannot be overwritten. Uploads
-do not change the selected startup app. Tap `M` and choose the installed
-app in the launcher. If `M` is pressed during an upload, return waits for the
-upload to finish or fail.
+do not change the selected startup app. Select **APP LAUNCHER** in the Wi-Fi
+menu, then choose the installed app in the launcher. If `M` is pressed during
+an upload, return waits for the upload to finish or fail.
 
 Generate a slot-specific `.bin` from a compatible ELF before uploading:
 

@@ -19,9 +19,11 @@ Patch JSON uploads use the next empty slot; restart the synth to use them.
 Back up the soundbank first, because interrupted flash writes can damage it.
 Restoring a soundbank
 replaces saved patches; an interrupted restore can leave it unusable. Press
-keypad key `1`, then press the router's WPS button to pair.
-The app saves the network and reconnects after
-restart. Tap `M` to return to the launcher. See the repository README for
+keypad key `1` then press the router's WPS button, or use encoder 4 and `M` to
+select **WPS** from the Wi-Fi app menu. Select **STATUS** to view connection
+state and IP address; press `M` on that screen to return to the menu. Select
+**APP LAUNCHER** and press `M` to return to the launcher. The app saves the
+network and reconnects after restart. See the repository README for
 security and upload instructions. Other apps must implement their own
 return action; installing a valid image does not prove that they do so.
 
