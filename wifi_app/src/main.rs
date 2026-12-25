@@ -3,11 +3,14 @@
 
 extern crate alloc;
 
+#[path = "../../firmware/src/board.rs"]
+mod board;
 #[path = "../../example_app/src/boot_selection.rs"]
 mod boot_selection;
 mod credentials;
 mod http;
 mod image;
+mod key_input;
 mod upload;
 mod wps;
 
@@ -34,7 +37,7 @@ use esp_bootloader_esp_idf::partitions::FlashStorage;
 use esp_hal::{
     clock::CpuClock,
     flash::{Config as FlashConfig, Flash},
-    gpio::{Input, InputConfig, Pull},
+    gpio::{Input, InputConfig, Level, Output, OutputConfig, Pull},
     peripherals::WIFI,
     rng::Rng,
     system::software_reset,
@@ -187,8 +190,6 @@ async fn pair(
             | WifiEvent::StationWifiProtectedStatusEnrolleeTimeout
             | WifiEvent::StationWifiProtectedStatusEnrolleePushButtonConfigurationOverlap,
     );
-    // The WPS success event can carry a null payload; this esp-radio version
-    // dereferences it. A single-credential WPS session connects automatically.
     let mut events = controller
         .subscribe()
         .map_err(|_| "Wi-Fi event subscription failed")?;
@@ -199,24 +200,60 @@ async fn pair(
     let result = match wps::start() {
         Ok(()) => {
             let wait = async {
+                let mut connection = credentials::WpsConnection::default();
+                let mut completed = false;
                 loop {
-                    match events.next_event().await {
+                    if let Some(compatible) = connection.security(controller.is_connected()) {
+                        if !compatible {
+                            break Err("WPS requires WPA2-compatible security");
+                        }
+                        let (ssid, password) = wps::station_credentials().map_err(|error| {
+                            esp_println::println!("WPS credentials read error: {error}");
+                            "cannot read WPS credentials"
+                        })?;
+                        let ssid_end = ssid.iter().position(|b| *b == 0).unwrap_or(ssid.len());
+                        let password_end = password
+                            .iter()
+                            .position(|b| *b == 0)
+                            .unwrap_or(password.len());
+                        break credentials::Credentials::new(
+                            &ssid[..ssid_end],
+                            &password[..password_end],
+                        );
+                    }
+                    let event = if completed {
+                        events.next_event().await
+                    } else {
+                        match select(events.next_event(), wps::wait_for_success()).await {
+                            Either::First(event) => event,
+                            Either::Second(Ok(())) => {
+                                completed = true;
+                                connection.completed();
+                                continue;
+                            }
+                            Either::Second(Err(error)) => break Err(error),
+                        }
+                    };
+                    match event {
                         MessageResult::Message(EventInfo::StationConnected { authmode, .. }) => {
-                            if !matches!(
+                            connection.connected(matches!(
                                 authmode,
                                 WIFI_AUTH_WPA2_PSK | WIFI_AUTH_WPA_WPA2_PSK | WIFI_AUTH_WPA2_WPA3_PSK
-                            ) {
-                                break Err("WPS requires WPA2-compatible security");
+                            ));
+                            if !completed {
+                                esp_println::println!("WPS association established; waiting for provisioning");
                             }
-                            let (ssid, password) = wps::station_credentials().map_err(|_| "cannot read WPS credentials")?;
-                            let ssid_end = ssid.iter().position(|b| *b == 0).unwrap_or(ssid.len());
-                            let password_end = password.iter().position(|b| *b == 0).unwrap_or(password.len());
-                            break credentials::Credentials::new(&ssid[..ssid_end], &password[..password_end]);
                         }
-                        MessageResult::Message(EventInfo::StationWifiProtectedStatusEnrolleeFailed)
-                        | MessageResult::Message(EventInfo::StationWifiProtectedStatusEnrolleeTimeout)
-                        | MessageResult::Message(EventInfo::StationWifiProtectedStatusEnrolleePushButtonConfigurationOverlap) =>
-                            break Err("WPS failed, timed out, or overlapped"),
+                        MessageResult::Message(EventInfo::StationDisconnected { reason, .. }) => {
+                            connection.disconnected();
+                            esp_println::println!("WPS station disconnected (reason: {reason})");
+                        }
+                        MessageResult::Message(EventInfo::StationWifiProtectedStatusEnrolleeFailed) =>
+                            break Err("WPS enrolment failed"),
+                        MessageResult::Message(EventInfo::StationWifiProtectedStatusEnrolleeTimeout) =>
+                            break Err("WPS driver timed out"),
+                        MessageResult::Message(EventInfo::StationWifiProtectedStatusEnrolleePushButtonConfigurationOverlap) =>
+                            break Err("WPS push-button overlap"),
                         MessageResult::Lagged(_) => break Err("missed Wi-Fi events"),
                         _ => {}
                     }
@@ -232,22 +269,20 @@ async fn pair(
             Err("WPS start failed")
         }
     };
+    drop(events);
     if let Err(error) = wps::disable() {
         esp_println::println!("WPS disable failed: {error}");
         return Err("WPS cleanup failed");
     }
     if result.is_ok() {
-        let disconnect = async {
-            loop {
-                match events.next_event().await {
-                    MessageResult::Message(EventInfo::StationDisconnected { .. }) => return Ok(()),
-                    MessageResult::Lagged(_) => return Err("missed Wi-Fi events"),
-                    _ => {}
-                }
-            }
-        };
-        match select(disconnect, Timer::after(Duration::from_secs(5))).await {
-            Either::First(result) => result?,
+        match select(
+            controller.disconnect_async(),
+            Timer::after(Duration::from_secs(5)),
+        )
+        .await
+        {
+            Either::First(Ok(_)) | Either::First(Err(WifiError::NotConnected)) => {}
+            Either::First(Err(_)) => return Err("WPS disconnect failed"),
             Either::Second(()) => return Err("WPS disconnect timed out"),
         }
     }
@@ -462,6 +497,43 @@ async fn main(spawner: Spawner) {
         peripherals.GPIO0,
         InputConfig::default().with_pull(Pull::Up),
     );
+    let input_config = InputConfig::default().with_pull(Pull::Down);
+    let output_config = OutputConfig::default();
+    let (mut columns, rows) = if board::REVISION_4 {
+        (
+            [
+                Output::new(peripherals.GPIO4, Level::Low, output_config),
+                Output::new(peripherals.GPIO5, Level::Low, output_config),
+                Output::new(peripherals.GPIO6, Level::Low, output_config),
+                Output::new(peripherals.GPIO7, Level::Low, output_config),
+                Output::new(peripherals.GPIO15, Level::Low, output_config),
+            ],
+            [
+                Input::new(peripherals.GPIO14, input_config),
+                Input::new(peripherals.GPIO13, input_config),
+                Input::new(peripherals.GPIO12, input_config),
+                Input::new(peripherals.GPIO11, input_config),
+                Input::new(peripherals.GPIO10, input_config),
+            ],
+        )
+    } else {
+        (
+            [
+                Output::new(peripherals.GPIO14, Level::Low, output_config),
+                Output::new(peripherals.GPIO13, Level::Low, output_config),
+                Output::new(peripherals.GPIO12, Level::Low, output_config),
+                Output::new(peripherals.GPIO11, Level::Low, output_config),
+                Output::new(peripherals.GPIO10, Level::Low, output_config),
+            ],
+            [
+                Input::new(peripherals.GPIO4, input_config),
+                Input::new(peripherals.GPIO5, input_config),
+                Input::new(peripherals.GPIO6, input_config),
+                Input::new(peripherals.GPIO7, input_config),
+                Input::new(peripherals.GPIO15, input_config),
+            ],
+        )
+    };
     let mut status = "";
     let saved = {
         let mut guard = flash.lock().await;
@@ -500,6 +572,7 @@ async fn main(spawner: Spawner) {
     let style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
     let mut last_address = String::new();
     let mut pressed_samples = 0u16;
+    let mut wps_key = key_input::DebouncedKey::default();
     let mut ticks = 0u8;
     loop {
         if ticks == 0 {
@@ -517,7 +590,7 @@ async fn main(spawner: Spawner) {
                         STORAGE_FAILED => "Save failed",
                         CONNECTED => address.as_deref().unwrap_or("Getting IP..."),
                         CONNECTING => "Connecting...",
-                        _ => "Hold M for WPS",
+                        _ => "Press 1 for WPS",
                     }
                 };
             if text != last_address {
@@ -527,18 +600,22 @@ async fn main(spawner: Spawner) {
             display.clear_buffer();
             let _ = Text::new("WIFI UPLOADER", Point::new(1, 12), style).draw(&mut display);
             let _ = Text::new(text, Point::new(1, 30), style).draw(&mut display);
-            let _ = Text::new("Hold M: WPS", Point::new(1, 48), style).draw(&mut display);
-            let _ = Text::new("Tap M: launcher", Point::new(1, 60), style).draw(&mut display);
+            let _ = Text::new("Key 1: WPS", Point::new(1, 48), style).draw(&mut display);
+            let _ = Text::new("M: launcher", Point::new(1, 60), style).draw(&mut display);
             if let Err(error) = display.flush().await {
                 esp_println::println!("Wi-Fi app display update failed: {error:?}");
             }
         }
+        columns[0].set_high();
+        let wps_pressed = rows[0].is_high();
+        columns[0].set_low();
+        if wps_key.update(wps_pressed) {
+            PAIR.signal(());
+        }
         if button.is_low() {
             pressed_samples = pressed_samples.saturating_add(1);
         } else {
-            if pressed_samples >= 200 {
-                PAIR.signal(());
-            } else if pressed_samples >= 5 {
+            if pressed_samples >= 5 {
                 let result = {
                     let mut guard = flash.lock().await;
                     boot_selection::select_launcher(&mut guard)

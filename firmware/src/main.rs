@@ -9,6 +9,7 @@ use crate::led::led_task;
 
 mod about_display;
 mod app_image;
+mod board;
 mod boot_selection;
 mod codec;
 mod audio_input;
@@ -138,8 +139,7 @@ pub static USB_MIDI_ENABLED: AtomicBool = AtomicBool::new(true);
 pub static UART_MIDI_ENABLED: AtomicBool = AtomicBool::new(true);
 static GROUP_ENVELOPE_ENABLED: AtomicBool = AtomicBool::new(false);
 
-// Board revision switch: false = revision 3, true = revision 4 (keyboard matrix and leds).
-pub const REVISION_4: bool = true;
+pub use board::REVISION_4;
 const TOUCH_ENABLED: bool = true;
 const USB_MIDI_HW_ENABLED: bool = false;
 

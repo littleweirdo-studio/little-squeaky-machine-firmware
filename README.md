@@ -44,12 +44,13 @@ example app; press `M` there to return to the launcher. Select **WIFI** (slot
 ### Wi-Fi app uploader
 
 The separately buildable [`wifi_app/`](wifi_app/) joins a 2.4 GHz,
-WPA2-compatible network using push-button WPS. Start **WIFI**, hold `M` for
-about two seconds and release it, then press the router's WPS button. The app
+WPA2-compatible network using push-button WPS. Start **WIFI**, press keypad key
+`1`, then press the router's WPS button. The app
 shows its DHCP address after connecting. It saves credentials and reconnects
 automatically after restart; repeat pairing to change networks. The router must
 provide a single network credential. Open networks and WPA-only networks are
-not supported.
+not supported. Keyboard wiring follows the synth's board revision setting in
+[`firmware/src/board.rs`](firmware/src/board.rs).
 
 The update scripts install the new partition table without intentionally erasing
 the Wi-Fi configuration partition. Credentials are stored in flash, including

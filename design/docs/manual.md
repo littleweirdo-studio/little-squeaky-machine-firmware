@@ -11,8 +11,8 @@ synth, choose **APP LAUNCHER** from the main menu to restart into the launcher.
 This discards unsaved synth changes. SAMPLER (app 2) contains an example application;
 press `M` there to return to the launcher. WIFI (app 3) can upload compatible
 app images over a trusted Wi-Fi network; its HTTP page is unauthenticated and
-unencrypted. Hold `M` for about two seconds and release it, then press the
-router's WPS button to pair. The app saves the network and reconnects after
+unencrypted. Press keypad key `1`, then press the router's WPS button to pair.
+The app saves the network and reconnects after
 restart. Tap `M` to return to the launcher. See the repository README for
 security and upload instructions. Other apps must implement their own
 return action; installing a valid image does not prove that they do so.

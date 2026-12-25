@@ -28,6 +28,9 @@ mod wifi_upload;
 #[path = "../../../../wifi_app/src/credentials.rs"]
 mod wifi_credentials;
 
+#[path = "../../../../wifi_app/src/key_input.rs"]
+mod wifi_key_input;
+
 #[path = "../../../src/launcher_menu.rs"]
 mod launcher_menu;
 

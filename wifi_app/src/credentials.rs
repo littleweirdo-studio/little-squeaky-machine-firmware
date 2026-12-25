@@ -45,6 +45,34 @@ impl Credentials {
     }
 }
 
+#[derive(Default)]
+pub struct WpsConnection {
+    completed: bool,
+    wpa2_compatible: Option<bool>,
+}
+
+impl WpsConnection {
+    pub fn completed(&mut self) {
+        self.completed = true;
+    }
+
+    pub fn connected(&mut self, wpa2_compatible: bool) {
+        self.wpa2_compatible = Some(wpa2_compatible);
+    }
+
+    pub fn disconnected(&mut self) {
+        self.wpa2_compatible = None;
+    }
+
+    pub fn security(&self, connected: bool) -> Option<bool> {
+        if self.completed && connected {
+            self.wpa2_compatible
+        } else {
+            None
+        }
+    }
+}
+
 fn partition(table: &PartitionTable<'_>) -> Result<PartitionEntry, &'static str> {
     let mut found = None;
     for entry in table.iter() {
@@ -182,6 +210,33 @@ pub fn save(flash: &mut FlashStorage<'_>, credentials: &Credentials) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wps_success_and_connection_can_arrive_in_either_order() {
+        let mut connection = WpsConnection::default();
+        connection.connected(true);
+        assert_eq!(connection.security(true), None);
+        connection.completed();
+        assert_eq!(connection.security(true), Some(true));
+
+        let mut connection = WpsConnection::default();
+        connection.completed();
+        assert_eq!(connection.security(false), None);
+        connection.connected(true);
+        assert_eq!(connection.security(true), Some(true));
+    }
+
+    #[test]
+    fn wps_disconnect_invalidates_previous_association() {
+        let mut connection = WpsConnection::default();
+        connection.connected(false);
+        connection.disconnected();
+        connection.completed();
+        assert_eq!(connection.security(false), None);
+        assert_eq!(connection.security(true), None);
+        connection.connected(false);
+        assert_eq!(connection.security(true), Some(false));
+    }
 
     #[test]
     fn rejects_invalid_credentials() {
