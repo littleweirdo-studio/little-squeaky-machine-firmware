@@ -7,7 +7,7 @@ use embedded_graphics::{
 use embedded_icon::NewIcon;
 use embedded_icon::mdi::size24px::{Application, InformationOutline, Wifi};
 use little_weirdo_gui::{
-    DrawItem, NO_ACTIVITY_EVENT, NO_MENU_EVENT,
+    DrawItem, NO_ACTIVITY_EVENT, NO_MENU_EVENT, Navigatable,
     menu::{Menu, MenuIcon},
 };
 

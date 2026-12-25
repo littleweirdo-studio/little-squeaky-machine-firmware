@@ -623,7 +623,8 @@ where
     Text::new("WIFI STATUS", Point::new(5, 12), style).draw(display)?;
     Text::new(status, Point::new(5, 30), style).draw(display)?;
     Text::new(ip_address, Point::new(5, 46), style).draw(display)?;
-    Text::new("M: menu", Point::new(5, 60), style).draw(display)
+    Text::new("M: menu", Point::new(5, 60), style).draw(display)?;
+    Ok(())
 }
 
 #[esp_rtos::main]

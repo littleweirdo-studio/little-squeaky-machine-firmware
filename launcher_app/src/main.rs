@@ -82,7 +82,7 @@ async fn main(_spawner: Spawner) {
     if let Err(error) = display.flush().await {
         esp_println::println!("launcher display update failed: {error:?}");
     }
-    let welcome_deadline = Instant::now() + Duration::from_secs(welcome::WELCOME_SCREEN_SECONDS);
+    let welcome_deadline = Instant::now() + Duration::from_secs(1);
     let mut welcome_visible = true;
 
     let mut flash = match Flash::new(peripherals.FLASH, FlashConfig::default()) {
@@ -116,7 +116,12 @@ async fn main(_spawner: Spawner) {
     let mut status = "";
     for (index, app) in apps.iter().enumerate() {
         match boot_selection::image_available(&mut flash, *app) {
-            Ok(found) => available[index] = found,
+            Ok(found) => {
+                available[index] = found;
+                if found {
+                    esp_println::println!("found app image {}", index + 1);
+                }
+            }
             Err(error) => {
                 esp_println::println!("cannot inspect app {}: {error:?}", index + 1);
                 status = "Flash read error";
