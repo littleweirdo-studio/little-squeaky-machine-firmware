@@ -12,8 +12,6 @@ for image in \
   fi
 done
 
-echo "Flashing the example apps overwrites the app2 and app3 slots."
-echo "Pair the Wi-Fi app with WPS after flashing."
 espflash flash --after no-reset --chip esp32s3 --partition-table synth_app/partitions.csv \
   --target-app-partition synth \
   synth_app/target/xtensa-esp32s3-none-elf/release/synth_app

@@ -6,7 +6,7 @@ use embedded_graphics::{
 };
 use embedded_icon::{
     NewIcon,
-    mdi::size24px::{Cat, Dog, MicrophoneVariant, Penguin, Piano, Wifi},
+    mdi::size24px::{Cat, Dog, MicrophoneVariant, Penguin, MusicBoxMultiple, Wifi},
 };
 use little_weirdo_gui::{
     DrawItem, NO_ACTIVITY_EVENT, NO_MENU_EVENT, Navigatable,
@@ -30,7 +30,7 @@ impl MenuIcon for AppIcon {
         D: DrawTarget<Color = BinaryColor>,
     {
         match self {
-            Self::Synth => Image::new(&Piano::new(BinaryColor::Off), position).draw(target),
+            Self::Synth => Image::new(&MusicBoxMultiple::new(BinaryColor::Off), position).draw(target),
             Self::Example => {
                 Image::new(&MicrophoneVariant::new(BinaryColor::Off), position).draw(target)
             }
@@ -51,7 +51,7 @@ impl LauncherMenu {
     pub fn new(available: [bool; APP_COUNT]) -> Self {
         let mut menu = Menu::new(NO_MENU_EVENT.clone(), NO_ACTIVITY_EVENT.clone(), None);
         for ((available_title, unavailable_title, icon), is_available) in [
-            ("SYNTH", "SYNTH (N/A)", AppIcon::Synth),
+            ("LITTLE WEIRDO", "LITTLE WEIRDO (N/A)", AppIcon::Synth),
             ("EXAMPLE", "EXAMPLE (N/A)", AppIcon::Example),
             ("WIFI", "WIFI (N/A)", AppIcon::Wifi),
             ("CAT", "CAT (N/A)", AppIcon::App4),
