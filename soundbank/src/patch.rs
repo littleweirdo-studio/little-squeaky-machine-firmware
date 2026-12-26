@@ -30,7 +30,8 @@ pub fn generate_patches(root: &Path, waveform_counts: &[u8; 5], sample_counts: &
 
     // Load a synth patch from a JSON file
     let patch_dir = root.join("patches/src");
-    let patch_dir_dst = root.join("patches");
+    let patch_dir_dst = root.join("patches/bank0");
+    fs::create_dir_all(&patch_dir_dst).expect("Failed to create patch output directory");
     let mut samples = BoxedSamples::new();
     for (bank, count) in sample_counts.iter().copied().enumerate() {
         let directory = super::bank_directory(&root.join("samples"), bank as u8);
@@ -92,7 +93,7 @@ pub fn generate_patches(root: &Path, waveform_counts: &[u8; 5], sample_counts: &
                 let serialized =
                     postcard::to_slice(&patch, &mut buf).expect("Failed to serialize to postcard");
 
-                // Create output filename (same name, .lwp extension, in parent directory)
+                // Create output filename (same name, .lwp extension, in bank0)
                 let output_path = patch_dir_dst
                     .join(path.file_stem().unwrap()) // Get filename without extension
                     .with_extension("lwp"); // Add .lwp extension
@@ -125,7 +126,7 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/squeaky_weirdo");
         let mut samples = BoxedSamples::new();
         for slot in 0..100u8 {
-            let path = root.join(format!("samples/{slot:03}_sample.raw"));
+            let path = root.join(format!("samples/bank0/{slot:03}_sample.raw"));
             assert!(samples.insert(slot, BoxedSample::new(fs::read(path).unwrap())));
         }
         for slot in 0..44u8 {
@@ -133,7 +134,7 @@ mod tests {
             assert!(samples.insert(100 + slot, BoxedSample::new(fs::read(path).unwrap())));
         }
         let samples = Arc::new(samples);
-        let waveforms = Arc::new(load_waveforms(&root.join("waveforms")));
+        let waveforms = Arc::new(load_waveforms(&root.join("waveforms/bank0")));
         let oscillator: Patch =
             serde_json::from_slice(&fs::read(root.join("patches/src/basic_test3.json")).unwrap())
                 .unwrap();
@@ -154,7 +155,7 @@ mod tests {
             let mut buffer = [0; 512];
             let expected = postcard::to_slice(&patch, &mut buffer).unwrap();
             let encoded = fs::read(
-                root.join("patches")
+                root.join("patches/bank0")
                     .join(path.file_stem().unwrap())
                     .with_extension("lwp"),
             )
@@ -200,7 +201,7 @@ mod tests {
     #[test]
     fn oscillator_validation_uses_generated_waveform_bank() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/squeaky_weirdo");
-        let waveforms = load_waveforms(&root.join("waveforms"));
+        let waveforms = load_waveforms(&root.join("waveforms/bank0"));
         let samples = BoxedSamples::new();
         let mut patch: Patch =
             serde_json::from_slice(&fs::read(root.join("patches/src/basic_test3.json")).unwrap())

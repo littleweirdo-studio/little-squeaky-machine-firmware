@@ -76,8 +76,9 @@ fn adjusted_gain_survives_postcard_save_and_patch_reload() {
 #[test]
 fn existing_soundbank_patches_default_to_unity_gain() {
     for bytes in [
-        include_bytes!("../../../soundbank/data/squeaky_weirdo/patches/basic_test.lwp").as_slice(),
-        include_bytes!("../../../soundbank/data/squeaky_weirdo/patches/fm.lwp").as_slice(),
+        include_bytes!("../../../soundbank/data/squeaky_weirdo/patches/bank0/basic_test.lwp")
+            .as_slice(),
+        include_bytes!("../../../soundbank/data/squeaky_weirdo/patches/bank0/fm.lwp").as_slice(),
     ] {
         assert_eq!(Patch::from_postcard(bytes).unwrap().digital_gain, 100);
     }
@@ -193,8 +194,9 @@ fn patches_without_envelope_modes_default_to_normal() {
         patch.external_filter_config.is_some()
     );
     for bytes in [
-        include_bytes!("../../../soundbank/data/squeaky_weirdo/patches/basic_test.lwp").as_slice(),
-        include_bytes!("../../../soundbank/data/squeaky_weirdo/patches/fm.lwp").as_slice(),
+        include_bytes!("../../../soundbank/data/squeaky_weirdo/patches/bank0/basic_test.lwp")
+            .as_slice(),
+        include_bytes!("../../../soundbank/data/squeaky_weirdo/patches/bank0/fm.lwp").as_slice(),
     ] {
         assert_eq!(Patch::from_postcard(bytes).unwrap().reversed_envelopes, 0);
     }

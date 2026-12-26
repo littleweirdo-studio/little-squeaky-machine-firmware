@@ -114,7 +114,7 @@ fn generate_soundbank(root: &Path, name: &str, output: &Path) {
         filesystem.total_blocks() * BLOCK_SIZE as u32
     );
 
-    let patches_count = store_items(&mut filesystem, &root.join("patches"), "lwp", 0);
+    let patches_count = store_items(&mut filesystem, &root.join("patches/bank0"), "lwp", 0);
     assert!(patches_count <= 200, "More than 200 patches");
     for (bank, count) in waveform_counts.iter().copied().enumerate() {
         store_generated_bank(
@@ -206,11 +206,7 @@ fn validate_soundfont_sample_order(source: &Path) {
 }
 
 fn bank_directory(root: &Path, bank: u8) -> PathBuf {
-    if bank == 0 {
-        root.to_path_buf()
-    } else {
-        root.join(format!("bank{bank}"))
-    }
+    root.join(format!("bank{bank}"))
 }
 
 fn store_value(filesystem: &mut WeirdoFileSystem<MemoryStorage>, key: u32, data: &[u8]) {
@@ -256,6 +252,8 @@ fn store_items(
             }
             extension != "lwp"
                 || path
+                    .parent()
+                    .expect("Patch bank directory must have a parent")
                     .join("src")
                     .join(file.file_stem().expect("patch file stem"))
                     .with_extension("json")
@@ -327,7 +325,13 @@ mod tests {
         let data = fixture.0.join("data");
         for (name, value) in [("soundbank_x", 123i16), ("soundbank_y", 456i16)] {
             let root = data.join(name);
-            for directory in ["patches/src", "waveforms/src/bank0", "samples/src/bank0"] {
+            for directory in [
+                "patches/src",
+                "waveforms/src/bank0",
+                "waveforms/src/bank1",
+                "samples/src/bank0",
+                "samples/src/bank1",
+            ] {
                 fs::create_dir_all(root.join(directory)).unwrap();
             }
             fs::copy(
@@ -336,9 +340,17 @@ mod tests {
                 root.join("patches/src/basic_test.json"),
             )
             .unwrap();
-            for kind in ["waveforms", "samples"] {
+            fs::create_dir_all(root.join("patches/bank0")).unwrap();
+            fs::write(root.join("patches/bank0/stale.lwp"), b"stale").unwrap();
+            fs::write(root.join("patches/legacy.lwp"), b"legacy").unwrap();
+            for (kind, bank, sample) in [
+                ("waveforms", 0, value),
+                ("waveforms", 1, value + 1),
+                ("samples", 0, value),
+                ("samples", 1, value + 1),
+            ] {
                 let mut writer = hound::WavWriter::create(
-                    root.join(format!("{kind}/src/bank0/{name}.wav")),
+                    root.join(format!("{kind}/src/bank{bank}/{name}.wav")),
                     hound::WavSpec {
                         channels: 1,
                         sample_rate: 44_100,
@@ -348,7 +360,7 @@ mod tests {
                 )
                 .unwrap();
                 for _ in 0..600 {
-                    writer.write_sample(value).unwrap();
+                    writer.write_sample(sample).unwrap();
                 }
                 writer.finalize().unwrap();
             }
@@ -363,6 +375,15 @@ mod tests {
             let name = directory.file_name().unwrap().to_str().unwrap();
             let output = fixture.0.join(format!("{name}.bin"));
             generate_soundbank(directory, name, &output);
+
+            assert!(directory.join("patches/bank0/basic_test.lwp").is_file());
+            assert!(directory.join("waveforms/bank0/000_sample.raw").is_file());
+            assert!(directory.join("samples/bank0/000_sample.raw").is_file());
+            assert!(directory.join("waveforms/bank1/000_sample.raw").is_file());
+            assert!(directory.join("samples/bank1/000_sample.raw").is_file());
+            assert!(!directory.join("patches/basic_test.lwp").exists());
+            assert!(!directory.join("waveforms/000_sample.raw").exists());
+            assert!(!directory.join("samples/000_sample.raw").exists());
 
             let image = fs::read(output).unwrap();
             assert_eq!(image.len(), SOUNDBANK_SIZE as usize);
@@ -381,12 +402,28 @@ mod tests {
                     metadata.amount_of_waveforms,
                     metadata.amount_of_samples
                 ),
-                (1, 1, 1)
+                (1, 2, 2)
             );
             for key in [waveform_key(0, 0).unwrap(), sample_key(0, 0).unwrap()] {
                 assert_eq!(filesystem.read_key_value(key, &mut buffer).unwrap(), 1200);
                 assert_eq!(&buffer[..2], &value.to_le_bytes());
             }
+            for key in [waveform_key(1, 0).unwrap(), sample_key(1, 0).unwrap()] {
+                assert_eq!(filesystem.read_key_value(key, &mut buffer).unwrap(), 1200);
+                assert_eq!(&buffer[..2], &(value + 1).to_le_bytes());
+            }
+            let len = filesystem.read_key_value(0, &mut buffer).unwrap();
+            let patch = Patch::from_postcard(&buffer[..len as usize]).unwrap();
+            let source: Patch = serde_json::from_slice(
+                &fs::read(directory.join("patches/src/basic_test.json")).unwrap(),
+            )
+            .unwrap();
+            let mut expected = [0; 512];
+            assert_eq!(
+                &buffer[..len as usize],
+                postcard::to_slice(&source, &mut expected).unwrap()
+            );
+            assert_eq!(patch.name, source.name);
             let len = filesystem
                 .read_key_value(WAVEFORM_NAMES_KEY, &mut buffer)
                 .unwrap();
@@ -449,8 +486,9 @@ mod tests {
             SOUNDBANK_SIZE,
         );
         filesystem.format();
-        let path = format!("{}/data/squeaky_weirdo/patches", env!("CARGO_MANIFEST_DIR"));
-        let count = store_items(&mut filesystem, Path::new(&path), "lwp", 0);
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/squeaky_weirdo/patches");
+        let path = root.join("bank0");
+        let count = store_items(&mut filesystem, &path, "lwp", 0);
         assert_eq!(count, 145);
         let mut files: Vec<_> = read_dir(&path)
             .unwrap()
@@ -465,8 +503,7 @@ mod tests {
                 .unwrap();
             let patch = Patch::from_postcard(&buffer[..len as usize]).unwrap();
             let source = fs::read(
-                std::path::Path::new(&path)
-                    .join("src")
+                root.join("src")
                     .join(files[usize::from(index)].file_stem().unwrap())
                     .with_extension("json"),
             )
@@ -549,20 +586,20 @@ mod tests {
         let root = env!("CARGO_MANIFEST_DIR");
         store_items(
             &mut filesystem,
-            &PathBuf::from(format!("{root}/data/squeaky_weirdo/patches")),
+            &PathBuf::from(format!("{root}/data/squeaky_weirdo/patches/bank0")),
             "lwp",
             0,
         );
         store_items(
             &mut filesystem,
-            &PathBuf::from(format!("{root}/data/squeaky_weirdo/waveforms")),
+            &PathBuf::from(format!("{root}/data/squeaky_weirdo/waveforms/bank0")),
             "raw",
             200,
         );
         assert_eq!(
             store_items(
                 &mut filesystem,
-                &PathBuf::from(format!("{root}/data/squeaky_weirdo/samples")),
+                &PathBuf::from(format!("{root}/data/squeaky_weirdo/samples/bank0")),
                 "raw",
                 700
             ),
@@ -582,7 +619,7 @@ mod tests {
         let mut filesystem = WeirdoFileSystem::new(filesystem.storage, 0, SOUNDBANK_SIZE);
         for index in 16..100 {
             let expected = fs::read(format!(
-                "{root}/data/squeaky_weirdo/samples/{index:03}_sample.raw"
+                "{root}/data/squeaky_weirdo/samples/bank0/{index:03}_sample.raw"
             ))
             .unwrap();
             let mut actual = vec![0; expected.len()];

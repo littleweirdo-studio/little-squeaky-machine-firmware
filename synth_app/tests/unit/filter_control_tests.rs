@@ -80,8 +80,9 @@ fn tilt_changes_the_selected_filter_over_the_stationary_tilt_range() {
 #[test]
 fn existing_soundbank_patches_use_the_internal_filter() {
     for bytes in [
-        include_bytes!("../../../soundbank/data/squeaky_weirdo/patches/basic_test.lwp").as_slice(),
-        include_bytes!("../../../soundbank/data/squeaky_weirdo/patches/fm.lwp").as_slice(),
+        include_bytes!("../../../soundbank/data/squeaky_weirdo/patches/bank0/basic_test.lwp")
+            .as_slice(),
+        include_bytes!("../../../soundbank/data/squeaky_weirdo/patches/bank0/fm.lwp").as_slice(),
     ] {
         let patch = Patch::from_postcard(bytes).unwrap();
         assert!(!patch.external_filter);

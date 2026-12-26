@@ -178,6 +178,9 @@ and `soundbank/data/soundbank_y`. Each directory needs `patches/src` (JSON patch
 waveforms must each contain exactly 600 samples.
 Unused bank directories may be omitted. Files are sorted by name within each bank,
 and patch references are validated against that soundbank's contents.
+Generated patches are written to `patches/bank0`, and generated audio to
+`waveforms/bank0` through `bank4` and `samples/bank0` through `bank1`.
+Existing generated files in the old parent directories are not used or removed.
 
 The existing bank is in `soundbank/data/squeaky_weirdo`. Run
 `cd soundbank && cargo run` to build every bank. Each directory produces
