@@ -1,7 +1,4 @@
-#[path = "../src/encoder_navigation.rs"]
-mod encoder_navigation;
-
-use encoder_navigation::{EncoderNavigation, scroll};
+use lsm_app_common::encoder_navigation::{EncoderNavigation, scroll};
 
 #[test]
 fn follows_both_encoder_directions_and_ignores_bounce() {

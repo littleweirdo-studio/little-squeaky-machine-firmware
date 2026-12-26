@@ -10,7 +10,7 @@ use embedded_graphics_unicodefonts::MONO_6X10;
 use little_weirdo_gui::{DrawItem, splash::Splash};
 
 pub const WELCOME_SCREEN_SECONDS: u64 = 1;
-const LOGO: &[u8; 512] = include_bytes!("data/logo.img");
+const LOGO: &[u8; 512] = include_bytes!("logo.img");
 
 pub fn draw_welcome<D>(display: &mut D, version: &str, id: &str) -> Result<(), D::Error>
 where

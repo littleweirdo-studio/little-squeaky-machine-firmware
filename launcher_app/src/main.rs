@@ -1,16 +1,10 @@
 #![no_std]
 #![no_main]
 
-#[path = "../../synth_app/src/app_image.rs"]
-mod app_image;
-#[path = "../../synth_app/src/boot_selection.rs"]
-mod boot_selection;
-#[path = "../../firmware_performance/src/encoder_navigation.rs"]
-mod encoder_navigation;
 mod launcher_menu;
 mod launcher_splash;
-#[path = "../../synth_app/src/welcome.rs"]
-mod welcome;
+mod rainbow_task;
+use lsm_app_common::{boot_selection, encoder_navigation, welcome};
 
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Instant, Timer};
@@ -28,6 +22,7 @@ use esp_bootloader_idf::partitions::AppPartitionSubType;
 use esp_hal::{
     flash::{Config as FlashConfig, Flash},
     gpio::{Input, InputConfig, Pull},
+    rmt::{Rmt, RmtConfig},
     system::software_reset,
     timer::timg::TimerGroup,
 };
@@ -138,6 +133,39 @@ async fn main(_spawner: Spawner) {
         }
     }
     let mut menu = launcher_menu::LauncherMenu::new(available);
+    let rmt = match Rmt::new(peripherals.RMT, RmtConfig::default()) {
+        Ok(rmt) => Some(rmt),
+        Err(error) => {
+            esp_println::println!("launcher RMT initialization failed: {error:?}");
+            None
+        }
+    };
+    let mut led_strip = if let Some(rmt) = rmt.as_ref() {
+        match rainbow_task::initialize(
+            rmt,
+            (
+                peripherals.RMT_CH0,
+                peripherals.RMT_CH1,
+                peripherals.RMT_CH2,
+                peripherals.RMT_CH3,
+                peripherals.RMT_CH4,
+                peripherals.RMT_CH5,
+                peripherals.RMT_CH6,
+                peripherals.RMT_CH7,
+            ),
+            peripherals.GPIO21,
+        ) {
+            Ok(led_strip) => Some(led_strip),
+            Err(error) => {
+                esp_println::println!("launcher rainbow task initialization failed: {error:?}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let mut rainbow = rainbow_task::RainbowAnimation::new();
+    let mut next_rainbow_frame = welcome_deadline;
     let style = MonoTextStyle::new(&MONO_6X10, BinaryColor::On);
     let mut pressed_samples = 0u8;
     let mut pressed = false;
@@ -145,6 +173,7 @@ async fn main(_spawner: Spawner) {
     loop {
         if welcome_visible && Instant::now() >= welcome_deadline {
             welcome_visible = false;
+            next_rainbow_frame = Instant::now();
             redraw = true;
         }
         if redraw {
@@ -180,6 +209,7 @@ async fn main(_spawner: Spawner) {
         if let Some(clockwise) = encoder.update(encoder_a.is_high(), encoder_b.is_high()) {
             if welcome_visible {
                 welcome_visible = false;
+                next_rainbow_frame = Instant::now();
             } else {
                 menu.scroll(clockwise);
             }
@@ -193,11 +223,19 @@ async fn main(_spawner: Spawner) {
                 let selected = menu.selected();
                 if welcome_visible {
                     welcome_visible = false;
+                    next_rainbow_frame = Instant::now();
                 } else if !available[selected] {
                     status = "App unavailable";
                 } else {
                     match boot_selection::select_app(&mut flash, apps[selected]) {
                         Ok(()) => {
+                            if let Some(led_strip) = led_strip.as_mut() {
+                                if let Err(error) = rainbow.dim(led_strip) {
+                                    esp_println::println!(
+                                        "launcher rainbow dimming failed: {error:?}"
+                                    );
+                                }
+                            }
                             // GPIO0 is a boot strap pin; wait until M is released before reset.
                             while button.is_low() {
                                 Timer::after(Duration::from_millis(10)).await;
@@ -216,6 +254,24 @@ async fn main(_spawner: Spawner) {
         } else {
             pressed_samples = 0;
             pressed = false;
+        }
+        if !welcome_visible && Instant::now() >= next_rainbow_frame {
+            next_rainbow_frame = Instant::now() + rainbow_task::FRAME_INTERVAL;
+            let frame_failed = if let Some(led_strip) = led_strip.as_mut() {
+                if let Err(error) = rainbow.advance(led_strip) {
+                    esp_println::println!("launcher rainbow animation failed: {error:?}");
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            if frame_failed {
+                led_strip = None;
+                status = "LED UPDATE FAILED";
+                redraw = true;
+            }
         }
         Timer::after(Duration::from_millis(1)).await;
     }

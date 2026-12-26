@@ -1,6 +1,6 @@
 use alloc::string::String;
 
-pub(crate) fn percentage_bar(value: u8) -> String {
+pub fn percentage_bar(value: u8) -> String {
     let fill_steps = (value.min(100) as usize * 40 + 50) / 100;
     let fill_levels = [' ', '⢀', '⣀', '⣄', '⣤', '⣴', '⣶', '⣾', '⣿'];
     let mut bar = String::new();

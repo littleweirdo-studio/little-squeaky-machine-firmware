@@ -106,7 +106,7 @@ mod tests {
         },
         waveform_oscillator::WaveformOscillator,
     };
-    use std::sync::Arc;
+    use std::{sync::Arc, vec};
 
     #[test]
     fn key_ranges_cover_each_bank_without_colliding() {
@@ -167,8 +167,10 @@ mod tests {
 
     #[test]
     fn oscillator_plays_banked_slots_above_the_legacy_noise_index() {
-        let patch: Patch =
-            serde_json::from_slice(include_bytes!("../data/squeaky_weirdo/patches/src/basic_test.json")).unwrap();
+        let patch: Patch = serde_json::from_slice(include_bytes!(
+            "../../soundbank/data/squeaky_weirdo/patches/src/basic_test.json"
+        ))
+        .unwrap();
         let mut waveforms = BoxedWaveforms::new();
         assert!(waveforms.insert(255, BoxedWaveform::new(&[2, 0])));
         assert!(waveforms.insert(499, BoxedWaveform::new(&[3, 0])));
@@ -188,8 +190,10 @@ mod tests {
 
     #[test]
     fn patch_validation_rejects_empty_slots_in_a_sparse_collection() {
-        let mut patch: Patch =
-            serde_json::from_slice(include_bytes!("../data/squeaky_weirdo/patches/src/basic_test.json")).unwrap();
+        let mut patch: Patch = serde_json::from_slice(include_bytes!(
+            "../../soundbank/data/squeaky_weirdo/patches/src/basic_test.json"
+        ))
+        .unwrap();
         let mut waveforms = BoxedWaveforms::new();
         assert!(waveforms.insert(0, BoxedWaveform::new(&[1, 0])));
         assert!(waveforms.insert(99, BoxedWaveform::new(&[2, 0])));
@@ -208,8 +212,10 @@ mod tests {
 
     #[test]
     fn banked_voice_and_fm_settings_survive_patch_round_trip() {
-        let mut patch: Patch =
-            serde_json::from_slice(include_bytes!("../data/squeaky_weirdo/patches/src/basic_test.json")).unwrap();
+        let mut patch: Patch = serde_json::from_slice(include_bytes!(
+            "../../soundbank/data/squeaky_weirdo/patches/src/basic_test.json"
+        ))
+        .unwrap();
         for voice in &mut patch.voices {
             voice.soundbank_index = 0;
         }

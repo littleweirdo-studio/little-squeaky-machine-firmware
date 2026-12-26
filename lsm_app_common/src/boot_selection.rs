@@ -93,7 +93,7 @@ mod tests {
     fn partition_layout_is_aligned_nonoverlapping_and_fits_flash() {
         let mut ranges = std::vec::Vec::new();
         let mut app_subtypes = std::vec::Vec::new();
-        for line in include_str!("../partitions.csv").lines() {
+        for line in include_str!("../../synth_app/partitions.csv").lines() {
             if line.starts_with('#') || line.trim().is_empty() {
                 continue;
             }
@@ -233,7 +233,7 @@ mod tests {
                 Ok(AppPartitionSubType::Factory)
             );
             select_app(&mut flash, slot).unwrap();
-            crate::example_boot_selection::select_launcher(&mut flash).unwrap();
+            select_launcher(&mut flash).unwrap();
             assert_eq!(
                 OtaUpdater::new(&mut flash, &mut buffer)
                     .unwrap()
@@ -258,6 +258,6 @@ mod tests {
         }
         flash.erase(0x8000, 0x9000).unwrap();
         assert!(select_app(&mut flash, AppPartitionSubType::Ota0).is_err());
-        assert!(crate::example_boot_selection::select_launcher(&mut flash).is_err());
+        assert!(select_launcher(&mut flash).is_err());
     }
 }

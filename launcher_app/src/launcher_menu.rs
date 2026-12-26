@@ -6,7 +6,7 @@ use embedded_graphics::{
 };
 use embedded_icon::{
     NewIcon,
-    mdi::size24px::{MicrophoneVariant, Cat, Dog, Penguin, Piano, Wifi},
+    mdi::size24px::{Cat, Dog, MicrophoneVariant, Penguin, Piano, Wifi},
 };
 use little_weirdo_gui::{
     DrawItem, NO_ACTIVITY_EVENT, NO_MENU_EVENT, Navigatable,

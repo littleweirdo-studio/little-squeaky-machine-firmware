@@ -239,7 +239,7 @@ Also check sustained playback, MIDI responsiveness, and patch save/resume.
 
 ### Hardware-in-the-loop (ESP32-S3) synth performance tests
 
-The separate [`firmware_performance/`](firmware_performance/) application benchmarks Little
+The separate [`synth_performance_app/`](synth_performance_app/) application benchmarks Little
 Weirdo on the ESP32-S3.
 
 Install the ESP Rust toolchain and `espflash`,
@@ -263,24 +263,32 @@ The on-
 
 ## Tests
 
-Firmware unit tests are organized by module in [`synth_app/tests/unit/`](synth_app/tests/unit/). Run the host-compatible tests from the repository root:
+Firmware unit tests are organized by their owning packages. Run the host-compatible
+tests from the repository root:
 
 ```sh
-cargo test --offline --manifest-path synth_app/tests/synth-app-host/Cargo.toml
+cargo test --manifest-path lsm_app_common/Cargo.toml --features boot,soundbank
+cargo test --manifest-path synth_app/Cargo.toml --lib
+cargo test --manifest-path launcher_app/Cargo.toml --lib
+cargo test --manifest-path wifi_app/Cargo.toml --lib
+cargo test --manifest-path synth_performance_app/Cargo.toml --lib
 ```
 
-For an HTML coverage report, install `cargo-llvm-cov` and the LLVM tools for the
-stable toolchain, then run:
+The `lsm_app_common` crate holds code shared by the applications, including
+boot selection, display helpers, and the soundbank layout. Apps select the
+hardware-dependent modules they need with Cargo features.
+
+For an HTML report of the synth package's host-test coverage, install
+`cargo-llvm-cov` and the LLVM tools for the stable toolchain, then run:
 
 ```sh
 cargo +stable install cargo-llvm-cov
 rustup component add llvm-tools-preview --toolchain stable
-cargo +stable llvm-cov --offline --manifest-path synth_app/tests/synth-app-host/Cargo.toml --html --open
+cargo +stable llvm-cov --manifest-path synth_app/Cargo.toml --lib --html --open
 ```
 
-The report covers the modules included in the host test crate, not the entire
-synth_app or its hardware-specific behavior. Other test files in `synth_app/tests/unit/`
-are not currently included in this host crate.
+The report covers the synth modules included in its library tests, not the
+entire synth application or its hardware-specific behavior.
 
 ### LED hardware test from a macOS dev container
 

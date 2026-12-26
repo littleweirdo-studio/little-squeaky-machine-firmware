@@ -2,11 +2,7 @@
 #![no_main]
 
 mod display_text;
-mod encoder_navigation;
-#[path = "../../synth_app/src/progress_bar.rs"]
-mod progress_bar;
-#[path = "../../soundbank/src/layout.rs"]
-mod soundbank_layout;
+use lsm_app_common::{encoder_navigation, progress_bar, soundbank_layout};
 
 use alloc::{format, string::String, sync::Arc, vec, vec::Vec};
 use core::hint::black_box;

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="512" height="512" viewBox="0 0 512 512" xml:space="preserve">
+<desc>Created with Fabric.js 6.5.3</desc>
+<defs>
+</defs>
+<g transform="matrix(-0.0249 0.9009 -0.9996 -0.0277 256.6939 411.5374)"  >
+<path style="stroke: rgb(0,0,0); stroke-width: 20; stroke-dasharray: none; stroke-linecap: round; stroke-dashoffset: 0; stroke-linejoin: round; stroke-miterlimit: 4; fill: none; fill-rule: nonzero; opacity: 1;"  transform=" translate(-239.7147, -393.7635)" d="M 183.171 279.137 C 270.096 279.137 324.424 374.717 280.962 451.181 C 261.78 484.927 227.042 506.474 188.724 508.39" stroke-linecap="round" />
+</g>
+<g transform="matrix(1 0 0 1 257.4527 274.0492)"  >
+<path style="stroke: rgb(0,0,0); stroke-width: 20; stroke-dasharray: none; stroke-linecap: round; stroke-dashoffset: 0; stroke-linejoin: round; stroke-miterlimit: 4; fill: none; fill-rule: nonzero; opacity: 1;"  transform=" translate(-239.2915, -261.631)" d="M 126.202 297.294 L 127.416 222.636 L 351.568 226.008 L 352.381 300.626" stroke-linecap="round" />
+</g>
+<g transform="matrix(1 0 0 1 257.2488 105.8266)"  >
+<ellipse style="stroke: rgb(0,0,0); stroke-width: 11; stroke-dasharray: none; stroke-linecap: butt; stroke-dashoffset: 0; stroke-linejoin: miter; stroke-miterlimit: 4; fill: none; fill-rule: nonzero; opacity: 1;"  cx="0" cy="0" rx="44.188" ry="42.541" />
+</g>
+<g transform="matrix(1 0 0 1 257.6842 106.4916)"  >
+<ellipse style="stroke: none; stroke-width: 0; stroke-dasharray: none; stroke-linecap: butt; stroke-dashoffset: 0; stroke-linejoin: miter; stroke-miterlimit: 4; fill: rgb(0,0,0); fill-rule: nonzero; opacity: 1;"  cx="0" cy="0" rx="19.052" ry="19.816" />
+</g>
+<g transform="matrix(1 0 0 1 256.9677 178.1676)"  >
+<rect style="stroke: rgb(0,0,0); stroke-width: 5.5; stroke-dasharray: none; stroke-linecap: butt; stroke-dashoffset: 0; stroke-linejoin: miter; stroke-miterlimit: 4; fill: rgb(0,0,0); fill-rule: nonzero; opacity: 1;" vector-effect="non-scaling-stroke"  x="-3.8615" y="-52.665" rx="0" ry="0" width="7.723" height="105.33" />
+</g>
+<g transform="matrix(1 0 0 1 207.2092 292.1059)"  >
+<ellipse style="stroke: rgb(0,0,0); stroke-width: 8.5; stroke-dasharray: none; stroke-linecap: butt; stroke-dashoffset: 0; stroke-linejoin: miter; stroke-miterlimit: 4; fill: none; fill-rule: nonzero; opacity: 1;"  cx="0" cy="0" rx="16.184" ry="16.62" />
+</g>
+<g transform="matrix(1 0 0 1 312.7272 291.9566)"  >
+<ellipse style="stroke: rgb(0,0,0); stroke-width: 8.5; stroke-dasharray: none; stroke-linecap: butt; stroke-dashoffset: 0; stroke-linejoin: miter; stroke-miterlimit: 4; fill: none; fill-rule: nonzero; opacity: 1;"  cx="0" cy="0" rx="16.184" ry="16.62" />
+</g>
+<g transform="matrix(1 0 0 1 260.7852 360.0316)"  >
+<ellipse style="stroke: rgb(0,0,0); stroke-width: 17; stroke-dasharray: none; stroke-linecap: butt; stroke-dashoffset: 0; stroke-linejoin: miter; stroke-miterlimit: 4; fill: rgb(0,0,0); fill-rule: nonzero; opacity: 1;"  cx="0" cy="0" rx="16.184" ry="16.62" />
+</g>
+<g transform="matrix(1 0 0 1 408.2117 224.9736)"  >
+<path style="stroke: rgb(0,0,0); stroke-width: 20; stroke-dasharray: none; stroke-linecap: round; stroke-dashoffset: 0; stroke-linejoin: round; stroke-miterlimit: 4; fill: none; fill-rule: nonzero; opacity: 1;"  transform=" translate(-390.0505, -213.919)" d="M 412.65 166.411 L 425.874 178.262 L 423.338 239.003 L 405.038 261.427 L 354.227 260.623" stroke-linecap="round" />
+</g>
+<g transform="matrix(-1.0049 0 0 1 97.4375 221.9736)"  >
+<path style="stroke: rgb(0,0,0); stroke-width: 20; stroke-dasharray: none; stroke-linecap: round; stroke-dashoffset: 0; stroke-linejoin: round; stroke-miterlimit: 4; fill: none; fill-rule: nonzero; opacity: 1;"  transform=" translate(-390.0505, -213.919)" d="M 412.65 166.411 L 425.874 178.262 L 423.338 239.003 L 405.038 261.427 L 354.227 260.623" stroke-linecap="round" />
+</g>
+</svg>

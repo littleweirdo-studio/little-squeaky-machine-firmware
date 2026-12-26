@@ -1,3 +1,3 @@
 extern crate alloc;
 
-pub mod layout;
+pub use lsm_app_common::soundbank_layout as layout;

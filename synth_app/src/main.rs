@@ -8,9 +8,6 @@ use core::ptr::addr_of_mut;
 use crate::led::led_task;
 
 mod about_display;
-mod app_image;
-mod board;
-mod boot_selection;
 mod codec;
 mod audio_input;
 mod codec_filter_updates;
@@ -25,7 +22,6 @@ use synth::synth_loop;
 
 mod notifications;
 mod synth_update_queue;
-mod progress_bar;
 
 mod midi_uart;
 use midi_uart::midi_uart_task;
@@ -41,7 +37,6 @@ mod routing_control;
 mod voice_selection;
 
 mod oled;
-mod welcome;
 use crate::oled::oled_task;
 
 mod encoder;
@@ -51,8 +46,7 @@ mod keyboard_input;
 mod sensor_control;
 mod sensor_display;
 mod shared_flash;
-#[path = "../../soundbank/src/layout.rs"]
-mod soundbank_layout;
+use lsm_app_common::{board, boot_selection, progress_bar, soundbank_layout, welcome};
 mod patch_load;
 mod touch_matrix;
 use crate::keyboard_input::keyboard_input_task;

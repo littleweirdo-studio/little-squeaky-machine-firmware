@@ -4,25 +4,16 @@
 extern crate alloc;
 
 mod app_menu;
-#[path = "../../synth_app/src/board.rs"]
-mod board;
-#[path = "../../example_app/src/boot_selection.rs"]
-mod boot_selection;
 mod credentials;
-#[path = "../../firmware_performance/src/encoder_navigation.rs"]
-mod encoder_navigation;
 mod http;
 mod image;
 mod key_input;
 mod patch_upload;
 mod soundbank;
-#[path = "../../soundbank/src/layout.rs"]
-mod soundbank_layout;
 mod upload;
-#[path = "../../synth_app/src/welcome.rs"]
-mod welcome;
 mod wps;
 
+use lsm_app_common::{board, boot_selection, encoder_navigation, soundbank_layout, welcome};
 use alloc::{format, string::String};
 use core::sync::atomic::{AtomicU8, Ordering};
 use embassy_executor::Spawner;
@@ -82,7 +73,7 @@ const PAIR_FAILED: u8 = 3;
 const STORAGE_FAILED: u8 = 4;
 const CONNECTED: u8 = 5;
 const PAGE: &str = include_str!("index.html");
-const LOGO: &str = include_str!("../../../little-weirdo-gui/examples/logo.svg");
+const LOGO: &str = include_str!("logo.svg");
 
 esp_bootloader_esp_idf::esp_app_desc!();
 

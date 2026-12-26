@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+lsm_app_common = { path = "../lsm_app_common", features = ["soundbank"] }
 little_weirdo = { path = "../../little-weirdo" }
 little_weirdo_filesystem = { path = "../../little-weirdo-filesystem" }
 serde_json = "1.0.149"

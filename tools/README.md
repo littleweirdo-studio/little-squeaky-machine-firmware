@@ -32,7 +32,7 @@ patch/component results. Encoder 1 scrolls through the results.
 To build only the application:
 
 ```sh
-cd firmware_performance
+cd synth_performance_app
 cargo build --release --offline
 ```
 

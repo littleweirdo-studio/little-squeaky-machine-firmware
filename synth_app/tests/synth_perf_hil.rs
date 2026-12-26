@@ -2,8 +2,7 @@
 #![no_main]
 
 extern crate alloc;
-#[path = "../../soundbank/src/layout.rs"]
-mod soundbank_layout;
+use lsm_app_common::soundbank_layout;
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
