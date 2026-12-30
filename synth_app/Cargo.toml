@@ -14,6 +14,7 @@ esp-backtrace = { version = "0.21.0", features = ["panic-handler", "println", "e
 embassy-executor = { version = "0.10.0", features = [] }
 embassy-time     = "0.5.1"
 embassy-sync = "0.9.0"
+embassy-sync-i2c = { package = "embassy-sync", version = "0.8.0" }
 esp-alloc        = { version = "0.12.0", features = ["esp32s3"]}
 
 critical-section = "1.2.0"

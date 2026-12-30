@@ -25,7 +25,7 @@ pub async fn tilt_task(i2c_bus: &'static I2c1Bus) {
     let i2c_dev = I2cDevice::new(i2c_bus);
     let mut stk8321 = STK8321::new(i2c_dev);
     loop {
-        match stk8321.ready().await {
+        match stk8321.is_ready().await {
             Ok(true) => {}
             Ok(false) => {
                 println!("STK8321 is not ready");

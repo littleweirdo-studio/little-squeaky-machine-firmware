@@ -268,7 +268,8 @@ pub async fn mapping_task(storage: SharedFlash) {
         storage,
         crate::soundbank_layout::SOUNDBANK_OFFSET,
         crate::soundbank_layout::SOUNDBANK_SIZE,
-    );
+    )
+    .expect("failed to initialize soundbank filesystem");
     let mut patch_save_buffer = [0u8; 512];
     //C4
     let base = 36;

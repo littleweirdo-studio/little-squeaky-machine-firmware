@@ -64,11 +64,11 @@ use crate::tilt::tilt_task;
 use core::sync::atomic::{AtomicBool, AtomicU32};
 use embassy_executor::Spawner;
 use embassy_sync::{
-    blocking_mutex::raw::{CriticalSectionRawMutex, NoopRawMutex},
+    blocking_mutex::raw::CriticalSectionRawMutex,
     channel::Channel,
-    mutex::Mutex,
     pubsub::{PubSubChannel, Publisher},
 };
+use embassy_sync_i2c::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
 use embassy_time::{Duration, Timer};
 use esp_alloc::heap_allocator;
 use esp_backtrace as _;

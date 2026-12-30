@@ -17,7 +17,6 @@ use embedded_graphics::primitives::{
 };
 use embedded_graphics::text::Text;
 use embedded_graphics_unicodefonts::MONO_6X10;
-use embedded_graphics_unicodefonts::MONO_7X14_BOLD;
 use embedded_graphics_unicodefonts::MONO_8X13;
 use embedded_icon::mdi::size24px::AirFilter;
 use embedded_icon::mdi::size24px::Application;
@@ -2145,7 +2144,8 @@ pub async fn oled_task(i2c_bus: &'static I2c1Bus, storage: SharedFlash) {
         storage,
         crate::soundbank_layout::SOUNDBANK_OFFSET,
         crate::soundbank_layout::SOUNDBANK_SIZE,
-    );
+    )
+    .expect("failed to initialize soundbank filesystem");
 
     let mut buf = vec![0u8; 256];
 

@@ -251,7 +251,8 @@ pub async fn synth_loop(storage: SharedFlash) {
         storage,
         crate::soundbank_layout::SOUNDBANK_OFFSET,
         crate::soundbank_layout::SOUNDBANK_SIZE,
-    );
+    )
+    .expect("failed to initialize soundbank filesystem");
 
     let mut settings_buffer = vec![0u8; 512];
     let settings_len = filesystem

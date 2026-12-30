@@ -434,7 +434,8 @@ mod tests {
         );
         report!("Loading soundbank from 0x{SOUNDBANK_OFFSET:08x}");
         let storage = FlashStorage::new(peripherals.FLASH);
-        let mut filesystem = WeirdoFileSystem::new(storage, SOUNDBANK_OFFSET, SOUNDBANK_SIZE);
+        let mut filesystem = WeirdoFileSystem::new(storage, SOUNDBANK_OFFSET, SOUNDBANK_SIZE)
+            .unwrap_or_else(|error| fail!("Failed to initialize soundbank filesystem: {error:?}"));
         let bytes = read_soundbank_value(&mut filesystem, soundbank_layout::SOUNDBANK_SETTINGS_KEY);
         let soundbank: SoundBank = postcard::from_bytes(&bytes)
             .unwrap_or_else(|error| fail!("Failed to decode soundbank metadata: {error:?}"));
