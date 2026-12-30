@@ -104,9 +104,9 @@ fn generate_soundbank(root: &Path, name: &str, output: &Path) {
     println!("\nCreate filesystem en store generated optimized data. \n");
 
     let storage = MemoryStorage::new(SOUNDBANK_SIZE as usize);
-    let mut filesystem: WeirdoFileSystem<MemoryStorage> =
-        WeirdoFileSystem::new(storage, 0, SOUNDBANK_SIZE);
-    filesystem.format();
+    let mut filesystem = WeirdoFileSystem::new(storage, 0, SOUNDBANK_SIZE)
+        .expect("SOUNDBANK_SIZE must be a valid filesystem size");
+    filesystem.format().expect("Failed to format filesystem");
 
     println!(
         "total block ({}) = {} B",
@@ -178,7 +178,7 @@ fn generate_soundbank(root: &Path, name: &str, output: &Path) {
     println!("name = {}", patch.name);
 
     // export to disk
-    let mut data = filesystem.storage;
+    let data = filesystem.storage;
     let mut file = File::create(output)
         .unwrap_or_else(|error| panic!("Unable to create {}: {error}", output.display()));
     file.write_all(data.dump()).expect("Unable to write data");
@@ -388,8 +388,8 @@ mod tests {
             let image = fs::read(output).unwrap();
             assert_eq!(image.len(), SOUNDBANK_SIZE as usize);
             let mut storage = MemoryStorage::new(image.len());
-            storage.load(&image);
-            let mut filesystem = WeirdoFileSystem::new(storage, 0, SOUNDBANK_SIZE);
+            storage.load(&image).unwrap();
+            let mut filesystem = WeirdoFileSystem::new(storage, 0, SOUNDBANK_SIZE).unwrap();
             let mut buffer = [0; 1200];
             let len = filesystem
                 .read_key_value(SOUNDBANK_SETTINGS_KEY, &mut buffer)
@@ -438,8 +438,9 @@ mod tests {
             MemoryStorage::new(SOUNDBANK_SIZE as usize),
             0,
             SOUNDBANK_SIZE,
-        );
-        filesystem.format();
+        )
+        .unwrap();
+        filesystem.format().unwrap();
         let mut expected = [0u8; 1200];
         for bank in 0..5 {
             for slot in 0..100 {
@@ -484,8 +485,9 @@ mod tests {
             MemoryStorage::new(SOUNDBANK_SIZE as usize),
             0,
             SOUNDBANK_SIZE,
-        );
-        filesystem.format();
+        )
+        .unwrap();
+        filesystem.format().unwrap();
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/squeaky_weirdo/patches");
         let path = root.join("bank0");
         let count = store_items(&mut filesystem, &path, "lwp", 0);
@@ -581,8 +583,9 @@ mod tests {
             MemoryStorage::new(SOUNDBANK_SIZE as usize),
             0,
             SOUNDBANK_SIZE,
-        );
-        filesystem.format();
+        )
+        .unwrap();
+        filesystem.format().unwrap();
         let root = env!("CARGO_MANIFEST_DIR");
         store_items(
             &mut filesystem,
@@ -616,7 +619,8 @@ mod tests {
         );
         assert!(filesystem.amount_of_used_blocks() * u32::from(BLOCK_SIZE) > 0x0040_0000);
         assert!(filesystem.amount_of_free_blocks() > 0);
-        let mut filesystem = WeirdoFileSystem::new(filesystem.storage, 0, SOUNDBANK_SIZE);
+        let mut filesystem =
+            WeirdoFileSystem::new(filesystem.storage, 0, SOUNDBANK_SIZE).unwrap();
         for index in 16..100 {
             let expected = fs::read(format!(
                 "{root}/data/squeaky_weirdo/samples/bank0/{index:03}_sample.raw"

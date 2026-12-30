@@ -7,7 +7,7 @@ edition = "2024"
 lsm_app_common = { path = "../lsm_app_common", features = ["boot", "welcome"] }
 embedded-graphics = "0.8.2"
 embedded-icon = { version = "0.0.1" }
-little_weirdo_gui = { path = "../../little-weirdo-gui" }
+little_weirdo_gui = { version="0.2.0" }
 
 [dev-dependencies]
 critical-section = { version = "1.2.0", features = ["std"] }

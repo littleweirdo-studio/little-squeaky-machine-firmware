@@ -48,7 +48,9 @@ pub fn generate_waveforms(source: &Path, destination: &Path) -> Vec<String> {
     let now = SystemTime::now();
     let _since_unix_epoch = now.duration_since(UNIX_EPOCH).unwrap();
 
-    let tera = Tera::new("templates/**/*").expect("Failed to load templates");
+    let mut tera = Tera::new();
+    tera.load_from_glob("templates/**/*")
+        .expect("Failed to load templates");
     let mut context = Context::new();
     let mut entries = Vec::new();
     let mut waveform_names = Vec::new();
