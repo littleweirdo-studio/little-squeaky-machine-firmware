@@ -1,0 +1,68 @@
+{
+  "skills": {
+    "antislop": {
+      "commit": "52d3fb00f8a7b66d34e0fdafd381920914e59c41",
+      "computedHash": "f54243f95f8fae248ff5c0f61227f1f47a455c6a9236a5a6b7bf46736905d86f",
+      "skillPath": "skills/antislop/SKILL.md",
+      "source": "miqdadbadjuber/anti-slop",
+      "sourceType": "github"
+    },
+    "antislop-code": {
+      "commit": "52d3fb00f8a7b66d34e0fdafd381920914e59c41",
+      "computedHash": "c782f8d4f928b792d3d2326db7d6ddcda01606242c1d8bca5822aa3af3581155",
+      "skillPath": "skills/antislop-code/SKILL.md",
+      "source": "miqdadbadjuber/anti-slop",
+      "sourceType": "github"
+    },
+    "antislop-copywriting": {
+      "commit": "52d3fb00f8a7b66d34e0fdafd381920914e59c41",
+      "computedHash": "a962d0633adffc3dd03737c03c5d6ff0e4b77a13106752fd223849303130b0bd",
+      "skillPath": "skills/antislop-copywriting/SKILL.md",
+      "source": "miqdadbadjuber/anti-slop",
+      "sourceType": "github"
+    },
+    "antislop-human": {
+      "commit": "52d3fb00f8a7b66d34e0fdafd381920914e59c41",
+      "computedHash": "7561c302dc787bc69b9f311e27dd2e9ca20d1e2555f07092399916fbf52ce879",
+      "skillPath": "skills/antislop-human/SKILL.md",
+      "source": "miqdadbadjuber/anti-slop",
+      "sourceType": "github"
+    },
+    "antislop-layoutmobile": {
+      "commit": "52d3fb00f8a7b66d34e0fdafd381920914e59c41",
+      "computedHash": "6a444f479a0cc5900ee445202cef32d3d06eda07de1804dfa5c57d230263574f",
+      "skillPath": "skills/antislop-layoutmobile/SKILL.md",
+      "source": "miqdadbadjuber/anti-slop",
+      "sourceType": "github"
+    },
+    "antislop-pixel": {
+      "commit": "52d3fb00f8a7b66d34e0fdafd381920914e59c41",
+      "computedHash": "b0a7f69dee29de761a4931ae3ab6e0e1a9bf7294f8fcb462e2bd8ca69b805636",
+      "skillPath": "skills/antislop-pixel/SKILL.md",
+      "source": "miqdadbadjuber/anti-slop",
+      "sourceType": "github"
+    },
+    "antislop-ui": {
+      "commit": "52d3fb00f8a7b66d34e0fdafd381920914e59c41",
+      "computedHash": "ccf43c7809017112bbeefad6a55fcf0d990e7d9bd7a820a1c59c47d1f07f42a1",
+      "skillPath": "skills/antislop-ui/SKILL.md",
+      "source": "miqdadbadjuber/anti-slop",
+      "sourceType": "github"
+    },
+    "rust-skills": {
+      "commit": "0e94a9e517cb2539bfd30694f5d785f610c27374",
+      "computedHash": "eb4cf75480d31d48bd1ff4f4ac7d9eabe19b50e294d3166fc558b9d8adf526c4",
+      "skillPath": "SKILL.md",
+      "source": "leonardomso/rust-skills",
+      "sourceType": "github"
+    },
+    "writing-clearly-and-concisely-dutch": {
+      "commit": "f8cc3440b019e68f97ee11396dc0286f7bd50f08",
+      "computedHash": "be780a5d0adc3a39dff06a2e6619322a830dfd9789dc422f4cd2bd59e66a66c6",
+      "skillPath": "skills/writing-clearly-and-concisely-dutch/SKILL.md",
+      "source": "lboshuizen/dutch-style-guide",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

@@ -8,7 +8,7 @@
 .DS_Store
 little_squeaky_machine_data_image.bin
 .venv
-skills-lock.json
 design/docs/MANUAL.md
 *.lwp
 *.raw
+test_app

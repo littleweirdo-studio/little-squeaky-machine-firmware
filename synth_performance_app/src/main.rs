@@ -507,7 +507,7 @@ async fn main(_spawner: Spawner) {
         storage,
         soundbank_layout::SOUNDBANK_OFFSET,
         soundbank_layout::SOUNDBANK_SIZE,
-    );
+    ).expect("failed to initialize soundbank filesystem");
 
     let buf = read_soundbank_value(&mut filesystem, soundbank_layout::SOUNDBANK_SETTINGS_KEY);
     let sound_bank: SoundBank = postcard::from_bytes(&buf).expect("invalid soundbank metadata");

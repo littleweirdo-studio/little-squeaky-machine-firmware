@@ -1,15 +1,13 @@
+include = ["esp-config.toml"]
+
 [target.xtensa-esp32s3-none-elf]
 runner = "sh ../build_run_performance.sh"
-
-[env]
-ESP_LOG="info"
 
 [build]
 rustflags = [
   "-C", "link-arg=-Tlinkall.x",
   "-C", "link-arg=-nostartfiles",
 ]
-
 
 target = "xtensa-esp32s3-none-elf"
 
