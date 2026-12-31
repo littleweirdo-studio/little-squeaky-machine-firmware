@@ -1,6 +1,7 @@
 #![cfg_attr(not(test), no_std)]
 #![cfg(test)]
 
+mod boot_selection;
 mod launcher_menu;
 mod launcher_splash;
 
