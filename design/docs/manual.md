@@ -1,36 +1,74 @@
 # User manual
 
+Have fun! Squeakiness comes in waves — do not forget: §QυεΛΛΛΛκκ Cαη ħαρρεη α⊥ αηψ тıмε!
+
 ## Application launcher
 
-The launcher shows the synth's splash screen, then lists the synthesizer and five
-optional app slots. Turn encoder 4 or press `M` to dismiss the splash early.
-Turn encoder 4 to scroll the wrapping menu and press `M` to start an app.
-Empty or invalid slots are marked `N/A` and cannot be
-started. Once selected, an app starts again after power-off or reset. In the
-synth, choose **APP LAUNCHER** from the main menu to restart into the launcher.
-This discards unsaved synth changes. SAMPLER (app 2) contains an example application;
-press `M` there to return to the launcher. WIFI (app 3) can upload compatible
-app images and back up or restore the complete soundbank over a trusted Wi-Fi
-network; its HTTP page also lists soundbank contents, including patch and
-waveform names and sample bank/slot IDs. The page is unauthenticated and
-unencrypted. Waveform thumbnails load while scrolling; select a patch to
-download it as JSON.
-Patch JSON uploads use the next empty slot; restart the synth to use them.
-Back up the soundbank first, because interrupted flash writes can damage it.
-Restoring a soundbank
-replaces saved patches; an interrupted restore can leave it unusable. Press
-keypad key `1` then press the router's WPS button, or use encoder 4 and `M` to
-select **WPS** from the Wi-Fi app menu. Select **STATUS** to view connection
-state and IP address; press `M` on that screen to return to the menu. Select
-**APP LAUNCHER** and press `M` to return to the launcher. The app saves the
-network and reconnects after restart. See the installation and operation guide
-linked from the repository README for security and upload instructions. Other
-apps must implement their own return action; installing a valid image does not
-prove that they do so.
+The launcher lists **LITTLE WEIRDO**, EXAMPLE, WIFI, and three more app slots.
+All LEDs light in rainbow colors. Turn encoder 4 or press `M` to dismiss the
+splash screen. Turn encoder 4 to choose an app, then press `M` to start it.
+Slots marked `N/A` cannot be started. The selected app starts again after a
+reset or power cycle.
 
-This manual explains the menu items and parameters of the Little Squeaky Machine. Press the main menu key (`M`) to open the menu, turn encoder 4 to browse, and press `M` again to select an item.
+```ruby
+               │ X               │ X                     │ X               │ SCROLL APPS
+               │                 │     ╭────────────╮    │                 │
+│              │                 │     │  LAUNCHER  │    │                 │        ↓     │
+│             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮     ╭═M═╮   │
+│             │◉│               │◉│    │            │   │◉│               │◉│     │░░░│   │
+│             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯     ╰▀▀▀╯   │
+│            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮      │
+│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │      │
+│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯      │
+               │ X               │ X                     │ X               │ X
+```
 
-While the main menu is open, encoders 1–3 adjust headphone volume, filter cutoff, and filter resonance or shelf gain; encoder 4 scrolls through items.
+## Wi-Fi app
+
+Select WIFI in the launcher. Turn encoder 4 to browse the menu and press `M` to
+select an item.
+
+```ruby
+               │ X               │ X                     │ X               │ SCROLL MENU
+               │                 │     ╭────────────╮    │                 │
+│              │                 │     │    WIFI    │    │                 │        ↓     │
+│             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮     ╭═M═╮   │
+│             │◉│               │◉│    │            │   │◉│               │◉│     │░░░│   │
+│             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯     ╰▀▀▀╯   │
+│            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮      │
+│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │      │
+│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯      │
+               │ WPS             │ X                     │ X               │ X
+```
+
+To connect, press keypad 1 or select **WPS**, then press the router's WPS
+button. Select **STATUS** to see the connection and IP address; press `M` to
+return to the menu. The app saves the network and reconnects after restart.
+Select **APP LAUNCHER** to return to the launcher.
+
+Open the displayed IP address in a browser to upload apps or back up and restore
+soundbanks and patches. Use only a trusted network because the page has no
+authentication and uses unencrypted HTTP.
+
+Back up the soundbank before writing to it. Restoring a soundbank replaces
+saved patches. Interrupted writes or restores can damage the soundbank or make
+it unusable.
+
+See the installation and operation guide linked from the repository README for
+upload instructions.
+
+## Little Weirdo
+
+Select LITTLE WEIRDO in the launcher to start the synth. Press `M` to open the
+menu, turn encoder 4 to browse, and press `M` again to select an item. Select
+**APP LAUNCHER** to return to the launcher; unsaved synth changes are lost.
+
+With the main menu open:
+
+- Encoder 1 adjusts headphone volume.
+- Encoder 2 adjusts filter cutoff.
+- Encoder 3 adjusts filter resonance or shelf gain.
+- Encoder 4 scrolls through menu items.
 
 ```ruby
                │ HEADPHONES      │ FILTER CUTOFF         │ RES. / GAIN     │ SCROLL ITEMS
@@ -47,17 +85,19 @@ While the main menu is open, encoders 1–3 adjust headphone volume, filter cuto
 
 ### Controls and display
 
-When a menu item is selected, the display shows its adjustable parameters and the encoders assigned to them.
+When you select a menu item, the display shows its adjustable parameters and the encoders assigned to them.
 
-The drawings show the controls used in each screen. An X means that the control is unused.
+The drawings show the controls used on each screen. An X means that the control is unused.
 
-Keypad keys 3 and 4 shift the keyboard from two octaves below to three octaves above its starting position.
+Keypad 3 and keypad 4 shift the keyboard from two octaves below to three octaves above its starting position.
 
 Note keys glow dimly in the selected color when idle and brighten when played. Their idle brightness is set to 10% of the selected LED brightness.
 
 The assigned encoder LEDs use the selected LED color. Unused encoders are dim red. LED brightness and on/off settings apply to all encoder LEDs.
 
-Keypad keys 1 and 2 light in the selected color when their menu actions are available. For on/off controls, green means enabled and red means disabled. Keypad keys 3 and 4 use a contrasting color other than red or green. They use darker shades for lower octaves and brighter shades for higher octaves.
+Keypads 1 and 2 light in the selected color when their menu actions are available. The screen text confirms whether an on/off control is enabled or disabled. A green light is enabled and a red light is disabled. Do not rely on color alone.
+
+Keypads 3 and 4 use a contrasting color other than red or green. Their shades become darker for lower octaves and brighter for higher octaves.
 
 For example, the Delay effect screen works like this:
 
@@ -71,7 +111,7 @@ For example, the Delay effect screen works like this:
 ╰────────────────────╯
 ```
 
-Have fun! Squeakiness comes in waves — do not forget: §QυεΛΛΛΛκκ Cαη ħαρρεη α⊥ αηψ тıмε!
+Adjust the controls, play a note, and listen for the change.
 
 ## Patch
 
@@ -113,11 +153,19 @@ Select **VOICES** in the main menu. Encoders 1–4 adjust waveform, glide, noise
                │ SELECT VOICE*   │ TOGGLE VOICE PAGE     │ - 1 OCTAVE      │ + 1 OCTAVE
 ```
 
-The selected waveform appears as bank:slot on the display. Turning the waveform encoder moves across populated slots in all five banks, skipping empty slots and wrapping at either end. FM and LFO waveform controls behave the same way. Glide Off disables glide. Noise can be Off, White, Pink, or Brown. When noise is selected, waveform and glide do not affect the resulting sound. Gain ranges from 0 to 100%, and oscillator groups are mixed with these gain settings.
+The display identifies the selected waveform by bank and slot. Turning the
+waveform encoder moves through populated slots in all five banks. It skips empty
+slots and wraps at either end. FM and LFO waveform controls work the same way.
+
+Glide Off disables glide. Noise can be Off, White, Pink, or Brown. Selecting
+noise makes the waveform and glide controls inactive. Gain ranges from 0 to
+100%. The gain settings determine how much each oscillator group contributes to
+the mixed sound.
 
 The Voices pages are unavailable for sample patches; the display shows a message instead.
 
-*Keypad 1 switches voice groups in Mono, BiPoly, and QuadPoly when FM is disabled. It selects carrier/modulator in FM.
+In Mono, BiPoly, and QuadPoly, keypad 1 switches voice groups when FM is off.
+In FM mode, keypad 1 selects the carrier or modulator waveform.
 
 When FM is disabled, voice selection depends on the machine mode:
 
@@ -134,7 +182,13 @@ In FM mode, keypad 1 selects the carrier or modulator waveform. Encoder 1 change
 
 Press keypad 2 to switch between the main Voices page and the tuning page. The main page is shown when entering Voices.
 
-On the tuning page, encoder 1 adjusts semitone detune and encoder 2 adjusts frequency detune in Hz. Both range from -128 to 127 in steps of 1. In FM mode, they tune the carriers regardless of the selected waveform. Encoder 3 adjusts the modulator frequency ratio, a multiplier of the carrier frequency, and encoder 4 adjusts modulation depth in Hz. Outside FM, encoders 3 and 4 are unused.
+On the tuning page, encoder 1 adjusts semitone detune. Encoder 2 adjusts
+frequency detune in Hz. Both controls range from -128 to 127 in steps of 1. In
+FM mode, they tune the carriers regardless of the selected waveform.
+
+Encoder 3 adjusts the modulator frequency ratio. This is a multiplier of the
+carrier frequency. Encoder 4 adjusts modulation depth in Hz. Outside FM mode,
+encoders 3 and 4 are unused.
 
 Keypad 1 continues to select the voice group or FM waveform where available. Tuning changes affect held notes immediately and are saved with the patch. An oscillator is silent if its resulting pitch is outside the supported frequency range until the pitch becomes supported again.
 
@@ -314,7 +368,22 @@ Panning ranges from left to right with a center position. Currently, changes mad
 
 ### Input Mix
 
-Select **INPUT MIX** separately from Sound Mix. Encoder 1 selects Off, SoftwareNoEffects (`SW No FX`), SoftwareEffects (`SW Effects`), or Codec input mixing; encoder 2 selects Mic or Line; encoder 3 adjusts the displayed gain. SoftwareNoEffects mixes the stereo input after the synth effects. SoftwareEffects averages the input channels to mono and mixes them before the synth effects, gain, and pan. Codec mixes input in the codec. With Mic selected, key 1 switches encoder 3 between microphone preamp and ADC gain, and encoder 4 adjusts the microphone bias voltage. With Line selected, encoder 3 adjusts the line ADC gain; key 1 and encoder 4 have no effect.
+Select **INPUT MIX** separately from **SOUND MIX**.
+
+The mixing mode determines where the external input enters the signal path:
+
+- **Off** disables external input.
+- **SoftwareNoEffects** (`SW No FX`) mixes the stereo input after the synth effects.
+- **SoftwareEffects** (`SW Effects`) averages the input channels to mono, then
+  mixes them before the synth effects, gain, and pan.
+- **Codec** mixes the input in the codec.
+
+Encoder 1 selects the mixing mode. Encoder 2 selects Mic or Line. Encoder 3
+adjusts the displayed gain.
+
+With Mic selected, keypad 1 switches encoder 3 between microphone preamp gain
+and ADC gain. Encoder 4 adjusts the microphone bias voltage. With Line selected,
+encoder 3 adjusts the line ADC gain. Keypad 1 and encoder 4 have no effect.
 
 
 
@@ -339,12 +408,14 @@ The display shows the applied settings, not pending changes. **ERROR** indicates
 
 ### Noise Gate
 
-Select **NOISE GATE** from the main menu. Key 1 toggles the
-input gate, key 2 toggles the independent synth gate, and encoder 1 adjusts
-their shared opening threshold from 0 to -90 dBFS in 3 dB steps
-(clockwise raises the threshold). The key lights show green when a gate is on
-and red when it is off. Both gates start off in older patches; their
-settings are saved with the current patch. The input gate works only in the two
+Select **NOISE GATE** from the main menu. Keypad 1 toggles the
+input gate. Keypad 2 toggles the independent synth gate. Encoder 1 adjusts
+their shared opening threshold from 0 to -90 dBFS in 3 dB steps.
+Turning clockwise raises the threshold.
+
+The keypad lights show green when a gate is on and red when it is off. The
+screen text also confirms the gate state. Both gates start off in older patches;
+their settings are saved with the current patch. The input gate works only in the two
 software input modes, before mixing and effects; Codec input bypasses it. The
 synth gate acts on the voices before the shared effects, leaving effect tails
 and input independent. Gates quiet low-level passages but do not remove noise
@@ -497,6 +568,25 @@ Select **ABOUT** in the main menu to show the firmware version and the machine's
                │ X               │ X                     │ X               │ X
                │                 │     ╭────────────╮    │                 │
 │              │                 │     │   ABOUT    │    │                 │           │
+│             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
+│             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
+│             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
+│            ╭─1─╮ ╭───╮ ╭───╮ ╭─2─╮ ╭───╮ ╭───╮ ╭───╮ ╭─3─╮ ╭───╮ ╭───╮ ╭─4─╮ ╭───╮ ╭───╮   │
+│            │░░░│ │   │ │   │ │░░░│ │   │ │   │ │   │ │░░░│ │   │ │   │ │░░░│ │   │ │   │   │
+│            ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯ ╰─┳─╯ ╰▀▀▀╯ ╰▀▀▀╯   │
+               │ X               │ X                     │ - 1 OCTAVE      │ + 1 OCTAVE
+```
+
+### App launcher
+
+Unsaved synth changes are lost.
+
+Select **APP LAUNCHER** in the main menu to open the application launcher.
+
+```ruby
+               │ X               │ X                     │ X               │ X
+               │                 │     ╭────────────╮    │                 │
+│              │                 │     │APP LAUNCHER│    │                 │           │
 │             ╭┻╮               ╭┻╮    │            │   ╭┻╮               ╭┻╮        ╭═M═╮   │
 │             │◉│               │◉│    │            │   │◉│               │◉│        │░░░│   │
 │             ╰─╯               ╰─╯    ╰────────────╯   ╰─╯               ╰─╯        ╰▀▀▀╯   │
