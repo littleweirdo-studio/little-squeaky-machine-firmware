@@ -278,8 +278,11 @@ cargo test --manifest-path synth_performance_app/Cargo.toml --lib
 ```
 
 The `lsm_app_common` crate holds code shared by the applications, including
-boot selection, display helpers, and the soundbank layout. Apps select the
-hardware-dependent modules they need with Cargo features.
+boot selection, encoder navigation, display helpers, and the soundbank layout.
+Enable `boot` for partition selection, `soundbank` for the shared serialized
+layout, and `welcome` for the welcome display; the remaining modules need no
+features. The soundbank generator and applications share its layout types and
+key functions.
 
 For an HTML report of the synth package's host-test coverage, install
 `cargo-llvm-cov` and the LLVM tools for the stable toolchain, then run:

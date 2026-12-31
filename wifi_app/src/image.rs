@@ -1,14 +1,4 @@
-pub fn compatible_header(header: &[u8], require_marker: bool) -> bool {
-    header.len() >= 96
-        && header[0] == 0xe9
-        && (1..=16).contains(&header[1])
-        && u16::from_le_bytes([header[12], header[13]]) == 9
-        && header[23] == 1
-        && (!require_marker
-            || (u32::from_le_bytes([header[28], header[29], header[30], header[31]]) >= 56
-                && header[32..36] == 0xabcd_5432u32.to_le_bytes()
-                && &header[80..88] == b"lsm_app_"))
-}
+pub use lsm_app_common::app_image::compatible_header;
 
 pub fn validate(
     length: usize,

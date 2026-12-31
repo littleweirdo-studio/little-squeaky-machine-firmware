@@ -14,6 +14,7 @@ impl EncoderNavigation {
         }
     }
 
+    /// Returns the direction at a detent: `true` for clockwise, `false` for counterclockwise.
     pub fn update(&mut self, a: bool, b: bool) -> Option<bool> {
         let current_state = (u8::from(a) << 1) | u8::from(b);
         let transition = usize::from((self.previous_state << 2) | current_state);
@@ -31,6 +32,7 @@ impl EncoderNavigation {
     }
 }
 
+/// Moves one page without wrapping. Requires `page < page_count`.
 pub fn scroll(page: usize, page_count: usize, clockwise: bool) -> usize {
     if clockwise {
         page.saturating_add(1).min(page_count - 1)

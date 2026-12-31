@@ -1,5 +1,6 @@
 use alloc::string::String;
 
+/// Formats a percentage as five Braille cells, clamping values above 100.
 pub fn percentage_bar(value: u8) -> String {
     let fill_steps = (value.min(100) as usize * 40 + 50) / 100;
     let fill_levels = [' ', '⢀', '⣀', '⣄', '⣤', '⣴', '⣶', '⣾', '⣿'];

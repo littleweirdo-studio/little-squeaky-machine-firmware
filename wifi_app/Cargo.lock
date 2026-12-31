@@ -1786,6 +1786,8 @@ dependencies = [
 [[package]]
 name = "little_weirdo_gui"
 version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d000b917a9a8a67974af76ee5a338090c842189d95ce52ff44c954ac6043a2e8"
 dependencies = [
  "embassy-sync 0.7.2",
  "embedded-graphics",

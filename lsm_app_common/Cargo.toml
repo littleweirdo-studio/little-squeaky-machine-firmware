@@ -13,7 +13,7 @@ welcome = ["dep:embedded-graphics", "dep:embedded-graphics-unicodefonts", "dep:l
 serde = { version = "1.0.228", default-features = false, features = ["alloc", "derive"], optional = true }
 embedded-graphics = { version = "0.8.2", optional = true }
 embedded-graphics-unicodefonts = { version = "0.2.0", optional = true }
-little_weirdo_gui = { path = "../../little-weirdo-gui", optional = true }
+little_weirdo_gui = { version = "0.2.0", optional = true }
 
 [target.'cfg(target_os = "none")'.dependencies]
 esp-bootloader-esp-idf = { version = "0.7.0", features = ["esp32s3", "unstable-hal"], optional = true }
@@ -22,7 +22,7 @@ esp-bootloader-esp-idf = { version = "0.7.0", features = ["esp32s3", "unstable-h
 esp-bootloader-esp-idf = { version = "0.7.0", default-features = false, features = ["std"], optional = true }
 
 [dev-dependencies]
-little_weirdo = { path = "../../little-weirdo" }
-little_weirdo_filesystem = { path = "../../little-weirdo-filesystem" }
+little_weirdo = "0.1.7"
+little_weirdo_filesystem = "0.3.0"
 postcard = "1.1.3"
 serde_json = "1"
