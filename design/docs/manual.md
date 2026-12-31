@@ -1,6 +1,6 @@
 # User manual
 
-Have fun! Squeakiness comes in waves — do not forget: §QυεΛΛΛΛκκ Cαη ħαρρεη α⊥ αηψ тıмε!
+Play the machine and adjust the controls to hear how each setting changes the sound.
 
 ## Application launcher
 
@@ -46,16 +46,8 @@ button. Select **STATUS** to see the connection and IP address; press `M` to
 return to the menu. The app saves the network and reconnects after restart.
 Select **APP LAUNCHER** to return to the launcher.
 
-Open the displayed IP address in a browser to upload apps or back up and restore
-soundbanks and patches. Use only a trusted network because the page has no
-authentication and uses unencrypted HTTP.
-
-Back up the soundbank before writing to it. Restoring a soundbank replaces
-saved patches. Interrupted writes or restores can damage the soundbank or make
-it unusable.
-
-See the installation and operation guide linked from the repository README for
-upload instructions.
+See [Wi-Fi browser page](wifi.md) for app uploads, soundbank backups and
+restores, and patch downloads and uploads.
 
 ## Little Weirdo
 

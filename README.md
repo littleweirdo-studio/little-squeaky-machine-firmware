@@ -25,7 +25,7 @@ only on a trusted network.
 
 - [Installation, launcher, Wi-Fi, and soundbanks](guides/firmware.md)
 - [Development and testing](guides/development.md)
-- [User manual](design/docs/manual.md) and [MIDI mapping](design/docs/midimap.md)
+- [User manual](design/docs/manual.md), [Wi-Fi browser](design/docs/wifi.md), and [MIDI mapping](design/docs/midimap.md)
 - [Flash layout](design/docs/flashlayout.md) and [hardware](design/docs/hardware.md)
 - [Performance tools](tools/README.md)
 

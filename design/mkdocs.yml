@@ -9,6 +9,7 @@ theme:
 nav:
   - Welcome: index.md
   - User manual: manual.md
+  - Wi-Fi browser: wifi.md
   - MIDI: midimap.md
   
 plugins:
