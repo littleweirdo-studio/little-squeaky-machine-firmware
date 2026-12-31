@@ -21,12 +21,14 @@ pub struct SoundBank {
     pub amount_of_patches: u16,
     pub amount_of_waveforms: u16,
     pub amount_of_samples: u16,
+    /// Spelling is retained for compatibility with the serialized metadata.
     pub amound_of_sampler_patches: u16,
     pub waveform_counts: [u8; WAVEFORM_BANKS as usize],
     pub sample_counts: [u8; SAMPLE_BANKS as usize],
 }
 
 impl SoundBank {
+    /// Checks the version, patch limit, and waveform and sample counts.
     pub fn is_valid(&self) -> bool {
         self.version == SOUNDBANK_FORMAT_VERSION
             && self.amount_of_patches <= u16::from(PATCH_BANKS) * u16::from(SLOTS_PER_BANK)
@@ -60,6 +62,7 @@ pub struct BankSlot {
 }
 
 impl BankSlot {
+    /// Returns `None` if the bank or slot is outside the supplied layout.
     pub fn new(bank: u8, slot: u8, bank_count: u8) -> Option<Self> {
         (bank < bank_count && slot < SLOTS_PER_BANK).then_some(Self { bank, slot })
     }
@@ -244,8 +247,9 @@ mod tests {
             little_weirdo_filesystem::memory_storage::MemoryStorage::new(4096),
             0,
             4096,
-        );
-        filesystem.format();
+        )
+        .unwrap();
+        filesystem.format().unwrap();
         filesystem.write_key_value(199, b"old patch").unwrap();
         filesystem.replace_key_value(199, bytes).unwrap();
         let mut saved = [0; 512];
