@@ -10,7 +10,7 @@ The 16 MiB ESP32-S3 flash uses this partition layout:
 | wifi_config | `0x00012000` | 8 KiB | Alternating Wi-Fi credential records |
 | launcher | `0x00020000` | 512 KiB | Factory application |
 | synth | `0x000a0000` | 1 MiB | OTA slot 0 |
-| app2 | `0x001a0000` | 1 MiB | OTA slot 1 (example app) |
+| app2 | `0x001a0000` | 1 MiB | OTA slot 1  |
 | app3 | `0x002a0000` | 1 MiB | OTA slot 2 (Wi-Fi uploader) |
 | app4 | `0x003a0000` | 1 MiB | OTA slot 3 |
 | app5 | `0x004a0000` | 1 MiB | OTA slot 4 |
