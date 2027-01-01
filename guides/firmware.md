@@ -6,6 +6,7 @@ For first installation or when switching from the previous three-slot layout,
 run `./build_install_machine.sh`. This installs the launcher, synth, example,
 Wi-Fi, and performance apps, initializes all six app slots, resets boot selection, and uploads the
 soundbank. **Installation discards saved patches and all optional apps.** The
+installer prompts you to select the soundbank and whether to rebuild an existing image. The
 soundbank stays at `0x006a0000` from the previous three-slot layout; older
 layouts used a different address. See the [flash layout](../design/docs/flashlayout.md).
 For subsequent firmware updates, run `./build_run_app.sh`, or build the five
@@ -181,8 +182,9 @@ instruments are available in the patch selector; their oscillator voice-paramete
 The twenty-one `sf_` instruments use GPL-2.0 SoundFont samples; the source is
 in [`soundbank/soundfont/`](../soundbank/soundfont/).
 
-To build additional soundbanks, create directories such as `soundbank/data/soundbank_x`
-and `soundbank/data/soundbank_y`. Each directory needs `patches/src` (JSON patches),
+To build additional soundbanks, create directories such as
+`little_weirdo_soundbank/data/soundbank_x` and `little_weirdo_soundbank/data/soundbank_y`.
+Each directory needs `patches/src` (JSON patches),
 `waveforms/src` and `samples/src`; place mono, 16-bit, 44.1 kHz WAV files in
 `waveforms/src/bank0` through `bank4` and `samples/src/bank0` through `bank1`;
 waveforms must each contain exactly 600 samples.
@@ -192,14 +194,24 @@ Generated patches are written to `patches/bank0`, and generated audio to
 `waveforms/bank0` through `bank4` and `samples/bank0` through `bank1`.
 Existing generated files in the old parent directories are not used or removed.
 
-The existing bank is in `soundbank/data/squeaky_weirdo`. Run
-`cd soundbank && cargo run` to build every bank. Each directory produces
-`<directory-name>.bin` in `soundbank/`, with the directory name stored as its
+The existing bank is in `little_weirdo_soundbank/data/squeaky_weirdo`. Run
+`cd little_weirdo_soundbank && cargo run` to build every bank, or
+`cargo run -- soundbank_x` to build one. Each directory produces
+`<directory-name>.bin` in `little_weirdo_soundbank/`, with the directory name stored as its
 soundbank name. The existing bank also produces the compatibility copy
-`little_squeaky_machine_data_image.bin`. To upload one, run
-`./build_and_upload_soundbank.sh soundbank_x` from the repository root; omit
-the name to upload the existing bank. Uploading replaces the device's current
-soundbank and saved patches, so back them up first.
+`little_squeaky_machine_data_image.bin`. To select and upload a bank, run
+`./build_and_upload_soundbank.sh` from the repository root. If its image exists,
+choose whether to rebuild it or skip the build and upload the existing image.
+You can also provide the bank and choice directly:
+
+```sh
+./build_and_upload_soundbank.sh --rebuild soundbank_x
+./build_and_upload_soundbank.sh --skip-build soundbank_x
+```
+
+`--skip-build` requires an existing image. Without either option, a missing
+image is built automatically. Uploading replaces the device's current soundbank
+and saved patches, so back them up first.
 
 USB MIDI uses the ESP32-S3's native USB connection, so the USB serial monitor
 may disconnect when MIDI starts; this does not by itself indicate a crash.

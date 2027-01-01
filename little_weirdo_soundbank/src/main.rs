@@ -19,7 +19,20 @@ use soundbank::layout::{
 
 fn main() {
     let data = Path::new("data");
-    for directory in soundbank_directories(data) {
+    let mut args = std::env::args_os().skip(1);
+    let selected = args.next();
+    if args.next().is_some() {
+        eprintln!("Usage: soundbank [soundbank-directory-name]");
+        std::process::exit(2);
+    }
+    let directories = match selected_soundbanks(data, selected.as_deref()) {
+        Ok(directories) => directories,
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(2);
+        }
+    };
+    for directory in directories {
         let name = directory
             .file_name()
             .and_then(|name| name.to_str())
@@ -36,6 +49,25 @@ fn main() {
         if name == "squeaky_weirdo" {
             fs::copy(&output, "little_squeaky_machine_data_image.bin")
                 .expect("Failed to write legacy soundbank image");
+        }
+    }
+}
+
+fn selected_soundbanks(
+    data: &Path,
+    name: Option<&std::ffi::OsStr>,
+) -> Result<Vec<PathBuf>, String> {
+    let directories = soundbank_directories(data);
+    match name {
+        None => Ok(directories),
+        Some(name) => {
+            let directory = directories
+                .into_iter()
+                .find(|path| path.file_name() == Some(name))
+                .ok_or_else(|| {
+                    format!("Soundbank directory not found: {}", name.to_string_lossy())
+                })?;
+            Ok(vec![directory])
         }
     }
 }
@@ -371,6 +403,12 @@ mod tests {
             directories,
             vec![data.join("soundbank_x"), data.join("soundbank_y")]
         );
+        assert_eq!(
+            selected_soundbanks(&data, Some(std::ffi::OsStr::new("soundbank_y"))).unwrap(),
+            vec![data.join("soundbank_y")]
+        );
+        assert!(selected_soundbanks(&data, Some(std::ffi::OsStr::new("../soundbank_x"))).is_err());
+        assert!(selected_soundbanks(&data, Some(std::ffi::OsStr::new("missing"))).is_err());
         for (directory, value) in directories.iter().zip([123i16, 456i16]) {
             let name = directory.file_name().unwrap().to_str().unwrap();
             let output = fixture.0.join(format!("{name}.bin"));
