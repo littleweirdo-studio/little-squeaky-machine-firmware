@@ -38,6 +38,9 @@ unsaved changes are lost on restart. Select **EXAMPLE** (slot `app2`) for the
 example app; press `M` there to return to the launcher. Select **WIFI** (slot
 `app3`) for the Wi-Fi uploader. Use encoder 4 and `M` to select **APP LAUNCHER**
 and return. The performance app is installed in `app4`, labelled **CAT**.
+Hold `M` during the performance test or on its results screen to return to the
+launcher; this stops the test. The app checks the button between measurement
+blocks, so keep it pressed until **Release M** appears, then release it to restart.
 Slots `app5` and `app6` are initially unavailable and appear as **APP 5 (N/A)**
 and **APP 6 (N/A)**. Names and icons come from each app, regardless of its slot.
 Older apps without metadata remain launchable and use a generic slot label and icon.

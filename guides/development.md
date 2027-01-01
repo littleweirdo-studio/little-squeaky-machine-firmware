@@ -48,21 +48,20 @@ Also check sustained playback, MIDI responsiveness, and patch save/resume.
 
 ## Hardware-in-the-loop (ESP32-S3) synth performance tests
 
-The separate [`synth_performance_app/`](../synth_performance_app/) application benchmarks Little
+The separate [`little_weirdo_performance_app/`](../little_weirdo_performance_app/) application benchmarks Little
 Weirdo on the ESP32-S3.
 
 Install the ESP Rust toolchain and `espflash`,
 connect the device, and make sure its flash already contains a compatible soundbank at
 `0x006a0000`.
 
-From the repository root, run `./build_and_upload_soundbank.sh` first and then
-`./build_run_performance.sh --standalone`.
-
-This explicitly replaces the launcher, clears boot selection, and opens the
-serial monitor. Restore the launcher with `./build_run_app.sh` afterward.
+Install the firmware and soundbank as described in [firmware installation](firmware.md),
+then select **CAT** in the launcher.
 The display shows a progress bar counting completed synth and component workloads, then its headroom
 summary. Turn encoder 1 to scroll through patch details, both synth measurements for every patch,
-and all component measurements. 
+and all component measurements. Hold `M` during the run or while viewing results to return
+to the launcher. The app checks between measurement blocks; keep `M` pressed until
+**Release M** appears, then release it to restart.
 
 Results include measurement and loop overhead and interrupts. They measure standalone processing,
 not I2S, DMA, codec, or other firmware tasks, so they are not end-to-end hardware audio latency or

@@ -19,7 +19,7 @@ pub fn progress_percentage(completed: usize, total: usize) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lsm_app_common::progress_bar::percentage_bar;
+    use app_common::progress_bar::percentage_bar;
 
     #[test]
     fn clips_long_lines_to_the_oled_width_without_splitting_unicode() {

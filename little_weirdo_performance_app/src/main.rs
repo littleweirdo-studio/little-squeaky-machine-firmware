@@ -2,7 +2,9 @@
 #![no_main]
 
 mod display_text;
-use app_common::{encoder_navigation, progress_bar, soundbank_layout};
+mod return_button;
+mod soundbank_flash;
+use app_common::{boot_selection, encoder_navigation, progress_bar, soundbank_layout};
 
 use alloc::{format, string::String, sync::Arc, vec, vec::Vec};
 use core::hint::black_box;
@@ -19,11 +21,15 @@ use embedded_graphics::{
 use embedded_graphics_unicodefonts::MONO_6X10;
 use esp_alloc::heap_allocator;
 use esp_backtrace as _;
-use esp_hal::gpio::{Input, InputConfig, Pull};
-use esp_hal::rtc_cntl::Rtc;
-use esp_hal::{peripherals::Peripherals, ram};
+use esp_bootloader_esp_idf::partitions::{Error as BootError, FlashStorage as BootFlash};
+use esp_hal::{
+    flash::{Config as FlashConfig, Flash},
+    gpio::{Input, InputConfig, Pull},
+    ram,
+    rtc_cntl::Rtc,
+    system::software_reset,
+};
 use esp_println::println;
-use esp_storage::FlashStorage;
 use little_weirdo::{
     effects::{
         Effect,
@@ -58,6 +64,7 @@ use esp_hal::timer::timg::TimerGroup;
 extern crate alloc;
 use esp_alloc as _;
 
+use soundbank_flash::SoundbankFlash;
 use soundbank_layout::{SOUNDBANK_SIZE, SoundBank};
 
 const SAMPLE_RATE: u32 = 44_100;
@@ -121,7 +128,7 @@ fn progress_page(completed: usize, total: usize, stage: &str) -> DisplayPage {
             percentage
         ),
         format!("{completed}/{total} workloads"),
-        "Please wait".into(),
+        "Hold M: launcher".into(),
     ]
 }
 
@@ -167,7 +174,10 @@ fn print_result(name: &str, result: &BenchmarkResult) {
     );
 }
 
-fn read_soundbank_value(filesystem: &mut WeirdoFileSystem<FlashStorage>, key: u32) -> Vec<u8> {
+fn read_soundbank_value(
+    filesystem: &mut WeirdoFileSystem<SoundbankFlash<'_>>,
+    key: u32,
+) -> Vec<u8> {
     let size = filesystem
         .size_of_key_value(key)
         .expect("failed to get soundbank value size") as usize;
@@ -186,23 +196,27 @@ fn read_soundbank_value(filesystem: &mut WeirdoFileSystem<FlashStorage>, key: u3
 fn benchmark(
     rtc: &Rtc<'_>,
     results: &mut Vec<ComponentResult>,
-    progress: &mut impl FnMut(&str),
+    progress: &mut impl FnMut(Option<&str>),
     name: &'static str,
     mut operation: impl FnMut(usize) -> i16,
 ) {
-    let result = benchmark_after_warmup(rtc, WARMUP_FRAMES, &mut operation);
+    let result = benchmark_after_warmup(rtc, WARMUP_FRAMES, progress, &mut operation);
     print_result(name, &result);
     results.push(ComponentResult { name, result });
-    progress(name);
+    progress(Some(name));
 }
 
 fn benchmark_after_warmup(
     rtc: &Rtc<'_>,
     warmup_frames: usize,
+    progress: &mut impl FnMut(Option<&str>),
     mut operation: impl FnMut(usize) -> i16,
 ) -> BenchmarkResult {
-    for frame in 0..warmup_frames {
-        black_box(operation(frame));
+    for start in (0..warmup_frames).step_by(BLOCK_FRAMES) {
+        progress(None);
+        for frame in start..(start + BLOCK_FRAMES).min(warmup_frames) {
+            black_box(operation(frame));
+        }
     }
 
     let mut total_us = 0u64;
@@ -211,6 +225,7 @@ fn benchmark_after_warmup(
     let mut deadline_misses = 0;
     let mut nonzero_frames = 0usize;
     for block in 0..MEASURED_BLOCKS {
+        progress(None);
         let start = rtc.current_time_us();
         for frame in 0..BLOCK_FRAMES {
             let output = black_box(operation(warmup_frames + block * BLOCK_FRAMES + frame));
@@ -237,7 +252,7 @@ fn benchmark_components(
     rtc: &Rtc<'_>,
     patch: &Patch,
     waveforms: &Arc<BoxedWaveforms>,
-    progress: &mut impl FnMut(&str),
+    progress: &mut impl FnMut(Option<&str>),
 ) -> Vec<ComponentResult> {
     let mut results = Vec::new();
     let input: [i16; 64] = core::array::from_fn(|i| (i as i32 * 900 - 28_000) as i16);
@@ -425,6 +440,19 @@ fn benchmark_components(
     results
 }
 
+fn return_to_launcher(
+    button: &Input<'_>,
+    state: &mut return_button::ReturnButton,
+    flash: &mut BootFlash<'_>,
+    rtc: &Rtc<'_>,
+) -> Result<bool, BootError> {
+    if !state.update(button.is_low(), rtc.current_time_us()) {
+        return Ok(false);
+    }
+    boot_selection::select_launcher(flash)?;
+    Ok(true)
+}
+
 esp_bootloader_esp_idf::esp_app_desc!();
 app_common::app_metadata!("CAT", app_common::app_metadata::icon::CAT);
 
@@ -472,7 +500,7 @@ async fn main(_spawner: Spawner) {
                 "Loading soundbank".into(),
                 format!("{} 0%", progress_bar::percentage_bar(0)),
                 String::new(),
-                "Please wait".into(),
+                "Hold M: launcher".into(),
             ],
         );
         if let Err(error) = display.flush() {
@@ -483,6 +511,7 @@ async fn main(_spawner: Spawner) {
     let input_config = InputConfig::default().with_pull(Pull::Up);
     let encoder_a = Input::new(peripherals.GPIO16, input_config);
     let encoder_b = Input::new(peripherals.GPIO8, input_config);
+    let button = Input::new(peripherals.GPIO0, input_config);
 
     let timg0 = TimerGroup::new(peripherals.TIMG0);
     esp_rtos::start(timg0.timer0);
@@ -498,18 +527,107 @@ async fn main(_spawner: Spawner) {
         esp_alloc::HEAP.free()
     );
 
-    let storage;
-    unsafe {
-        let peripherals: Peripherals = Peripherals::steal();
-        storage = FlashStorage::new(peripherals.FLASH);
-    }
-
-    let mut filesystem: WeirdoFileSystem<FlashStorage> = WeirdoFileSystem::new(
-        storage,
+    let flash = match Flash::new(peripherals.FLASH, FlashConfig::default()) {
+        Ok(flash) => flash,
+        Err(error) => {
+            println!("> Flash initialization failed: {error:?}");
+            if display_ready {
+                draw_page(
+                    &mut display,
+                    &[
+                        "FLASH INIT FAILED".into(),
+                        "Restart the device".into(),
+                        String::new(),
+                        String::new(),
+                        String::new(),
+                        String::new(),
+                    ],
+                );
+                if let Err(display_error) = display.flush() {
+                    println!("> OLED update failed: {display_error:?}");
+                }
+            }
+            return;
+        }
+    };
+    let capacity = flash.capacity();
+    let mut filesystem: WeirdoFileSystem<SoundbankFlash<'_>> = WeirdoFileSystem::new(
+        SoundbankFlash { flash, capacity },
         soundbank_layout::SOUNDBANK_OFFSET,
         soundbank_layout::SOUNDBANK_SIZE,
-    ).expect("failed to initialize soundbank filesystem");
+    )
+    .expect("failed to initialize soundbank filesystem");
 
+    let mut button_state = return_button::ReturnButton::new();
+    let mut update =
+        |flash: &mut BootFlash<'_>, page: Option<&DisplayPage>| match return_to_launcher(
+            &button,
+            &mut button_state,
+            flash,
+            &rtc,
+        ) {
+            Ok(true) => {
+                println!("> Returning to launcher; release M");
+                if display_ready {
+                    draw_page(
+                        &mut display,
+                        &[
+                            "RETURN TO LAUNCHER".into(),
+                            "Release M".into(),
+                            String::new(),
+                            String::new(),
+                            String::new(),
+                            String::new(),
+                        ],
+                    );
+                    if let Err(error) = display.flush() {
+                        println!("> OLED update failed: {error:?}");
+                    }
+                }
+                let mut released_at = None;
+                loop {
+                    if button.is_low() {
+                        released_at = None;
+                    } else {
+                        let start = *released_at.get_or_insert_with(|| rtc.current_time_us());
+                        if rtc.current_time_us().saturating_sub(start) >= 30_000 {
+                            break;
+                        }
+                    }
+                    core::hint::spin_loop();
+                }
+                software_reset();
+            }
+            Err(error) => {
+                println!("> Return to launcher failed: {error:?}");
+                if display_ready {
+                    draw_page(
+                        &mut display,
+                        &[
+                            "RETURN FAILED".into(),
+                            "Release M and retry".into(),
+                            String::new(),
+                            String::new(),
+                            String::new(),
+                            String::new(),
+                        ],
+                    );
+                    if let Err(display_error) = display.flush() {
+                        println!("> OLED update failed: {display_error:?}");
+                    }
+                }
+            }
+            Ok(false) if display_ready => {
+                if let Some(page) = page {
+                    draw_page(&mut display, page);
+                    if let Err(error) = display.flush() {
+                        println!("> OLED update failed: {error:?}");
+                    }
+                }
+            }
+            Ok(false) => {}
+        };
+    update(&mut filesystem.storage.flash, None);
     let buf = read_soundbank_value(&mut filesystem, soundbank_layout::SOUNDBANK_SETTINGS_KEY);
     let sound_bank: SoundBank = postcard::from_bytes(&buf).expect("invalid soundbank metadata");
     assert!(sound_bank.is_valid(), "invalid or unsupported soundbank");
@@ -528,6 +646,7 @@ async fn main(_spawner: Spawner) {
     let mut wt_on_heap = BoxedWaveforms::new();
     for (bank, count) in sound_bank.waveform_counts.iter().copied().enumerate() {
         for slot in 0..count {
+            update(&mut filesystem.storage.flash, None);
             let wt = bank as u16 * 100 + u16::from(slot);
             let waveform = read_soundbank_value(&mut filesystem, 200 + u32::from(wt));
             assert!(
@@ -549,6 +668,7 @@ async fn main(_spawner: Spawner) {
     let mut samples = BoxedSamples::new();
     for (bank, count) in sound_bank.sample_counts.iter().copied().enumerate() {
         for slot in 0..count {
+            update(&mut filesystem.storage.flash, None);
             let index = bank as u8 * 100 + slot;
             assert!(samples.insert(
                 index,
@@ -563,6 +683,7 @@ async fn main(_spawner: Spawner) {
 
     let mut patches_on_heap = BoxedPatches::new();
     for pt in 0..u32::from(patch_count) {
+        update(&mut filesystem.storage.flash, None);
         let patch_data = read_soundbank_value(&mut filesystem, pt);
         let patch = Patch::from_postcard(&patch_data).expect("failed to decode soundbank patch");
         patches_on_heap.add(BoxedPatch::new(patch));
@@ -571,25 +692,18 @@ async fn main(_spawner: Spawner) {
     let patches = Arc::new(patches_on_heap);
 
     let total_workloads = usize::from(patch_count) * 2 + COMPONENT_WORKLOADS;
-    if display_ready {
-        draw_page(&mut display, &progress_page(0, total_workloads, "Starting"));
-        if let Err(error) = display.flush() {
-            println!("> OLED update failed: {error:?}");
-        }
-    }
+    update(
+        &mut filesystem.storage.flash,
+        Some(&progress_page(0, total_workloads, "Starting")),
+    );
     let mut completed_workloads = 0usize;
-    let mut progress = |stage: &str| {
-        completed_workloads += 1;
-        if display_ready {
+    let mut progress = |stage: Option<&str>| {
+        let page = stage.map(|stage| {
+            completed_workloads += 1;
             let stage = stage.strip_prefix("component ").unwrap_or(stage);
-            draw_page(
-                &mut display,
-                &progress_page(completed_workloads, total_workloads, stage),
-            );
-            if let Err(error) = display.flush() {
-                println!("> OLED update failed: {error:?}");
-            }
-        }
+            progress_page(completed_workloads, total_workloads, stage)
+        });
+        update(&mut filesystem.storage.flash, page.as_ref());
     };
 
     println!("\n=== WHOLE SYNTH: ALL PATCHES ===");
@@ -601,6 +715,7 @@ async fn main(_spawner: Spawner) {
     let mut silent_phases = 0u32;
     let mut patch_results = Vec::with_capacity(usize::from(patch_count));
     for index in 0..patch_count {
+        progress(None);
         let patch = &patches.data[usize::from(index)].data;
         let (internal_filter, external_filter) = patch.filter_configs();
         println!(
@@ -628,6 +743,7 @@ async fn main(_spawner: Spawner) {
             .expect("failed to allocate synth filter cache");
         let mut patch_load_us = 0u64;
         for _ in 0..10 {
+            progress(None);
             let start = rtc.current_time_us();
             synth
                 .load_patch(u8::try_from(index).expect("patch index exceeds synth limit"))
@@ -650,16 +766,16 @@ async fn main(_spawner: Spawner) {
             "  {note_count} held notes | patch reload avg {} us",
             patch_load_us / 10
         );
-        let onset = benchmark_after_warmup(&rtc, 0, |_| {
+        let onset = benchmark_after_warmup(&rtc, 0, &mut progress, |_| {
             let [left, right] = synth.clock_and_output();
             black_box(left) | black_box(right)
         });
-        progress(&format!("P{index} onset"));
-        let warmed = benchmark_after_warmup(&rtc, WARMUP_FRAMES, |_| {
+        progress(Some(&format!("P{index} onset")));
+        let warmed = benchmark_after_warmup(&rtc, WARMUP_FRAMES, &mut progress, |_| {
             let [left, right] = synth.clock_and_output();
             black_box(left) | black_box(right)
         });
-        progress(&format!("P{index} warm"));
+        progress(Some(&format!("P{index} warm")));
         for (phase, result) in [("note onset", onset), ("after warmup", warmed)] {
             print_result(phase, &result);
             total_misses += result.deadline_misses;
@@ -723,7 +839,7 @@ async fn main(_spawner: Spawner) {
     let mut pages: Vec<DisplayPage> =
         Vec::with_capacity(1 + patch_results.len() * 3 + component_results.len());
     pages.push([
-        "DONE turn enc 1".into(),
+        "M:launcher enc1".into(),
         format!("Headroom {sign}{}.{:02}%", magnitude / 100, magnitude % 100),
         format!(
             "Worst P{worst_patch_index} {}",
@@ -741,6 +857,7 @@ async fn main(_spawner: Spawner) {
         format!("Silent {silent_phases}/{}", u32::from(patch_count) * 2),
     ]);
     for result in &patch_results {
+        update(&mut filesystem.storage.flash, None);
         let patch = &patches.data[usize::from(result.index)].data;
         let (internal_filter, external_filter) = patch.filter_configs();
         pages.push([
@@ -774,6 +891,7 @@ async fn main(_spawner: Spawner) {
         ));
     }
     for component in &component_results {
+        update(&mut filesystem.storage.flash, None);
         let name = match component.name {
             "component filter modulation / no cache" => "filter mod no cache",
             "component filter modulation / 512-entry cache" => "filter mod cached",
@@ -790,24 +908,15 @@ async fn main(_spawner: Spawner) {
     let mut encoder =
         encoder_navigation::EncoderNavigation::new(encoder_a.is_high(), encoder_b.is_high());
     println!("> OLED results: page 1/{page_count}; turn encoder 1 to scroll");
-    if display_ready {
-        draw_page(&mut display, &pages[page_index]);
-        if let Err(error) = display.flush() {
-            println!("> OLED update failed: {error:?}");
-        }
-    }
+    update(&mut filesystem.storage.flash, Some(&pages[page_index]));
     loop {
+        update(&mut filesystem.storage.flash, None);
         if let Some(clockwise) = encoder.update(encoder_a.is_high(), encoder_b.is_high()) {
             let next = encoder_navigation::scroll(page_index, page_count, clockwise);
             if next != page_index {
                 page_index = next;
                 println!("> OLED results: page {}/{}", page_index + 1, page_count);
-                if display_ready {
-                    draw_page(&mut display, &pages[page_index]);
-                    if let Err(error) = display.flush() {
-                        println!("> OLED update failed: {error:?}");
-                    }
-                }
+                update(&mut filesystem.storage.flash, Some(&pages[page_index]));
             }
         }
         Timer::after(Duration::from_millis(1)).await;
