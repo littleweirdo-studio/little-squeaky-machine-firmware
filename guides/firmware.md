@@ -31,8 +31,8 @@ It continues to use the shared firmware boot-selection code and partition table.
 
 The launcher shows the synth's splash screen before its scrolling menu. Turn
 encoder 4 or press `M` to dismiss the splash early, then use encoder 4 and `M`
-to select an app. Unavailable apps are marked `N/A` and skipped while scrolling.
-If no apps are available, selecting a slot displays `App unavailable`. The selected app remains
+to select an app. Unavailable slots are marked `N/A` and show a default icon.
+Selecting one displays `App unavailable`. The selected app remains
 the startup app across resets. In the synth, select **APP LAUNCHER** to return;
 unsaved changes are lost on restart. Select **EXAMPLE** (slot `app2`) for the
 example app; press `M` there to return to the launcher. Select **WIFI** (slot
@@ -43,7 +43,7 @@ launcher; this stops the test. The app checks the button between measurement
 blocks, so keep it pressed until **Release M** appears, then release it to restart.
 Slots `app5` and `app6` are initially unavailable and appear as **APP 5 (N/A)**
 and **APP 6 (N/A)**. Names and icons come from each app, regardless of its slot.
-Older apps without metadata remain launchable and use a generic slot label and icon.
+Apps without valid metadata are unavailable.
 
 ### Wi-Fi app uploader
 
@@ -121,15 +121,14 @@ To give an app a launcher name and icon, add this alongside
 `esp_bootloader_esp_idf::esp_app_desc!()`:
 
 ```rust
-app_common::app_metadata!("MY APP", app_common::app_metadata::icon::CAT);
+app_common::app_metadata!("MY APP", app_common::app_metadata::Icon::Cat);
 ```
 
 Names contain 1 to 40 printable ASCII characters. The launcher shows at most
 15 characters; the full name remains in the image. Available icon references
-are `MUSIC_BOX`, `MICROPHONE`, `WIFI`, `CAT`, `DOG`, and `PENGUIN` in
-`app_common::app_metadata::icon`. New icon references require an updated
-launcher; an unknown reference uses a generic icon without hiding the app.
-Missing, invalid, or unsupported metadata uses a generic slot name and icon.
+are `MusicBox`, `Microphone`, `Wifi`, `Cat`, `Dog`, `Penguin`, and `Rocket` in
+`app_common::app_metadata::Icon`. Slots with missing or invalid metadata,
+including an unknown icon, are shown as unavailable.
 
 The macro places versioned metadata immediately after the ESP application
 descriptor inside the image. It is included when building the normal ELF and
@@ -170,8 +169,8 @@ assumed to recover automatically from a valid but malfunctioning app.
 After installation, verify on the device:
 
 1. The launcher shows LITTLE WEIRDO, EXAMPLE, WIFI, CAT, APP 5 (N/A), and APP 6 (N/A).
-   Unavailable slots are skipped while scrolling. Start LITTLE WEIRDO and check
-   audio and controls.
+   Scroll to an unavailable slot and check its default icon and `App unavailable`
+   message. Start LITTLE WEIRDO and check audio and controls.
 2. Reset and power-cycle: Little Weirdo starts again. Select **APP LAUNCHER** to return,
    including after saving a patch and while audio is playing.
 3. Start EXAMPLE, reset and power-cycle to check persistence, then press `M`

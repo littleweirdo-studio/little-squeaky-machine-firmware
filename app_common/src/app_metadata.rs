@@ -6,14 +6,53 @@ pub const NAME_LEN: usize = 40;
 const MAGIC: [u8; 4] = *b"LSMA";
 const VERSION: u8 = 1;
 
-pub mod icon {
-    pub const MUSIC_BOX: u8 = 1;
-    pub const MICROPHONE: u8 = 2;
-    pub const WIFI: u8 = 3;
-    pub const CAT: u8 = 4;
-    pub const DOG: u8 = 5;
-    pub const PENGUIN: u8 = 6;
-    pub const ROCKET: u8 = 7;
+/// An icon identifier stored in an app image.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, num_enum::TryFromPrimitive)]
+pub enum Icon {
+    MusicBox = 1,
+    Microphone,
+    Wifi,
+    Cat,
+    Dog,
+    Penguin,
+    Rocket,
+    Default,
+}
+
+#[cfg(feature = "launcher-icons")]
+impl little_weirdo_gui::menu::MenuIcon for Icon {
+    fn draw<D>(
+        &self,
+        target: &mut D,
+        position: embedded_graphics::prelude::Point,
+    ) -> Result<(), D::Error>
+    where
+        D: embedded_graphics::prelude::DrawTarget<
+            Color = embedded_graphics::pixelcolor::BinaryColor,
+        >,
+    {
+        use embedded_graphics::{image::Image, pixelcolor::BinaryColor, Drawable};
+        use embedded_icon::{
+            mdi::size24px::{Cat, Dog, MicrophoneVariant, MusicBoxMultiple, Penguin, Rocket, WifiSync, HelpBox},
+            NewIcon,
+        };
+
+        match self {
+            Self::MusicBox => {
+                Image::new(&MusicBoxMultiple::new(BinaryColor::Off), position).draw(target)
+            }
+            Self::Microphone => {
+                Image::new(&MicrophoneVariant::new(BinaryColor::Off), position).draw(target)
+            }
+            Self::Wifi => Image::new(&WifiSync::new(BinaryColor::Off), position).draw(target),
+            Self::Cat => Image::new(&Cat::new(BinaryColor::Off), position).draw(target),
+            Self::Dog => Image::new(&Dog::new(BinaryColor::Off), position).draw(target),
+            Self::Penguin => Image::new(&Penguin::new(BinaryColor::Off), position).draw(target),
+            Self::Rocket => Image::new(&Rocket::new(BinaryColor::Off), position).draw(target),
+            Self::Default => Image::new(&HelpBox::new(BinaryColor::Off), position).draw(target),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -24,6 +63,7 @@ pub struct AppMetadata {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MetadataError {
     UnsupportedVersion,
+    InvalidIcon,
     InvalidName,
     InvalidFormat,
 }
@@ -33,7 +73,7 @@ impl AppMetadata {
     ///
     /// # Panics
     /// Panics if the name is empty, too long, or contains non-printable ASCII.
-    pub const fn new(name: &str, icon: u8) -> Self {
+    pub const fn new(name: &str, icon: Icon) -> Self {
         let name = name.as_bytes();
         assert!(!name.is_empty() && name.len() <= NAME_LEN);
         let mut bytes = [0; BYTE_LEN];
@@ -42,7 +82,7 @@ impl AppMetadata {
         bytes[2] = MAGIC[2];
         bytes[3] = MAGIC[3];
         bytes[4] = VERSION;
-        bytes[5] = icon;
+        bytes[5] = icon as u8;
         bytes[6] = name.len() as u8;
         let mut index = 0;
         while index < name.len() {
@@ -68,6 +108,9 @@ impl AppMetadata {
         if bytes[4] != VERSION {
             return Err(MetadataError::UnsupportedVersion);
         }
+        if Icon::try_from(bytes[5]).is_err() {
+            return Err(MetadataError::InvalidIcon);
+        }
         let len = usize::from(bytes[6]);
         if len == 0
             || len > NAME_LEN
@@ -89,8 +132,8 @@ impl AppMetadata {
             .expect("validated app name")
     }
 
-    pub const fn icon(&self) -> u8 {
-        self.bytes[5]
+    pub fn icon(&self) -> Icon {
+        Icon::try_from(self.bytes[5]).expect("validated app icon")
     }
 }
 
@@ -110,18 +153,71 @@ mod tests {
     use super::*;
 
     #[test]
-    fn metadata_round_trips_and_retains_unknown_icons() {
-        let metadata = AppMetadata::new("A NAME LONGER THAN THE MENU", 250);
+    fn metadata_round_trips() {
+        let metadata = AppMetadata::new("A NAME LONGER THAN THE MENU", Icon::Cat);
         let parsed = AppMetadata::parse(metadata.to_bytes()).unwrap().unwrap();
         assert_eq!(parsed.name(), "A NAME LONGER THAN THE MENU");
-        assert_eq!(parsed.icon(), 250);
+        assert_eq!(parsed.icon(), Icon::Cat);
+    }
+
+    #[test]
+    fn known_icons_keep_their_image_identifiers() {
+        for (byte, icon) in [
+            (1, Icon::MusicBox),
+            (2, Icon::Microphone),
+            (3, Icon::Wifi),
+            (4, Icon::Cat),
+            (5, Icon::Dog),
+            (6, Icon::Penguin),
+            (7, Icon::Rocket),
+        ] {
+            let metadata = AppMetadata::new("TEST", icon);
+            assert_eq!(metadata.to_bytes()[5], byte);
+            let mut image = AppMetadata::new("TEST", Icon::Cat).to_bytes();
+            image[5] = byte;
+            assert_eq!(AppMetadata::parse(image).unwrap().unwrap().icon(), icon);
+        }
+    }
+
+    #[cfg(feature = "launcher-icons")]
+    #[test]
+    fn icons_draw_the_existing_launcher_images() {
+        use embedded_graphics::{
+            image::Image, mock_display::MockDisplay, pixelcolor::BinaryColor, prelude::Point,
+            Drawable,
+        };
+        use embedded_icon::{
+            mdi::size24px::{Cat, Dog, MicrophoneVariant, MusicBoxMultiple, Penguin, Rocket, Wifi},
+            NewIcon,
+        };
+        use little_weirdo_gui::menu::MenuIcon;
+
+        macro_rules! assert_image {
+            ($icon:expr, $image:ty) => {{
+                let mut actual = MockDisplay::new();
+                let mut expected = MockDisplay::new();
+                $icon.draw(&mut actual, Point::zero()).unwrap();
+                Image::new(&<$image>::new(BinaryColor::Off), Point::zero())
+                    .draw(&mut expected)
+                    .unwrap();
+                assert_eq!(actual, expected);
+            }};
+        }
+
+        assert_image!(Icon::MusicBox, MusicBoxMultiple);
+        assert_image!(Icon::Microphone, MicrophoneVariant);
+        assert_image!(Icon::Wifi, Wifi);
+        assert_image!(Icon::Cat, Cat);
+        assert_image!(Icon::Dog, Dog);
+        assert_image!(Icon::Penguin, Penguin);
+        assert_image!(Icon::Rocket, Rocket);
     }
 
     #[test]
     fn supports_maximum_length_name() {
         let name = "1234567890123456789012345678901234567890";
         assert_eq!(
-            AppMetadata::parse(AppMetadata::new(name, 0).to_bytes())
+            AppMetadata::parse(AppMetadata::new(name, Icon::Cat).to_bytes())
                 .unwrap()
                 .unwrap()
                 .name(),
@@ -132,13 +228,18 @@ mod tests {
     #[test]
     fn distinguishes_absent_and_malformed_metadata() {
         assert_eq!(AppMetadata::parse([0xff; BYTE_LEN]), Ok(None));
-        let mut bytes = AppMetadata::new("TEST", icon::CAT).to_bytes();
+        let mut bytes = AppMetadata::new("TEST", Icon::Cat).to_bytes();
         bytes[4] = 2;
         assert_eq!(
             AppMetadata::parse(bytes),
             Err(MetadataError::UnsupportedVersion)
         );
         bytes[4] = VERSION;
+        bytes[5] = 255;
+        assert_eq!(AppMetadata::parse(bytes), Err(MetadataError::InvalidIcon));
+        bytes[5] = 0;
+        assert_eq!(AppMetadata::parse(bytes), Err(MetadataError::InvalidIcon));
+        bytes[5] = 4;
         bytes[8] = 0xff;
         assert_eq!(AppMetadata::parse(bytes), Err(MetadataError::InvalidName));
         bytes[8] = b'T';

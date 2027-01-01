@@ -1,8 +1,8 @@
-format = "EspIdf"
+[connection]
 
-[idf_format_args]
-partition_table = "../synth_app/partitions.csv"
-target_app_partition = "launcher"
+[[usb_device]]
+vid = "303a"
+pid = "1001"
 
 [flash]
 size = "16MB"

@@ -4,9 +4,8 @@ version = "1.2.4"
 edition = "2024"
 
 [dependencies]
-app_common = { path = "../app_common", features = ["boot", "welcome"] }
+app_common = { path = "../app_common", features = ["boot", "launcher-icons", "welcome"] }
 embedded-graphics = "0.8.2"
-embedded-icon = { version = "0.0.1" }
 little_weirdo_gui = { version="0.2.0" }
 
 [dev-dependencies]

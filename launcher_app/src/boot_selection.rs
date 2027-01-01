@@ -182,13 +182,13 @@ mod tests {
         image[28..32].copy_from_slice(&(304u32).to_le_bytes());
         image[32..36].copy_from_slice(&0xabcd_5432u32.to_le_bytes());
         image[288..]
-            .copy_from_slice(&AppMetadata::new("MY APP", app_metadata::icon::DOG).to_bytes());
+            .copy_from_slice(&AppMetadata::new("MY APP", app_metadata::Icon::Dog).to_bytes());
         flash.write(0x30000, &image).unwrap();
         assert_eq!(
             image_metadata(&mut flash, AppPartitionSubType::Ota0),
             Ok(ImageMetadata::Valid(AppMetadata::new(
                 "MY APP",
-                app_metadata::icon::DOG
+                app_metadata::Icon::Dog
             )))
         );
         image[28..32].copy_from_slice(&256u32.to_le_bytes());
@@ -203,6 +203,13 @@ mod tests {
         assert_eq!(
             image_metadata(&mut flash, AppPartitionSubType::Ota0),
             Ok(ImageMetadata::Invalid(MetadataError::UnsupportedVersion))
+        );
+        image[288 + 4] = 1;
+        image[288 + 5] = 255;
+        flash.write(0x30000, &image).unwrap();
+        assert_eq!(
+            image_metadata(&mut flash, AppPartitionSubType::Ota0),
+            Ok(ImageMetadata::Invalid(MetadataError::InvalidIcon))
         );
     }
 

@@ -119,22 +119,20 @@ async fn main(_spawner: Spawner) {
     for (index, app) in apps.iter().enumerate() {
         match boot_selection::image_available(&mut flash, *app) {
             Ok(found) => {
-                available[index] = found;
                 if found {
                     match boot_selection::image_metadata(&mut flash, *app) {
                         Ok(boot_selection::ImageMetadata::Valid(info)) => {
+                            available[index] = true;
                             metadata[index] = Some(info);
-                            esp_println::println!(
-                                "found app image {}: {}",
-                                index + 1,
-                                metadata[index]
-                                    .as_ref()
-                                    .map_or("unknown", |info| info.name())
-                            );
+                            esp_println::println!("found app image {}: {}", index + 1, info.name());
                         }
-                        Ok(boot_selection::ImageMetadata::Missing) => {}
+                        Ok(boot_selection::ImageMetadata::Missing) => {
+                            esp_println::println!("missing app {} metadata", index + 1);
+                            status = "Invalid metadata";
+                        }
                         Ok(boot_selection::ImageMetadata::Invalid(error)) => {
                             esp_println::println!("invalid app {} metadata: {error:?}", index + 1);
+                            status = "Invalid metadata";
                         }
                         Err(error) => {
                             esp_println::println!(
@@ -158,7 +156,7 @@ async fn main(_spawner: Spawner) {
             }
         }
     }
-    let mut menu = launcher_menu::LauncherMenu::new(available, metadata);
+    let mut menu = launcher_menu::LauncherMenu::new(metadata);
     let rmt = match Rmt::new(peripherals.RMT, RmtConfig::default()) {
         Ok(rmt) => Some(rmt),
         Err(error) => {

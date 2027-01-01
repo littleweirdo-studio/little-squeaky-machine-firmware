@@ -1,7 +1,8 @@
 //! Shared building blocks for the launcher, applications, and soundbank tools.
 //!
 //! The `boot` feature enables partition selection, `soundbank` enables the
-//! serialized soundbank layout, and `welcome` enables display helpers.
+//! serialized soundbank layout, `welcome` enables display helpers, and
+//! `launcher-icons` enables drawing launcher metadata icons.
 //! Other modules are available without features.
 
 #![no_std]

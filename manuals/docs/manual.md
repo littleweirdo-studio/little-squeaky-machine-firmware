@@ -7,8 +7,8 @@ Play the machine and adjust the controls to hear how each setting changes the so
 The launcher lists **LITTLE WEIRDO**, EXAMPLE, WIFI, and three more app slots.
 All LEDs light in rainbow colors. Turn encoder 4 or press `M` to dismiss the
 splash screen. Turn encoder 4 to choose an app, then press `M` to start it.
-Slots marked `N/A` are skipped while scrolling. If no apps are available,
-pressing `M` shows `App unavailable`. The selected app starts again after a reset
+Slots marked `N/A` have a default icon. Pressing `M` on one shows
+`App unavailable`. The selected app starts again after a reset
 or power cycle.
 
 ```ruby
