@@ -45,6 +45,7 @@ impl MenuIcon for AppIcon {
 pub struct LauncherMenu {
     menu: Menu<AppIcon>,
     selected: usize,
+    available: [bool; APP_COUNT],
 }
 
 impl LauncherMenu {
@@ -73,20 +74,36 @@ impl LauncherMenu {
                 NO_ACTIVITY_EVENT.clone(),
             );
         }
-        Self { menu, selected: 0 }
+        let mut launcher = Self {
+            menu,
+            selected: 0,
+            available,
+        };
+        if !available[0] && available.iter().any(|&item| item) {
+            launcher.scroll(false);
+        }
+        launcher
     }
 
     pub fn scroll(&mut self, clockwise: bool) {
-        if clockwise {
-            self.menu.prev();
-            self.selected = if self.selected == 0 {
-                APP_COUNT - 1
+        if !self.available.iter().any(|&item| item) {
+            return;
+        }
+        loop {
+            if clockwise {
+                self.menu.prev();
+                self.selected = if self.selected == 0 {
+                    APP_COUNT - 1
+                } else {
+                    self.selected - 1
+                };
             } else {
-                self.selected - 1
-            };
-        } else {
-            self.menu.next();
-            self.selected = (self.selected + 1) % APP_COUNT;
+                self.menu.next();
+                self.selected = (self.selected + 1) % APP_COUNT;
+            }
+            if self.available[self.selected] {
+                break;
+            }
         }
     }
 
@@ -108,8 +125,8 @@ mod tests {
     use little_weirdo_gui::MAPPING_SIGNAL;
 
     #[test]
-    fn scrolling_matches_the_synth_menu_and_tracks_the_highlight() {
-        let mut menu = LauncherMenu::new([true, true, false, false, false, false]);
+    fn scrolling_skips_unavailable_slots_and_tracks_the_highlight() {
+        let mut menu = LauncherMenu::new([true; APP_COUNT]);
         for (clockwise, expected) in [
             (true, 5),
             (true, 4),
@@ -131,6 +148,31 @@ mod tests {
             assert!(MAPPING_SIGNAL.try_receive().is_ok());
             assert_eq!(MAPPING_SIGNAL.try_receive().unwrap().id as usize, expected);
         }
+        let mut menu = LauncherMenu::new([false, true, false, false, true, false]);
+        assert_eq!(menu.selected(), 1);
+        for (clockwise, expected) in [(false, 4), (false, 1), (true, 4), (true, 1)] {
+            menu.scroll(clockwise);
+            assert_eq!(menu.selected(), expected);
+            while MAPPING_SIGNAL.try_receive().is_ok() {}
+            menu.menu.select();
+            assert!(MAPPING_SIGNAL.try_receive().is_ok());
+            assert_eq!(MAPPING_SIGNAL.try_receive().unwrap().id as usize, expected);
+        }
+    }
+
+    #[test]
+    fn keeps_selection_stable_with_one_or_no_available_apps() {
+        for (availability, selected) in [
+            ([false, false, false, true, false, false], 3),
+            ([false; APP_COUNT], 0),
+        ] {
+            let mut menu = LauncherMenu::new(availability);
+            assert_eq!(menu.selected(), selected);
+            for clockwise in [true, false] {
+                menu.scroll(clockwise);
+                assert_eq!(menu.selected(), selected);
+            }
+        }
     }
 
     #[test]
@@ -141,8 +183,11 @@ mod tests {
             let mut available = LauncherMenu::new([true; APP_COUNT]);
             let mut unavailable = LauncherMenu::new(availability);
             for _ in 0..selected {
-                available.scroll(false);
-                unavailable.scroll(false);
+                available.menu.next();
+            }
+            while unavailable.selected != selected {
+                unavailable.menu.next();
+                unavailable.selected = (unavailable.selected + 1) % APP_COUNT;
             }
 
             let mut available_screen = crate::display_diff::Screen::new();

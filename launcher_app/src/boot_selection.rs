@@ -22,13 +22,6 @@ pub fn image_available(
     if !app_common::app_image::supported_header(&header) {
         return Ok(false);
     }
-    if subtype != AppPartitionSubType::Ota0 {
-        let mut descriptor = [0u32; 16];
-        read_words(flash, partition.offset() + 24, &mut descriptor)?;
-        if !app_common::app_image::has_launcher_contract(&descriptor) {
-            return Ok(false);
-        }
-    }
     match partition.sha256(flash) {
         Ok(_) => Ok(true),
         Err(Error::InvalidImage) => Ok(false),
@@ -84,7 +77,7 @@ mod tests {
     fn partition_layout_is_aligned_nonoverlapping_and_fits_flash() {
         let mut ranges = std::vec::Vec::new();
         let mut app_subtypes = std::vec::Vec::new();
-        for line in include_str!("../../synth_app/partitions.csv").lines() {
+        for line in include_str!("../partitions.csv").lines() {
             if line.starts_with('#') || line.trim().is_empty() {
                 continue;
             }
@@ -174,19 +167,14 @@ mod tests {
             0x66, 0x14, 0x59, 0x5d,
         ]);
         flash.write(0x30000, &image).unwrap();
-        assert_eq!(
-            image_available(&mut flash, AppPartitionSubType::Ota0),
-            Ok(true)
-        );
-        for &slot in &slots[1..] {
-            assert_eq!(image_available(&mut flash, slot), Ok(false));
+        for &slot in &slots {
+            assert_eq!(image_available(&mut flash, slot), Ok(true));
         }
         image[32] ^= 1;
         flash.write(0x30000, &image).unwrap();
-        assert_eq!(
-            image_available(&mut flash, AppPartitionSubType::Ota0),
-            Ok(false)
-        );
+        for &slot in &slots {
+            assert_eq!(image_available(&mut flash, slot), Ok(false));
+        }
         let mut compatible_image = [0u8; 144];
         compatible_image[0] = 0xe9;
         compatible_image[1] = 1;

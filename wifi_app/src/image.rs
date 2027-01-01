@@ -2,7 +2,6 @@ pub use app_common::app_image::compatible_header;
 
 pub fn validate(
     length: usize,
-    require_marker: bool,
     mut read: impl FnMut(usize, &mut [u8]) -> Result<(), &'static str>,
 ) -> Result<(), &'static str> {
     if length < 96 {
@@ -10,7 +9,7 @@ pub fn validate(
     }
     let mut header = [0u8; 96];
     read(0, &mut header)?;
-    if !compatible_header(&header, require_marker) {
+    if !compatible_header(&header) {
         return Err("incompatible image");
     }
     let mut offset = 24usize;
@@ -74,7 +73,7 @@ mod tests {
     }
 
     fn check(image: &[u8]) -> Result<(), &'static str> {
-        validate(image.len(), true, |offset, output| {
+        validate(image.len(), |offset, output| {
             let input = image
                 .get(offset..offset + output.len())
                 .ok_or("read out of bounds")?;
@@ -89,18 +88,11 @@ mod tests {
     }
 
     #[test]
-    fn synth_slot_accepts_the_existing_synth_descriptor() {
+    fn accepts_an_image_with_a_different_project_name() {
         let mut data = image();
         data[80..88].copy_from_slice(b"little_s");
         data[111] = 0xef ^ data[32..96].iter().fold(0, |sum, byte| sum ^ byte);
-        assert!(check(&data).is_err());
-        assert_eq!(
-            validate(data.len(), false, |offset, output| {
-                output.copy_from_slice(&data[offset..offset + output.len()]);
-                Ok(())
-            }),
-            Ok(())
-        );
+        assert_eq!(check(&data), Ok(()));
     }
 
     #[test]
@@ -109,9 +101,6 @@ mod tests {
         assert!(check(&original[..110]).is_err());
         let mut invalid = original;
         invalid[12] = 0;
-        assert!(check(&invalid).is_err());
-        invalid = original;
-        invalid[80] = b'x';
         assert!(check(&invalid).is_err());
         invalid = original;
         invalid[28..32].copy_from_slice(&u32::MAX.to_le_bytes());

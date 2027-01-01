@@ -115,8 +115,7 @@ pub async fn receive(
     let first_len = length.min(SECTOR);
     let mut buffered_pos = 0;
     read_body(socket, buffered, &mut buffered_pos, &mut first[..first_len]).await?;
-    let require_marker = slot != 1;
-    if !crate::image::compatible_header(&first[..first_len], require_marker) {
+    if !crate::image::compatible_header(&first[..first_len]) {
         return Err("incompatible image");
     }
     {
@@ -143,7 +142,7 @@ pub async fn receive(
     }
     let validation = {
         let mut region = partition.as_auto_flash_region(flash);
-        crate::image::validate(length, require_marker, |offset, bytes| {
+        crate::image::validate(length, |offset, bytes| {
             region
                 .read(offset as u32, bytes)
                 .map_err(|_| "flash read failed")

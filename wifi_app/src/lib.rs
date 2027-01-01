@@ -3,7 +3,7 @@
 
 extern crate alloc;
 
-use lsm_app_common::soundbank_layout;
+use app_common::soundbank_layout;
 
 mod credentials;
 mod http;

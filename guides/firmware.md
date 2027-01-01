@@ -29,7 +29,8 @@ It continues to use the shared firmware boot-selection code and partition table.
 
 The launcher shows the synth's splash screen before its scrolling menu. Turn
 encoder 4 or press `M` to dismiss the splash early, then use encoder 4 and `M`
-to select an app. Unavailable apps are marked `N/A`. The selected app remains
+to select an app. Unavailable apps are marked `N/A` and skipped while scrolling.
+If no apps are available, selecting a slot displays `App unavailable`. The selected app remains
 the startup app across resets. In the synth, select **APP LAUNCHER** to return;
 unsaved changes are lost on restart. Select **SAMPLER** (slot `app2`) for the
 example app; press `M` there to return to the launcher. Select **WIFI** (slot
@@ -77,7 +78,7 @@ espflash save-image --chip esp32s3 --flash-size 16mb \
 ```
 
 Select the same target slot in the web page. The uploader checks image size,
-ESP32-S3 header, launcher marker for slots 2–6, segment lengths, checksum and appended hash,
+ESP32-S3 header, segment lengths, checksum and appended hash,
 but cannot guarantee that an app works or can return to the launcher. An
 interrupted upload may leave the destination unavailable; upload it again.
 
@@ -102,18 +103,14 @@ fail.
 ### Installing another application
 
 Use [`example_app/`](../example_app/) as a minimal, separately buildable Cargo
-package. Its package name, `lsm_app_example`, supplies the required descriptor
-project name. To make another app, use the example as a starting point, keep an
-`lsm_app_` project name in its descriptor, and build it with
+package. To make another app, use the example as a starting point and build it with
 `cargo build --release` from its package directory. Adapt the example's launcher
 return action to stop any other tasks, DMA, or core before writing flash.
 Flash the resulting ELF to `app2` through `app6` as shown below.
 
-Other ESP32-S3 applications must fit in a 1 MiB slot, use a hashed ESP-IDF
-image, set the ESP app descriptor project name to start with `lsm_app_`, and
-implement an in-app return action. With Rust's `esp_app_desc!()` default,
-the Cargo package name supplies this marker. The marker declares compatibility;
-it cannot prove that the return action works. To return to the launcher,
+Other ESP32-S3 applications must fit in a 1 MiB slot and use a hashed ESP-IDF
+image. The project name does not affect availability. Implement an in-app return
+action to avoid needing the recovery procedure. To return to the launcher,
 select the factory partition using the `esp-bootloader-esp-idf` OTA API's
 `reset_data()` and restart only after the M/GPIO0 button is released. An app
 must coordinate flash access with its own tasks, other core, and DMA. Image
@@ -145,8 +142,8 @@ assumed to recover automatically from a valid but malfunctioning app.
 After installation, verify on the device:
 
 1. The launcher shows SYNTH, SAMPLER, WIFI, and APP 4 through APP 6.
-   The last three are unavailable after installation; selecting one does not
-   reboot. Start SYNTH and check audio and controls.
+   Unavailable slots are skipped while scrolling. Start SYNTH and check audio
+   and controls.
 2. Reset and power-cycle: Synth starts again. Select **APP LAUNCHER** to return,
    including after saving a patch and while audio is playing.
 3. Start SAMPLER, reset and power-cycle to check persistence, then press `M`

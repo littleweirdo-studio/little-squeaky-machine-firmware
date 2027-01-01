@@ -6,17 +6,8 @@ pub fn supported_header(words: &[u32; 6]) -> bool {
         && words[5].to_le_bytes()[3] == 1
 }
 
-pub fn has_launcher_contract(words: &[u32; 16]) -> bool {
-    words[1] >= 56
-        && words[2] == 0xabcd_5432
-        && words[14] == u32::from_le_bytes(*b"lsm_")
-        && words[15] == u32::from_le_bytes(*b"app_")
-}
-
-pub fn compatible_header(header: &[u8], require_marker: bool) -> bool {
-    header.len() >= 96
-        && supported_header(&read_words(header))
-        && (!require_marker || has_launcher_contract(&read_words(&header[24..])))
+pub fn compatible_header(header: &[u8]) -> bool {
+    header.len() >= 96 && supported_header(&read_words(header))
 }
 
 fn read_words<const N: usize>(bytes: &[u8]) -> [u32; N] {
@@ -53,7 +44,7 @@ mod tests {
     }
 
     #[test]
-    fn checks_compatible_header_and_optional_marker() {
+    fn checks_compatible_header_without_requiring_a_project_name() {
         let mut header = [0; 96];
         header[0] = 0xe9;
         header[1] = 1;
@@ -63,18 +54,11 @@ mod tests {
         header[32..36].copy_from_slice(&0xabcd_5432u32.to_le_bytes());
         header[80..88].copy_from_slice(b"lsm_app_");
 
-        assert!(compatible_header(&header, true));
-        assert!(!compatible_header(&header[..95], false));
+        assert!(compatible_header(&header));
+        assert!(!compatible_header(&header[..95]));
         header[80] = b'x';
-        assert!(!compatible_header(&header, true));
-        assert!(compatible_header(&header, false));
-        header[80] = b'l';
-        header[28] = 55;
-        assert!(!compatible_header(&header, true));
-        header[28] = 56;
-        header[32] = 0;
-        assert!(!compatible_header(&header, true));
+        assert!(compatible_header(&header));
         header[12] = 0;
-        assert!(!compatible_header(&header, false));
+        assert!(!compatible_header(&header));
     }
 }
