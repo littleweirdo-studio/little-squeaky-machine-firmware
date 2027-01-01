@@ -2,7 +2,7 @@
 #![no_main]
 
 mod display_text;
-use lsm_app_common::{encoder_navigation, progress_bar, soundbank_layout};
+use app_common::{encoder_navigation, progress_bar, soundbank_layout};
 
 use alloc::{format, string::String, sync::Arc, vec, vec::Vec};
 use core::hint::black_box;

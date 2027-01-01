@@ -13,7 +13,7 @@ mod soundbank;
 mod upload;
 mod wps;
 
-use lsm_app_common::{board, boot_selection, encoder_navigation, soundbank_layout, welcome};
+use app_common::{board, boot_selection, encoder_navigation, soundbank_layout, welcome};
 use alloc::{format, string::String};
 use core::sync::atomic::{AtomicU8, Ordering};
 use embassy_executor::Spawner;

@@ -19,13 +19,13 @@ pub fn image_available(
             })?;
     let mut header = [0u32; 6];
     read_words(flash, partition.offset(), &mut header)?;
-    if !lsm_app_common::app_image::supported_header(&header) {
+    if !app_common::app_image::supported_header(&header) {
         return Ok(false);
     }
     if subtype != AppPartitionSubType::Ota0 {
         let mut descriptor = [0u32; 16];
         read_words(flash, partition.offset() + 24, &mut descriptor)?;
-        if !lsm_app_common::app_image::has_launcher_contract(&descriptor) {
+        if !app_common::app_image::has_launcher_contract(&descriptor) {
             return Ok(false);
         }
     }
@@ -78,7 +78,7 @@ pub fn select_app(flash: &mut FlashStorage<'_>, subtype: AppPartitionSubType) ->
 #[cfg(all(test, not(target_os = "none")))]
 mod tests {
     use super::*;
-    use lsm_app_common::boot_selection::select_launcher;
+    use app_common::boot_selection::select_launcher;
 
     #[test]
     fn partition_layout_is_aligned_nonoverlapping_and_fits_flash() {

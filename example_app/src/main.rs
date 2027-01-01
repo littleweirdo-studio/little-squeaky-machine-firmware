@@ -1,7 +1,7 @@
 #![no_std]
 #![no_main]
 
-use lsm_app_common::boot_selection;
+use app_common::boot_selection;
 
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};

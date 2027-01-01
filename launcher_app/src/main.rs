@@ -5,7 +5,7 @@ mod boot_selection;
 mod launcher_menu;
 mod launcher_splash;
 mod rainbow_task;
-use lsm_app_common::{encoder_navigation, welcome};
+use app_common::{encoder_navigation, welcome};
 
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Instant, Timer};

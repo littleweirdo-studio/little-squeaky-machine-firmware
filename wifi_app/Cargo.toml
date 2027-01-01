@@ -1,10 +1,10 @@
 [package]
-name = "lsm_app_wifi"
+name = "wifi_app"
 version = "1.2.4"
 edition = "2024"
 
 [dependencies]
-lsm_app_common = { path = "../lsm_app_common", features = ["soundbank"] }
+app_common = { path = "../app_common", features = ["soundbank"] }
 crc = "3.4.0"
 embassy-futures = "0.1.2"
 little_weirdo = { version = "0.1.7" }
@@ -15,7 +15,7 @@ serde_json = { version = "1.0.158", default-features = false, features = ["alloc
 esp-bootloader-esp-idf = { version = "0.7.0", default-features = false, features = ["std"] }
 
 [target.'cfg(target_os = "none")'.dependencies]
-lsm_app_common = { path = "../lsm_app_common", features = ["boot", "welcome"] }
+app_common = { path = "../app_common", features = ["boot", "welcome"] }
 embassy-executor = "0.10.0"
 embassy-net = { version = "0.9.0", features = ["dhcpv4", "medium-ethernet", "tcp"] }
 embassy-sync = "0.9.0"

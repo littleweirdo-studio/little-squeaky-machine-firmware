@@ -1,12 +1,12 @@
 [package]
-name = "synth_app"
-version = "1.2.4"
+name = "little_weirdo_app"
+version = "1.2.5"
 edition = "2024"
-default-run = "synth_app"
+default-run = "little_weirdo_app"
 
 [target.'cfg(target_os = "none")'.dependencies]
 
-lsm_app_common = { path = "../lsm_app_common", features = ["boot", "soundbank", "welcome"] }
+app_common = { path = "../app_common", features = ["boot", "soundbank", "welcome"] }
 esp-hal = { version = "~1.3.0", features = ["esp32s3", "unstable"] }
 esp-rtos = { version = "0.5.0", features = ["embassy", "esp-alloc", "esp32s3", "log-04"] }
 esp-bootloader-esp-idf = { version = "0.7.0", features = ["esp32s3", "unstable-hal"] }

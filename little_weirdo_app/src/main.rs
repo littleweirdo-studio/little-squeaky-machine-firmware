@@ -46,7 +46,7 @@ mod keyboard_input;
 mod sensor_control;
 mod sensor_display;
 mod shared_flash;
-use lsm_app_common::{board, boot_selection, progress_bar, soundbank_layout, welcome};
+use app_common::{board, boot_selection, progress_bar, soundbank_layout, welcome};
 mod patch_load;
 mod touch_matrix;
 use crate::keyboard_input::keyboard_input_task;

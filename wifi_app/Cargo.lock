@@ -33,6 +33,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c583acf993cf4245c4acb0a2cc2ab1f9cc097de73411bb6d3647ff6af2b1013d"
 
 [[package]]
+name = "app_common"
+version = "0.1.0"
+dependencies = [
+ "embedded-graphics",
+ "embedded-graphics-unicodefonts",
+ "esp-bootloader-esp-idf",
+ "little_weirdo_gui",
+ "serde",
+]
+
+[[package]]
 name = "array-init"
 version = "2.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1825,48 +1836,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "lsm_app_common"
-version = "0.1.0"
-dependencies = [
- "embedded-graphics",
- "embedded-graphics-unicodefonts",
- "esp-bootloader-esp-idf",
- "little_weirdo_gui",
- "serde",
-]
-
-[[package]]
-name = "lsm_app_wifi"
-version = "1.2.4"
-dependencies = [
- "crc",
- "embassy-executor",
- "embassy-futures",
- "embassy-net",
- "embassy-sync 0.9.0",
- "embassy-time",
- "embedded-graphics",
- "embedded-graphics-unicodefonts",
- "embedded-icon",
- "esp-alloc",
- "esp-backtrace",
- "esp-bootloader-esp-idf",
- "esp-hal",
- "esp-println",
- "esp-radio",
- "esp-rtos",
- "esp-wifi-sys-esp32s3",
- "little_weirdo",
- "little_weirdo_gui",
- "lsm_app_common",
- "postcard",
- "serde",
- "serde_json",
- "ssd1306",
- "static_cell",
-]
-
-[[package]]
 name = "managed"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3030,6 +2999,37 @@ name = "weezl"
 version = "0.1.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
+
+[[package]]
+name = "wifi_app"
+version = "1.2.4"
+dependencies = [
+ "app_common",
+ "crc",
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-net",
+ "embassy-sync 0.9.0",
+ "embassy-time",
+ "embedded-graphics",
+ "embedded-graphics-unicodefonts",
+ "embedded-icon",
+ "esp-alloc",
+ "esp-backtrace",
+ "esp-bootloader-esp-idf",
+ "esp-hal",
+ "esp-println",
+ "esp-radio",
+ "esp-rtos",
+ "esp-wifi-sys-esp32s3",
+ "little_weirdo",
+ "little_weirdo_gui",
+ "postcard",
+ "serde",
+ "serde_json",
+ "ssd1306",
+ "static_cell",
+]
 
 [[package]]
 name = "winapi-util"

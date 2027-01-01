@@ -1,4 +1,4 @@
-pub use lsm_app_common::app_image::compatible_header;
+pub use app_common::app_image::compatible_header;
 
 pub fn validate(
     length: usize,
