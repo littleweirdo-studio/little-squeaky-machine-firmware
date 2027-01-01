@@ -1,5 +1,5 @@
 [target.xtensa-esp32s3-none-elf]
-runner = "probe-rs run --chip esp32s3 --binary-format idf --idf-partition-table ../synth_app/partitions.csv --idf-target-app-partition launcher --restore-unwritten"
+runner = "probe-rs run --chip esp32s3 --binary-format idf --idf-partition-table partitions.csv --idf-target-app-partition launcher --restore-unwritten"
 
 [env]
 ESP_LOG = "info"

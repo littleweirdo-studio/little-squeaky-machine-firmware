@@ -1,9 +1,9 @@
 [target.xtensa-esp32s3-none-elf]
-runner = "probe-rs run --chip esp32s3 --binary-format idf --idf-partition-table partitions.csv --idf-target-app-partition synth --restore-unwritten"
+runner = "probe-rs run --chip esp32s3 --binary-format idf --idf-partition-table ../launcher_app/partitions.csv --idf-target-app-partition app1 --restore-unwritten"
 
 [alias]
-test-led = ["test", "--test", "led_hil", "--config", "target.xtensa-esp32s3-none-elf.runner = 'probe-rs run --chip esp32s3 --binary-format idf --idf-partition-table partitions.csv --idf-target-app-partition synth --restore-unwritten'"]
-test-synth-perf = ["test", "--release", "--test", "synth_perf_hil", "--config", "target.xtensa-esp32s3-none-elf.runner = 'probe-rs run --chip esp32s3 --binary-format idf --idf-partition-table partitions.csv --idf-target-app-partition synth --restore-unwritten'"]
+test-led = ["test", "--test", "led_hil", "--config", "target.xtensa-esp32s3-none-elf.runner = 'probe-rs run --chip esp32s3 --binary-format idf --idf-partition-table ../launcher_app/partitions.csv --idf-target-app-partition app1 --restore-unwritten'"]
+test-synth-perf = ["test", "--release", "--test", "synth_perf_hil", "--config", "target.xtensa-esp32s3-none-elf.runner = 'probe-rs run --chip esp32s3 --binary-format idf --idf-partition-table ../launcher_app/partitions.csv --idf-target-app-partition app1 --restore-unwritten'"]
 
 [env]
 ESP_LOG="info"
@@ -13,6 +13,7 @@ ESP_HAL_CONFIG_ENSURE_MAIN_STACK_MINIMUM="32768"
 rustflags = [
   "-C", "link-arg=-Tlinkall.x",
   "-C", "link-arg=-nostartfiles",
+  "-C", "link-arg=-Wl,--no-warn-rwx-segments",
 ]
 target = "xtensa-esp32s3-none-elf"
 

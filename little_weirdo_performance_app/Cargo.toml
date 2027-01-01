@@ -38,3 +38,7 @@ serde = { version = "1.0.230", default-features = false, features = ["alloc"] }
 embedded-graphics = "0.8.2"
 embedded-graphics-unicodefonts = "0.2.0"
 ssd1306 = "0.10.0"
+
+[patch.crates-io]
+little_weirdo = { path = "../../little-weirdo" }
+

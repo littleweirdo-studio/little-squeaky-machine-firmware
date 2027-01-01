@@ -112,7 +112,7 @@ displayed the correct colors and brightness.
 The same probe-rs setup also runs the Little Weirdo hardware performance test.
 The board needs a compatible soundbank already loaded at `0x006a0000`; see the
 [performance application instructions](#hardware-in-the-loop-esp32-s3-synth-performance-tests).
-From `synth_app/`, run:
+From `little_weirdo_app/`, run:
 
 ```sh
 cargo test-synth-perf
@@ -128,8 +128,8 @@ loop overhead and interrupts, and exclude I2S, DMA, codec and other firmware
 tasks: they do not prove that the complete firmware meets its audio deadlines.
 
 To visualize a run, save the output with `cargo test-synth-perf 2>&1 | tee perf.txt`
-and open [tools/performance.html](../tools/performance.html) in a browser. Load
-`perf.txt` or paste it into the page. It is self-contained (no network needed)
+and open [little_weirdo_performance_app/tools/index.html](../little_weirdo_performance_app/tools/index.html) in a browser. Load
+`little_weirdo_app/perf.txt` or paste it into the page. It is self-contained (no network needed)
 and charts per-patch budget use, slowest block against the deadline, and
 component cost.
 

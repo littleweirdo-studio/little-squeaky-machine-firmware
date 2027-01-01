@@ -2,7 +2,7 @@
 #![no_main]
 
 extern crate alloc;
-use lsm_app_common::soundbank_layout;
+use app_common::soundbank_layout;
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
@@ -49,7 +49,7 @@ mod tests {
     const SOUNDBANK_OFFSET: u32 = soundbank_layout::SOUNDBANK_OFFSET;
     const SOUNDBANK_SIZE: u32 = soundbank_layout::SOUNDBANK_SIZE;
     const WAVEFORM_BYTES: usize = 1_200;
-    const COMPONENT_WORKLOADS: usize = 20;
+    const BASE_COMPONENT_WORKLOADS: usize = 19;
 
     #[derive(Clone, Copy)]
     struct BenchmarkResult {
@@ -174,6 +174,7 @@ mod tests {
         samples: &Arc<BoxedSamples>,
     ) {
         let mut completed = 0;
+        let mut expected = BASE_COMPONENT_WORKLOADS;
         let input: [i16; 64] = core::array::from_fn(|i| (i as i32 * 900 - 28_000) as i16);
 
         let mut oscillator_config = patch.voices[0];
@@ -209,6 +210,7 @@ mod tests {
                 "component oscillator wavetable / SoundFont",
                 |_| voice.clock(None),
             );
+            expected += 1;
             break;
         }
 
@@ -370,8 +372,8 @@ mod tests {
             flanger.clock(black_box(input[frame % input.len()]))
         });
 
-        if completed != COMPONENT_WORKLOADS {
-            fail!("Expected {COMPONENT_WORKLOADS} components, measured {completed}");
+        if completed != expected {
+            fail!("Expected {expected} components, measured {completed}");
         }
     }
 

@@ -1,7 +1,7 @@
 format = "EspIdf"
 
 [idf_format_args]
-partition_table = "../synth_app/partitions.csv"
+partition_table = "../launcher_app/partitions.csv"
 target_app_partition = "launcher"
 
 [connection]
