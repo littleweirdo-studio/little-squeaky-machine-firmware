@@ -454,7 +454,7 @@ fn return_to_launcher(
 }
 
 esp_bootloader_esp_idf::esp_app_desc!();
-app_common::app_metadata!("CAT", app_common::app_metadata::icon::CAT);
+app_common::app_metadata!("Performance", app_common::app_metadata::icon::CAT);
 
 #[esp_rtos::main]
 async fn main(_spawner: Spawner) {

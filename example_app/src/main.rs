@@ -24,7 +24,7 @@ use ssd1306::{
 };
 
 esp_bootloader_esp_idf::esp_app_desc!();
-app_common::app_metadata!("EXAMPLE", app_common::app_metadata::icon::MICROPHONE);
+app_common::app_metadata!("Example", app_common::app_metadata::icon::MICROPHONE);
 
 #[esp_rtos::main]
 async fn main(_spawner: Spawner) {

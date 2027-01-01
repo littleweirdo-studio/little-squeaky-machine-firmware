@@ -76,7 +76,9 @@ do not change the selected startup app. Select **APP LAUNCHER** in the Wi-Fi
 menu, then choose the installed app in the launcher. If `M` is pressed during
 an upload, return waits for the upload to finish or fail.
 
-Generate a slot-specific `.bin` from a compatible ELF before uploading:
+After building the applications in release mode, run
+`./convert_apps_for_wifi.sh` to write a `.bin` for every optional app to
+`wifi_images/`. To convert a single ELF, generate a slot-specific `.bin`:
 
 ```sh
 espflash save-image --chip esp32s3 --flash-size 16mb \

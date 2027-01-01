@@ -13,6 +13,7 @@ pub mod icon {
     pub const CAT: u8 = 4;
     pub const DOG: u8 = 5;
     pub const PENGUIN: u8 = 6;
+    pub const ROCKET: u8 = 7;
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

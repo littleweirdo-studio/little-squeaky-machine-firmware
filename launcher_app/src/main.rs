@@ -121,10 +121,16 @@ async fn main(_spawner: Spawner) {
             Ok(found) => {
                 available[index] = found;
                 if found {
-                    esp_println::println!("found app image {}", index + 1);
                     match boot_selection::image_metadata(&mut flash, *app) {
                         Ok(boot_selection::ImageMetadata::Valid(info)) => {
                             metadata[index] = Some(info);
+                            esp_println::println!(
+                                "found app image {}: {}",
+                                index + 1,
+                                metadata[index]
+                                    .as_ref()
+                                    .map_or("unknown", |info| info.name())
+                            );
                         }
                         Ok(boot_selection::ImageMetadata::Missing) => {}
                         Ok(boot_selection::ImageMetadata::Invalid(error)) => {

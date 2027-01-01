@@ -12,3 +12,4 @@ design/docs/MANUAL.md
 *.lwp
 *.raw
 test_app
+/wifi_images
