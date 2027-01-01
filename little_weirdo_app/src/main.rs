@@ -140,6 +140,7 @@ const USB_MIDI_HW_ENABLED: bool = false;
 type I2c1Bus = Mutex<NoopRawMutex, esp_hal::i2c::master::I2c<'static, Async>>;
 
 esp_bootloader_esp_idf::esp_app_desc!();
+app_common::app_metadata!("LITTLE WEIRDO", app_common::app_metadata::icon::MUSIC_BOX);
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 

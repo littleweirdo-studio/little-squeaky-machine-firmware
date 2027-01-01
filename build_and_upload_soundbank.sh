@@ -15,12 +15,12 @@ if [ "$#" -eq 1 ]; then
     esac
     bank=$1
 fi
-if [ ! -d "soundbank/data/$bank" ] || [ -L "soundbank/data/$bank" ]; then
-    echo "Soundbank directory does not exist or is a symbolic link: soundbank/data/$bank" >&2
+if [ ! -d "little_weirdo_soundbank/data/$bank" ] || [ -L "little_weirdo_soundbank/data/$bank" ]; then
+    echo "Soundbank directory does not exist or is a symbolic link: little_weirdo_soundbank/data/$bank" >&2
     exit 1
 fi
 image="$bank.bin"
-cd soundbank
+cd little_weirdo_soundbank
 cargo run
 cd ..
-espflash write-bin 0x006a0000 "soundbank/$image"
+espflash write-bin 0x006a0000 "little_weirdo_soundbank/$image"

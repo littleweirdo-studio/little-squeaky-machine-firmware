@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-lsm_app_common = { path = "../lsm_app_common", features = ["soundbank"] }
+app_common = { path = "../app_common", features = ["soundbank"] }
 little_weirdo = { version="0.1.7" }
 little_weirdo_filesystem = { version="0.3.0" }
 serde_json = "1.0.158"

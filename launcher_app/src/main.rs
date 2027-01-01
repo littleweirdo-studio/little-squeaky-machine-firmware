@@ -1,6 +1,8 @@
 #![no_std]
 #![no_main]
 
+extern crate alloc;
+
 mod boot_selection;
 mod launcher_menu;
 mod launcher_splash;
@@ -113,12 +115,29 @@ async fn main(_spawner: Spawner) {
         AppPartitionSubType::Ota5,
     ];
     let mut status = "";
+    let mut metadata = [None; launcher_menu::APP_COUNT];
     for (index, app) in apps.iter().enumerate() {
         match boot_selection::image_available(&mut flash, *app) {
             Ok(found) => {
                 available[index] = found;
                 if found {
                     esp_println::println!("found app image {}", index + 1);
+                    match boot_selection::image_metadata(&mut flash, *app) {
+                        Ok(boot_selection::ImageMetadata::Valid(info)) => {
+                            metadata[index] = Some(info);
+                        }
+                        Ok(boot_selection::ImageMetadata::Missing) => {}
+                        Ok(boot_selection::ImageMetadata::Invalid(error)) => {
+                            esp_println::println!("invalid app {} metadata: {error:?}", index + 1);
+                        }
+                        Err(error) => {
+                            esp_println::println!(
+                                "cannot read app {} metadata: {error:?}",
+                                index + 1
+                            );
+                            status = "Flash read error";
+                        }
+                    }
                     if let Err(error) = launcher_splash::draw_indicators(&mut display, &available) {
                         esp_println::println!("launcher splash drawing failed: {error:?}");
                     }
@@ -133,7 +152,7 @@ async fn main(_spawner: Spawner) {
             }
         }
     }
-    let mut menu = launcher_menu::LauncherMenu::new(available);
+    let mut menu = launcher_menu::LauncherMenu::new(available, metadata);
     let rmt = match Rmt::new(peripherals.RMT, RmtConfig::default()) {
         Ok(rmt) => Some(rmt),
         Err(error) => {

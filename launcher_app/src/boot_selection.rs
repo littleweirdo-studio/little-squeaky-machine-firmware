@@ -1,7 +1,55 @@
+use app_common::app_metadata::{self, AppMetadata, MetadataError};
 use esp_bootloader_esp_idf::{
     ota_updater::OtaUpdater,
     partitions::{AppPartitionSubType, Error, FlashStorage, PARTITION_TABLE_MAX_LEN},
 };
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ImageMetadata {
+    Missing,
+    Valid(AppMetadata),
+    Invalid(MetadataError),
+}
+
+pub fn image_metadata(
+    flash: &mut FlashStorage<'_>,
+    subtype: AppPartitionSubType,
+) -> Result<ImageMetadata, Error> {
+    use esp_bootloader_esp_idf::partitions::{PartitionType, read_partition_table};
+    let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
+    let table = read_partition_table(flash, &mut buffer)?;
+    let partition =
+        table
+            .find_partition(PartitionType::App(subtype))?
+            .ok_or(Error::InvalidPartition {
+                expected_size: 0,
+                expected_type: PartitionType::App(subtype),
+            })?;
+    let metadata_end = app_metadata::IMAGE_OFFSET + app_metadata::BYTE_LEN as u32;
+    if partition.len() < metadata_end {
+        return Ok(ImageMetadata::Missing);
+    }
+    let mut header = [0u32; 9];
+    read_words(flash, partition.offset(), &mut header)?;
+    if header[7] < 256 + app_metadata::BYTE_LEN as u32 || header[8] != 0xabcd_5432 {
+        return Ok(ImageMetadata::Missing);
+    }
+    let offset = partition
+        .offset()
+        .checked_add(app_metadata::IMAGE_OFFSET)
+        .ok_or(Error::StorageError)?;
+    let mut words = [0u32; app_metadata::BYTE_LEN / 4];
+    read_words(flash, offset, &mut words)?;
+    let mut bytes = [0; app_metadata::BYTE_LEN];
+    for (chunk, word) in bytes.chunks_exact_mut(4).zip(words) {
+        chunk.copy_from_slice(&word.to_le_bytes());
+    }
+    Ok(match AppMetadata::parse(bytes) {
+        Ok(Some(metadata)) => ImageMetadata::Valid(metadata),
+        Ok(None) => ImageMetadata::Missing,
+        Err(error) => ImageMetadata::Invalid(error),
+    })
+}
 
 pub fn image_available(
     flash: &mut FlashStorage<'_>,
@@ -72,6 +120,7 @@ pub fn select_app(flash: &mut FlashStorage<'_>, subtype: AppPartitionSubType) ->
 mod tests {
     use super::*;
     use app_common::boot_selection::select_launcher;
+    static FLASH_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
     fn partition_layout_is_aligned_nonoverlapping_and_fits_flash() {
@@ -123,7 +172,43 @@ mod tests {
     }
 
     #[test]
+    fn reads_metadata_only_after_a_complete_app_descriptor() {
+        let _guard = FLASH_LOCK.lock().unwrap();
+        let mut flash = FlashStorage::new();
+        let mut table = [0xff; PARTITION_TABLE_MAX_LEN];
+        write_entry(&mut table, 0, 0, 0x10, 0x30000, 0x10000);
+        flash.write(0x8000, &table).unwrap();
+        let mut image = [0u8; app_metadata::IMAGE_OFFSET as usize + app_metadata::BYTE_LEN];
+        image[28..32].copy_from_slice(&(304u32).to_le_bytes());
+        image[32..36].copy_from_slice(&0xabcd_5432u32.to_le_bytes());
+        image[288..]
+            .copy_from_slice(&AppMetadata::new("MY APP", app_metadata::icon::DOG).to_bytes());
+        flash.write(0x30000, &image).unwrap();
+        assert_eq!(
+            image_metadata(&mut flash, AppPartitionSubType::Ota0),
+            Ok(ImageMetadata::Valid(AppMetadata::new(
+                "MY APP",
+                app_metadata::icon::DOG
+            )))
+        );
+        image[28..32].copy_from_slice(&256u32.to_le_bytes());
+        flash.write(0x30000, &image).unwrap();
+        assert_eq!(
+            image_metadata(&mut flash, AppPartitionSubType::Ota0),
+            Ok(ImageMetadata::Missing)
+        );
+        image[28..32].copy_from_slice(&304u32.to_le_bytes());
+        image[288 + 4] = 2;
+        flash.write(0x30000, &image).unwrap();
+        assert_eq!(
+            image_metadata(&mut flash, AppPartitionSubType::Ota0),
+            Ok(ImageMetadata::Invalid(MetadataError::UnsupportedVersion))
+        );
+    }
+
+    #[test]
     fn all_six_slots_can_be_selected_from_factory_and_return_to_launcher() {
+        let _guard = FLASH_LOCK.lock().unwrap();
         let slots = [
             AppPartitionSubType::Ota0,
             AppPartitionSubType::Ota1,

@@ -37,7 +37,9 @@ unsaved changes are lost on restart. Select **EXAMPLE** (slot `app2`) for the
 example app; press `M` there to return to the launcher. Select **WIFI** (slot
 `app3`) for the Wi-Fi uploader. Use encoder 4 and `M` to select **APP LAUNCHER**
 and return. The performance app is installed in `app4`, labelled **CAT**.
-Slots `app5` and `app6` are initially unavailable.
+Slots `app5` and `app6` are initially unavailable and appear as **APP 5 (N/A)**
+and **APP 6 (N/A)**. Names and icons come from each app, regardless of its slot.
+Older apps without metadata remain launchable and use a generic slot label and icon.
 
 ### Wi-Fi app uploader
 
@@ -109,6 +111,25 @@ package. To make another app, use the example as a starting point and build it w
 return action to stop any other tasks, DMA, or core before writing flash.
 Flash the resulting ELF to `app2` through `app6` as shown below.
 
+To give an app a launcher name and icon, add this alongside
+`esp_bootloader_esp_idf::esp_app_desc!()`:
+
+```rust
+app_common::app_metadata!("MY APP", app_common::app_metadata::icon::CAT);
+```
+
+Names contain 1 to 40 printable ASCII characters. The launcher shows at most
+15 characters; the full name remains in the image. Available icon references
+are `MUSIC_BOX`, `MICROPHONE`, `WIFI`, `CAT`, `DOG`, and `PENGUIN` in
+`app_common::app_metadata::icon`. New icon references require an updated
+launcher; an unknown reference uses a generic icon without hiding the app.
+Missing, invalid, or unsupported metadata uses a generic slot name and icon.
+
+The macro places versioned metadata immediately after the ESP application
+descriptor inside the image. It is included when building the normal ELF and
+when generating a slot-specific image for the Wi-Fi uploader. The example app
+shows how to include `app_common`.
+
 Other ESP32-S3 applications must fit in a 1 MiB slot and use a hashed ESP-IDF
 image. The project name does not affect availability. Implement an in-app return
 action to avoid needing the recovery procedure. To return to the launcher,
@@ -142,7 +163,7 @@ assumed to recover automatically from a valid but malfunctioning app.
 
 After installation, verify on the device:
 
-1. The launcher shows LITTLE WEIRDO, EXAMPLE, WIFI, CAT, DOG, and PENGUIN.
+1. The launcher shows LITTLE WEIRDO, EXAMPLE, WIFI, CAT, APP 5 (N/A), and APP 6 (N/A).
    Unavailable slots are skipped while scrolling. Start LITTLE WEIRDO and check
    audio and controls.
 2. Reset and power-cycle: Little Weirdo starts again. Select **APP LAUNCHER** to return,

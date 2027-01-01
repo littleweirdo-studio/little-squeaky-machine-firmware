@@ -12,6 +12,7 @@ extern crate alloc;
 extern crate std;
 
 pub mod app_image;
+pub mod app_metadata;
 pub mod board;
 #[cfg(feature = "boot")]
 pub mod boot_selection;

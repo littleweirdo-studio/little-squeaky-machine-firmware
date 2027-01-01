@@ -76,6 +76,7 @@ const PAGE: &str = include_str!("index.html");
 const LOGO: &str = include_str!("logo.svg");
 
 esp_bootloader_esp_idf::esp_app_desc!();
+app_common::app_metadata!("WIFI", app_common::app_metadata::icon::WIFI);
 
 #[embassy_executor::task]
 async fn wifi_connection(
