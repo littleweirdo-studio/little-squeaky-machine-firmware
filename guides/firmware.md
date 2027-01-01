@@ -3,24 +3,25 @@
 Run commands from the repository root unless stated otherwise.
 
 For first installation or when switching from the previous three-slot layout,
-run `./build_install_machine.sh`. This installs the launcher, synth, and example
-apps, initializes all six app slots, resets boot selection, and uploads the
+run `./build_install_machine.sh`. This installs the launcher, synth, example,
+Wi-Fi, and performance apps, initializes all six app slots, resets boot selection, and uploads the
 soundbank. **Installation discards saved patches and all optional apps.** The
 soundbank stays at `0x006a0000` from the previous three-slot layout; older
 layouts used a different address. See the [flash layout](../design/docs/flashlayout.md).
-For subsequent firmware updates, run `./build_run_app.sh`, or build the four
+For subsequent firmware updates, run `./build_run_app.sh`, or build the five
 packages and run `./flash_app.sh` from the repository root:
 
 ```sh
-(cd synth_app && cargo build --release)
+(cd little_weirdo_app && cargo build --release --bins)
 (cd launcher_app && cargo build --release)
 (cd example_app && cargo build --release)
 (cd wifi_app && cargo build --release)
+(cd little_weirdo_performance_app && cargo build --release)
 ./flash_app.sh
 ```
 
-Both update scripts overwrite `app2` and `app3` with the example apps, but do not
-re-upload the soundbank or erase `app4` through `app6`. Do not use them to
+Both update scripts overwrite `app1` through `app4`, but do not
+re-upload the soundbank or erase `app5` and `app6`. Do not use them to
 switch from the previous layout: the changed slot count requires a fresh
 installation and boot-selection reset.
 
@@ -32,11 +33,11 @@ encoder 4 or press `M` to dismiss the splash early, then use encoder 4 and `M`
 to select an app. Unavailable apps are marked `N/A` and skipped while scrolling.
 If no apps are available, selecting a slot displays `App unavailable`. The selected app remains
 the startup app across resets. In the synth, select **APP LAUNCHER** to return;
-unsaved changes are lost on restart. Select **SAMPLER** (slot `app2`) for the
+unsaved changes are lost on restart. Select **EXAMPLE** (slot `app2`) for the
 example app; press `M` there to return to the launcher. Select **WIFI** (slot
 `app3`) for the Wi-Fi uploader. Use encoder 4 and `M` to select **APP LAUNCHER**
-and return. Slots `app4` through
-`app6` are initially unavailable.
+and return. The performance app is installed in `app4`, labelled **CAT**.
+Slots `app5` and `app6` are initially unavailable.
 
 ### Wi-Fi app uploader
 
@@ -73,7 +74,7 @@ Generate a slot-specific `.bin` from a compatible ELF before uploading:
 
 ```sh
 espflash save-image --chip esp32s3 --flash-size 16mb \
-  --partition-table synth_app/partitions.csv --target-app-partition app4 \
+  --partition-table launcher_app/partitions.csv --target-app-partition app4 \
   path/to/application.elf application.bin
 ```
 
@@ -118,13 +119,13 @@ validation cannot verify that an app implements this contract. For example,
 to install a compatible ELF into slot 2:
 
 ```sh
-espflash flash --chip esp32s3 --partition-table synth_app/partitions.csv \
+espflash flash --chip esp32s3 --partition-table launcher_app/partitions.csv \
   --target-app-partition app2 path/to/application.elf
 ```
 
 Return to the launcher to select it. Slots 3 through 6 use labels `app3` through
 `app6`. Flashing an app does not itself change the selected boot target. The
-update scripts replace anything installed in `app2` and `app3`; use `app4` through `app6`
+update scripts replace anything installed in `app1` through `app4`; use `app5` or `app6`
 for apps that should survive normal updates. An incompatible or broken app may
 be unable to return to the launcher.
 
@@ -141,13 +142,13 @@ assumed to recover automatically from a valid but malfunctioning app.
 
 After installation, verify on the device:
 
-1. The launcher shows SYNTH, SAMPLER, WIFI, and APP 4 through APP 6.
-   Unavailable slots are skipped while scrolling. Start SYNTH and check audio
-   and controls.
-2. Reset and power-cycle: Synth starts again. Select **APP LAUNCHER** to return,
+1. The launcher shows LITTLE WEIRDO, EXAMPLE, WIFI, CAT, DOG, and PENGUIN.
+   Unavailable slots are skipped while scrolling. Start LITTLE WEIRDO and check
+   audio and controls.
+2. Reset and power-cycle: Little Weirdo starts again. Select **APP LAUNCHER** to return,
    including after saving a patch and while audio is playing.
-3. Start SAMPLER, reset and power-cycle to check persistence, then press `M`
-   to return. If compatible apps are available, install them in `app4` through
+3. Start EXAMPLE, reset and power-cycle to check persistence, then press `M`
+   to return. If compatible apps are available, install them in `app5` or
    `app6` and verify each slot's selection, persistence, and return action.
 4. Pair WIFI with the router's WPS button; power-cycle to check reconnection.
    Check DHCP, display, upload to an unused slot,

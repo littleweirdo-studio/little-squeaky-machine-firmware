@@ -2,25 +2,64 @@
 set -eu
 
 for image in \
-  synth_app/target/xtensa-esp32s3-none-elf/release/synth_app \
-  example_app/target/xtensa-esp32s3-none-elf/release/lsm_app_example \
-  wifi_app/target/xtensa-esp32s3-none-elf/release/lsm_app_wifi \
-  launcher_app/target/xtensa-esp32s3-none-elf/release/little_squeaky_machine_launcher; do
+  little_weirdo_app/target/xtensa-esp32s3-none-elf/release/little_weirdo_app \
+  example_app/target/xtensa-esp32s3-none-elf/release/example_app \
+  wifi_app/target/xtensa-esp32s3-none-elf/release/wifi_app \
+  little_weirdo_performance_app/target/xtensa-esp32s3-none-elf/release/little_weirdo_performance_app \
+  launcher_app/target/xtensa-esp32s3-none-elf/release/launcher_app; do
   if [ ! -r "$image" ]; then
-    echo "Missing release image: $image. Build synth_app, launcher_app, example_app, and wifi_app in release mode." >&2
+    echo "Missing release image: $image. Build all five applications in release mode." >&2
     exit 1
   fi
 done
 
-espflash flash --after no-reset --chip esp32s3 --partition-table synth_app/partitions.csv \
-  --target-app-partition synth \
-  synth_app/target/xtensa-esp32s3-none-elf/release/synth_app
-espflash flash --before no-reset --after no-reset --chip esp32s3 --partition-table synth_app/partitions.csv \
-  --target-app-partition app2 \
-  example_app/target/xtensa-esp32s3-none-elf/release/lsm_app_example
-espflash flash --before no-reset --after no-reset --chip esp32s3 --partition-table synth_app/partitions.csv \
-  --target-app-partition app3 \
-  wifi_app/target/xtensa-esp32s3-none-elf/release/lsm_app_wifi
-espflash flash --before no-reset --monitor --chip esp32s3 --partition-table synth_app/partitions.csv \
-  --target-app-partition launcher \
-  launcher_app/target/xtensa-esp32s3-none-elf/release/little_squeaky_machine_launcher
+echo "Flashing overwrites the app1 through app4 slots."
+cd launcher_app
+
+echo "Flash LittleWeirdo App @ app1"
+probe-rs download \
+  --chip esp32s3 \
+  --binary-format idf \
+  --idf-partition-table partitions.csv \
+  --idf-target-app-partition app1 \
+  --restore-unwritten \
+  ../little_weirdo_app/target/xtensa-esp32s3-none-elf/release/little_weirdo_app
+
+echo "Flash Example App @ app2"
+probe-rs download \
+  --chip esp32s3 \
+  --binary-format idf \
+  --idf-partition-table partitions.csv \
+  --idf-target-app-partition app2 \
+  --restore-unwritten \
+  ../example_app/target/xtensa-esp32s3-none-elf/release/example_app
+
+echo "Flash WIFI (OTA updater) App @ app3"
+probe-rs download \
+  --chip esp32s3 \
+  --binary-format idf \
+  --idf-partition-table partitions.csv \
+  --idf-target-app-partition app3 \
+  --restore-unwritten \
+  ../wifi_app/target/xtensa-esp32s3-none-elf/release/wifi_app
+
+echo "Flash Performance App @ app4"
+probe-rs download \
+  --chip esp32s3 \
+  --binary-format idf \
+  --idf-partition-table partitions.csv \
+  --idf-target-app-partition app4 \
+  --restore-unwritten \
+  ../little_weirdo_performance_app/target/xtensa-esp32s3-none-elf/release/little_weirdo_performance_app
+
+echo "Flash Launcher App @ launcher"
+probe-rs download \
+  --chip esp32s3 \
+  --binary-format idf \
+  --idf-partition-table partitions.csv \
+  --idf-target-app-partition launcher \
+  --restore-unwritten \
+  --reset \
+  target/xtensa-esp32s3-none-elf/release/launcher_app
+
+espflash monitor --chip esp32s3 --before usb-reset --after no-reset
